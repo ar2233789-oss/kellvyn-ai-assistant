@@ -116,6 +116,63 @@ class KellvynMultiBlockTransformerTest {
     }
 
     @Test
+    fun batchTrainingAccumulatesSeveralExamplesIntoOneAdamWUpdate() {
+        val tokenizer = smallTokenizer()
+        val model = KellvynMultiBlockTransformer.create(smallConfig(tokenizer, depth = 2))
+        val examples = listOf(
+            KellvynMultiBlockTransformer.CompletionTrainingExample(
+                promptTokenIds = tokenizer.encode("Pergunta: responda B. Resposta:"),
+                completionTokenIds = tokenizer.encode("B")
+            ),
+            KellvynMultiBlockTransformer.CompletionTrainingExample(
+                promptTokenIds = tokenizer.encode("Explique a frase. Resposta:"),
+                completionTokenIds = tokenizer.encode(
+                    "Kellvyn aprende com atenção causal. ".repeat(3)
+                )
+            )
+        )
+        val expectedTokens = examples.sumOf { it.completionTokenIds.size }
+        val before = model.parameterFingerprint()
+
+        val trainedTokens = model.trainCompletionBatch(
+            examples = examples,
+            learningRate = 0.004f,
+            weightDecay = 0.0f
+        )
+
+        assertEquals(expectedTokens, trainedTokens)
+        assertEquals(expectedTokens.toLong(), model.trainingSteps)
+        assertEquals(1L, model.optimizerStepCount())
+        assertNotEquals(before, model.parameterFingerprint())
+    }
+
+    @Test
+    fun invalidLaterExampleDoesNotPartiallyUpdateAccumulatedBatch() {
+        val tokenizer = smallTokenizer()
+        val model = KellvynMultiBlockTransformer.create(smallConfig(tokenizer, depth = 2))
+        val before = model.parameterFingerprint()
+        val examples = listOf(
+            KellvynMultiBlockTransformer.CompletionTrainingExample(
+                promptTokenIds = tokenizer.encode("Pergunta: responda B. Resposta:"),
+                completionTokenIds = tokenizer.encode("B")
+            ),
+            KellvynMultiBlockTransformer.CompletionTrainingExample(
+                promptTokenIds = tokenizer.encode("Prompt inválido:"),
+                completionTokenIds = intArrayOf()
+            )
+        )
+
+        val error = runCatching {
+            model.trainCompletionBatch(examples, weightDecay = 0.0f)
+        }.exceptionOrNull()
+
+        assertTrue(error is IllegalArgumentException)
+        assertEquals(0L, model.trainingSteps)
+        assertEquals(0L, model.optimizerStepCount())
+        assertEquals(before, model.parameterFingerprint())
+    }
+
+    @Test
     fun rotaryAnglesAreReusedAndCacheRemainsBounded() {
         val tokenizer = smallTokenizer()
         val model = KellvynMultiBlockTransformer.create(smallConfig(tokenizer, depth = 2))
