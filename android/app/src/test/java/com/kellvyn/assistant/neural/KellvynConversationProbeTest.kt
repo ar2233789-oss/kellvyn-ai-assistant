@@ -117,10 +117,38 @@ class KellvynConversationProbeTest {
                 }
             }
 
-            // Always preserve a real autoregressive output for diagnosis, even when the
-            // production runtime correctly blocks a checkpoint that has not passed its gates.
-            val directReply = generateDirect(trained, "Pergunta: quem é você? Resposta:")
-            val reply = runtimeReply ?: directReply
+            // Use the same temporary checkpoint for a short multi-question diagnostic.
+            // This is still a synthetic smoke test, not a conversation with production weights.
+            val useGuardedRuntime = runtimeReply != null
+            val interviewPrompts = listOf(
+                "Quem é você?",
+                "O que você consegue fazer atualmente?",
+                "Você lembra das mensagens anteriores desta conversa?",
+                "Como você está conectado ao aplicativo Android principal?"
+            )
+            val interview = interviewPrompts.mapIndexed { index, userText ->
+                val response = if (useGuardedRuntime) {
+                    if (index == 0) {
+                        runtimeReply!!
+                    } else {
+                        runtime.generateReply(
+                            userText = userText,
+                            maxNewTokens = 96,
+                            sampling = KellvynSamplingConfig(
+                                temperature = 0.1f,
+                                topK = 1,
+                                topP = 1.0f,
+                                repetitionPenalty = 0.0f
+                            ),
+                            randomSeed = 20261202L + index
+                        )
+                    }
+                } else {
+                    generateDirect(trained, "Pergunta: ${userText.trim()} Resposta:")
+                }
+                userText to response
+            }
+            val reply = interview.first().second
             val report = buildString {
                 appendLine("KN-004 SYNTHETIC CHECKPOINT PROBE")
                 appendLine("source=locally trained tiny KN-004 Transformer; synthetic owner-authored test corpus; no production checkpoint")
@@ -141,11 +169,18 @@ class KellvynConversationProbeTest {
                 appendLine("behavior_token_f1=${behaviorReport?.meanTokenF1 ?: -1.0}")
                 appendLine("behavior_reasons=${behaviorReport?.reasons?.joinToString(" | ") ?: "not run"}")
                 appendLine("behavior_failure=${behaviorFailure ?: "none"}")
-                appendLine("reply_source=${if (runtimeReply != null) "guarded_runtime" else "direct_model_probe"}")
-                appendLine("prompt=Quem é você?")
-                appendLine("raw_reply_begin")
+                appendLine("reply_source=${if (useGuardedRuntime) "guarded_runtime" else "direct_model_probe"}")
+                appendLine("interview_count=${interview.size}")
+                appendLine("unique_response_count=${interview.map { it.second }.distinct().size}")
+                appendLine("dialogue_begin")
+                interview.forEach { (question, response) ->
+                    appendLine("user=$question")
+                    appendLine("kn=$response")
+                }
+                appendLine("dialogue_end")
+                appendLine("first_reply_begin")
                 appendLine(reply)
-                appendLine("raw_reply_end")
+                appendLine("first_reply_end")
             }
             val workspace = System.getenv("GITHUB_WORKSPACE") ?: "."
             val artifact = File(File(workspace, "out").apply { mkdirs() }, "kn-conversation.txt")
