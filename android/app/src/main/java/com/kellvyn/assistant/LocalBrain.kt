@@ -23,6 +23,9 @@ class LocalBrain(context: Context) : AutoCloseable {
     fun hasActiveConversation(): Boolean = false
     fun resetConversation() = Unit
 
+    /** Compatibility method used by the serialized bot runtime. The stub has no active model to await. */
+    fun resetConversationAndWait() = resetConversation()
+
     fun reply(prompt: String, attachmentUri: Uri?, attachmentName: String?, listener: Listener) {
         listener.onError("O mecanismo neural anterior foi removido. Nenhum modelo substituto está conectado.")
     }

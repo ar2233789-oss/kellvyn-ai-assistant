@@ -2,7 +2,6 @@ package com.kellvyn.assistant.neural
 
 import java.security.MessageDigest
 import java.util.Random
-import kotlin.math.ln
 
 internal data class KellvynMultiBlockTrainingConfig(
     val contextLength: Int = 256,
@@ -291,68 +290,4 @@ internal object KellvynMultiBlockTrainingPipeline {
         MessageDigest.getInstance("SHA-256")
             .digest(text.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
-}
-
-/**
- * This gate only admits a checkpoint to the protocol benchmark. It never proves general
- * conversational competence or production readiness.
- */
-internal object KellvynMultiBlockTrainingQualityGate {
-    data class Report(
-        val eligibleForProtocolBenchmark: Boolean,
-        val relativeValidationImprovement: Double,
-        val generalizationGap: Double,
-        val uniformBaselineLoss: Double,
-        val reasons: List<String>
-    )
-
-    fun evaluate(
-        manifest: KellvynMultiBlockTrainingManifest,
-        minimumRelativeImprovement: Double = 0.05,
-        maximumGeneralizationGap: Double = 0.50
-    ): Report {
-        require(minimumRelativeImprovement in 0.0..0.5)
-        require(maximumGeneralizationGap in 0.0..5.0)
-        val reasons = mutableListOf<String>()
-        val baseline = ln(manifest.vocabularySize.toDouble())
-        val improvement = (manifest.initialValidationLoss - manifest.finalValidationLoss) /
-            manifest.initialValidationLoss
-        val gap = manifest.heldOutTestLoss - manifest.finalValidationLoss
-
-        if (manifest.contextLength < 128) reasons += "A janela é pequena para benchmark KELLVYN/1."
-        if (improvement < minimumRelativeImprovement) {
-            reasons += "A validação não melhorou o mínimo relativo exigido."
-        }
-        if (manifest.finalValidationLoss >= baseline * 0.90) {
-            reasons += "A loss de validação permanece próxima da previsão uniforme."
-        }
-        if (gap > maximumGeneralizationGap) {
-            reasons += "A diferença validação/teste sugere generalização insuficiente."
-        }
-        if (manifest.heldOutTestLoss >= baseline * 0.90) {
-            reasons += "A loss do teste permanece próxima da previsão uniforme."
-        }
-        if (manifest.entries.none { it.split == KellvynTrainingSplit.TRAIN } ||
-            manifest.entries.none { it.split == KellvynTrainingSplit.VALIDATION } ||
-            manifest.entries.none { it.split == KellvynTrainingSplit.TEST }) {
-            reasons += "O manifesto precisa conter TRAIN, VALIDATION e TEST."
-        }
-        if (manifest.entries.map { it.id }.distinct().size != manifest.entries.size) {
-            reasons += "O manifesto contém IDs duplicados."
-        }
-        if (manifest.entries.any {
-                it.licenseId.isBlank() || it.sourceReference.isBlank() ||
-                    it.rightsEvidence.isBlank() ||
-                    !it.contentSha256.matches(Regex("[a-f0-9]{64}"))
-            }) {
-            reasons += "A proveniência de treinamento está incompleta."
-        }
-        return Report(
-            eligibleForProtocolBenchmark = reasons.isEmpty(),
-            relativeValidationImprovement = improvement,
-            generalizationGap = gap,
-            uniformBaselineLoss = baseline,
-            reasons = reasons
-        )
-    }
 }
