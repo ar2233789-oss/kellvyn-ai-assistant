@@ -204,8 +204,29 @@ internal class KellvynMultiBlockTransformer private constructor(
     private data class ForwardPass(
         val embeddings: Array<FloatArray>,
         val blocks: List<BlockForward>,
-        val probabilities: FloatArray
+        val probabilities: FloatArray,
+        val probabilitiesByPosition: Array<FloatArray>
     )
+
+    private data class CompletionWindow(
+        val inputTokenIds: IntArray,
+        val targetTokenIds: IntArray,
+        val firstTargetPosition: Int
+    )
+
+    private data class RopeAngles(
+        val cosine: FloatArray,
+        val sine: FloatArray
+    )
+
+    private val ropeInverseFrequencies = DoubleArray(
+        (config.embeddingSize / config.headCount) / 2
+    ) { pair ->
+        val headDim = config.embeddingSize / config.headCount
+        1.0 / Math.pow(ROPE_BASE, (pair * 2).toDouble() / headDim.toDouble())
+    }
+    private val ropeAngleCache = LinkedHashMap<Int, RopeAngles>(16, 0.75f, true)
+    private var ropeAngleCacheMisses = 0L
 
     init {
         validateParameterShapes(parameters, config)
@@ -214,7 +235,7 @@ internal class KellvynMultiBlockTransformer private constructor(
         }
         firstMoment?.let { validateParameterShapes(it, config) }
         secondMoment?.let { validateParameterShapes(it, config) }
-        require(trainingSteps >= 0L && optimizerSteps == trainingSteps)
+        require(trainingSteps >= 0L && optimizerSteps in 0L..trainingSteps)
     }
 
     companion object {
@@ -332,7 +353,7 @@ internal class KellvynMultiBlockTransformer private constructor(
             )
             val trainingSteps = data.readLong()
             val optimizerSteps = data.readLong()
-            require(trainingSteps >= 0L && optimizerSteps == trainingSteps) {
+            require(trainingSteps >= 0L && optimizerSteps in 0L..trainingSteps) {
                 "Contadores do checkpoint KN-004 inválidos."
             }
             val parameters = readParameters(data, config)
@@ -529,11 +550,23 @@ internal class KellvynMultiBlockTransformer private constructor(
     ): Double {
         validateCompletion(promptTokenIds, completionTokenIds)
         var loss = 0.0
-        for (index in completionTokenIds.indices) {
-            val context = contextFor(promptTokenIds, completionTokenIds, index)
-            loss += singleLoss(context, completionTokenIds[index])
+        var tokenCount = 0
+        forEachCompletionWindow(promptTokenIds, completionTokenIds) { window ->
+            val probabilities = forward(
+                window.inputTokenIds,
+                predictionStartPosition = window.firstTargetPosition,
+                predictionCount = window.targetTokenIds.size
+            ).probabilitiesByPosition
+            for (index in window.targetTokenIds.indices) {
+                val position = window.firstTargetPosition + index
+                loss += -ln(
+                    max(probabilities[position][window.targetTokenIds[index]].toDouble(), 1.0e-12)
+                )
+                tokenCount++
+            }
         }
-        return loss / completionTokenIds.size.toDouble()
+        require(tokenCount == completionTokenIds.size)
+        return loss / tokenCount.toDouble()
     }
 
     fun trainCompletion(
@@ -554,14 +587,17 @@ internal class KellvynMultiBlockTransformer private constructor(
         cancellationCheck?.invoke()
         val initialLoss = evaluateCompletionLoss(promptTokenIds, completionTokenIds)
         repeat(epochs) {
-            for (index in completionTokenIds.indices) {
-                if (index and 15 == 0) cancellationCheck?.invoke()
-                trainOne(
-                    contextFor(promptTokenIds, completionTokenIds, index),
-                    completionTokenIds[index],
-                    learningRate,
-                    weightDecay
+            var processedTargets = 0
+            forEachCompletionWindow(promptTokenIds, completionTokenIds) { window ->
+                if (processedTargets and 15 == 0) cancellationCheck?.invoke()
+                trainWindow(
+                    inputTokenIds = window.inputTokenIds,
+                    targetTokenIds = window.targetTokenIds,
+                    firstTargetPosition = window.firstTargetPosition,
+                    learningRate = learningRate,
+                    weightDecay = weightDecay
                 )
+                processedTargets += window.targetTokenIds.size
             }
         }
         cancellationCheck?.invoke()
@@ -576,13 +612,32 @@ internal class KellvynMultiBlockTransformer private constructor(
         targetTokenId: Int,
         epsilon: Double = 0.005,
         maxCoordinatesPerGroup: Int = 2
+    ): GradientCheckReport = checkSequenceGradients(
+        contextTokenIds = contextTokenIds,
+        targetTokenIds = intArrayOf(targetTokenId),
+        firstTargetPosition = contextTokenIds.lastIndex,
+        epsilon = epsilon,
+        maxCoordinatesPerGroup = maxCoordinatesPerGroup
+    )
+
+    internal fun checkSequenceGradients(
+        contextTokenIds: IntArray,
+        targetTokenIds: IntArray,
+        firstTargetPosition: Int,
+        epsilon: Double = 0.005,
+        maxCoordinatesPerGroup: Int = 2
     ): GradientCheckReport {
         validateContext(contextTokenIds)
-        require(targetTokenId in 0 until config.vocabularySize)
+        require(targetTokenIds.isNotEmpty())
+        require(firstTargetPosition >= 0 &&
+            firstTargetPosition + targetTokenIds.size <= contextTokenIds.size)
+        require(targetTokenIds.all { it in 0 until config.vocabularySize })
         require(epsilon in 0.00001..0.01)
         require(maxCoordinatesPerGroup in 1..8)
 
-        val gradients = computeGradients(contextTokenIds, targetTokenId)
+        val gradients = computeSequenceGradients(
+            contextTokenIds, targetTokenIds, firstTargetPosition
+        )
         val parameterGroups = parameters.namedArrays()
         val gradientGroups = gradients.namedArrays()
         require(parameterGroups.map { it.first } == gradientGroups.map { it.first })
@@ -600,9 +655,13 @@ internal class KellvynMultiBlockTransformer private constructor(
                 val original = values[parameterIndex]
                 try {
                     values[parameterIndex] = (original.toDouble() + epsilon).toFloat()
-                    val plus = singleLoss(contextTokenIds, targetTokenId)
+                    val plus = sequenceLoss(
+                        contextTokenIds, targetTokenIds, firstTargetPosition
+                    )
                     values[parameterIndex] = (original.toDouble() - epsilon).toFloat()
-                    val minus = singleLoss(contextTokenIds, targetTokenId)
+                    val minus = sequenceLoss(
+                        contextTokenIds, targetTokenIds, firstTargetPosition
+                    )
                     val numeric = (plus - minus) / (2.0 * epsilon)
                     val analytic = gradient[parameterIndex].toDouble()
                     require(numeric.isFinite() && analytic.isFinite())
@@ -930,11 +989,44 @@ internal class KellvynMultiBlockTransformer private constructor(
         return result
     }
 
+    private inline fun forEachCompletionWindow(
+        promptTokenIds: IntArray,
+        completionTokenIds: IntArray,
+        action: (CompletionWindow) -> Unit
+    ) {
+        var targetOffset = 0
+        while (targetOffset < completionTokenIds.size) {
+            val prefix = contextFor(promptTokenIds, completionTokenIds, targetOffset)
+            val targetCapacity = config.contextLength - prefix.size + 1
+            val targetCount = minOf(completionTokenIds.size - targetOffset, targetCapacity)
+            require(targetCount > 0)
+            val targets = completionTokenIds.copyOfRange(
+                targetOffset, targetOffset + targetCount
+            )
+            val precedingTargets = completionTokenIds.copyOfRange(
+                targetOffset, targetOffset + targetCount - 1
+            )
+            action(
+                CompletionWindow(
+                    inputTokenIds = prefix + precedingTargets,
+                    targetTokenIds = targets,
+                    firstTargetPosition = prefix.lastIndex
+                )
+            )
+            targetOffset += targetCount
+        }
+    }
+
     private fun forward(
         contextTokenIds: IntArray,
-        firstAbsolutePosition: Int = 0
+        firstAbsolutePosition: Int = 0,
+        predictionStartPosition: Int = contextTokenIds.lastIndex,
+        predictionCount: Int = 1
     ): ForwardPass {
         validateContext(contextTokenIds)
+        require(predictionStartPosition >= 0)
+        require(predictionCount > 0 &&
+            predictionStartPosition + predictionCount <= contextTokenIds.size)
         require(firstAbsolutePosition >= 0)
         require(firstAbsolutePosition <= Int.MAX_VALUE - contextTokenIds.size)
         val d = config.embeddingSize
@@ -1083,14 +1175,43 @@ internal class KellvynMultiBlockTransformer private constructor(
             current = output
         }
 
-        val finalHidden = current.last()
-        val logits = linear(finalHidden, parameters.outputWeights, d, v)
-        for (token in logits.indices) logits[token] += parameters.outputBias[token]
-        return ForwardPass(embeddings, blockPasses, softmax(logits))
+        val probabilitiesByPosition = Array(length) { FloatArray(0) }
+        for (position in predictionStartPosition until predictionStartPosition + predictionCount) {
+            val logits = linear(current[position], parameters.outputWeights, d, v)
+            for (token in logits.indices) logits[token] += parameters.outputBias[token]
+            probabilitiesByPosition[position] = softmax(logits)
+        }
+        return ForwardPass(
+            embeddings = embeddings,
+            blocks = blockPasses,
+            probabilities = probabilitiesByPosition[
+                predictionStartPosition + predictionCount - 1
+            ].copyOf(),
+            probabilitiesByPosition = probabilitiesByPosition
+        )
     }
 
-    private fun computeGradients(contextTokenIds: IntArray, targetTokenId: Int): ParameterSet {
-        val pass = forward(contextTokenIds)
+    private fun computeGradients(contextTokenIds: IntArray, targetTokenId: Int): ParameterSet =
+        computeSequenceGradients(
+            contextTokenIds = contextTokenIds,
+            targetTokenIds = intArrayOf(targetTokenId),
+            firstTargetPosition = contextTokenIds.lastIndex
+        )
+
+    private fun computeSequenceGradients(
+        contextTokenIds: IntArray,
+        targetTokenIds: IntArray,
+        firstTargetPosition: Int
+    ): ParameterSet {
+        require(targetTokenIds.isNotEmpty())
+        require(firstTargetPosition >= 0 &&
+            firstTargetPosition + targetTokenIds.size <= contextTokenIds.size)
+        targetTokenIds.forEach { require(it in 0 until config.vocabularySize) }
+        val pass = forward(
+            contextTokenIds,
+            predictionStartPosition = firstTargetPosition,
+            predictionCount = targetTokenIds.size
+        )
         val d = config.embeddingSize
         val v = config.vocabularySize
         val f = config.feedForwardSize
@@ -1099,25 +1220,25 @@ internal class KellvynMultiBlockTransformer private constructor(
         val length = contextTokenIds.size
         val gradients = zeroParameters(config)
 
-        val dLogits = pass.probabilities.copyOf()
-        dLogits[targetTokenId] -= 1.0f
-        val finalHidden = pass.blocks.last().output.last()
-        val dFinalHidden = FloatArray(d)
-        for (dimension in 0 until d) {
-            val offset = dimension * v
-            for (token in 0 until v) {
-                val gradient = dLogits[token]
-                gradients.outputWeights[offset + token] =
-                    finalHidden[dimension] * gradient
-                dFinalHidden[dimension] += parameters.outputWeights[offset + token] * gradient
+        var dLayerOutput = Array(length) { FloatArray(d) }
+        for (targetIndex in targetTokenIds.indices) {
+            val position = firstTargetPosition + targetIndex
+            val dLogits = pass.probabilitiesByPosition[position].copyOf()
+            dLogits[targetTokenIds[targetIndex]] -= 1.0f
+            val hidden = pass.blocks.last().output[position]
+            for (dimension in 0 until d) {
+                val offset = dimension * v
+                for (token in 0 until v) {
+                    val gradient = dLogits[token]
+                    gradients.outputWeights[offset + token] += hidden[dimension] * gradient
+                    dLayerOutput[position][dimension] +=
+                        parameters.outputWeights[offset + token] * gradient
+                }
+            }
+            for (token in dLogits.indices) {
+                gradients.outputBias[token] += dLogits[token]
             }
         }
-        gradients.outputBias.indices.forEach {
-            gradients.outputBias[it] = dLogits[it]
-        }
-
-        var dLayerOutput = Array(length) { FloatArray(d) }
-        dLayerOutput[length - 1] = dFinalHidden
 
         for (layerIndex in config.depth - 1 downTo 0) {
             val block = parameters.blocks[layerIndex]
@@ -1285,16 +1406,33 @@ internal class KellvynMultiBlockTransformer private constructor(
             dLayerOutput = dBlockInput
         }
 
+        val gradientScale = 1.0f / targetTokenIds.size.toFloat()
+        gradients.arrays().forEach { array ->
+            for (index in array.indices) array[index] *= gradientScale
+        }
         return gradients
     }
 
-    private fun trainOne(
-        contextTokenIds: IntArray,
-        targetTokenId: Int,
+    private fun trainWindow(
+        inputTokenIds: IntArray,
+        targetTokenIds: IntArray,
+        firstTargetPosition: Int,
         learningRate: Float,
         weightDecay: Float
     ) {
-        val gradients = computeGradients(contextTokenIds, targetTokenId)
+        val gradients = computeSequenceGradients(
+            inputTokenIds, targetTokenIds, firstTargetPosition
+        )
+        applyGradients(gradients, learningRate, weightDecay, targetTokenIds.size)
+    }
+
+    private fun applyGradients(
+        gradients: ParameterSet,
+        learningRate: Float,
+        weightDecay: Float,
+        trainedTokenCount: Int
+    ) {
+        require(trainedTokenCount > 0)
         var squaredNorm = 0.0
         for (array in gradients.arrays()) {
             for (value in array) squaredNorm += value.toDouble() * value.toDouble()
@@ -1308,7 +1446,7 @@ internal class KellvynMultiBlockTransformer private constructor(
         }
 
         optimizerSteps++
-        trainingSteps++
+        trainingSteps += trainedTokenCount.toLong()
         val beta1Correction = 1.0 - BETA1.power(optimizerSteps)
         val beta2Correction = 1.0 - BETA2.power(optimizerSteps)
         val values = parameters.arrays()
@@ -1340,8 +1478,29 @@ internal class KellvynMultiBlockTransformer private constructor(
         }) { "Treinamento KN-004 produziu pesos não finitos." }
     }
 
-    private fun singleLoss(context: IntArray, target: Int): Double =
-        -ln(max(forward(context).probabilities[target].toDouble(), 1.0e-12))
+    private fun sequenceLoss(
+        contextTokenIds: IntArray,
+        targetTokenIds: IntArray,
+        firstTargetPosition: Int
+    ): Double {
+        val probabilities = forward(
+            contextTokenIds,
+            predictionStartPosition = firstTargetPosition,
+            predictionCount = targetTokenIds.size
+        ).probabilitiesByPosition
+        var loss = 0.0
+        for (index in targetTokenIds.indices) {
+            loss += -ln(
+                max(
+                    probabilities[firstTargetPosition + index][targetTokenIds[index]].toDouble(),
+                    1.0e-12
+                )
+            )
+        }
+        return loss / targetTokenIds.size.toDouble()
+    }
+
+    internal fun optimizerStepCount(): Long = optimizerSteps
 
     private fun validateOptimizerArguments(learningRate: Float, weightDecay: Float) {
         require(learningRate.isFinite() && learningRate in 0.000001f..0.05f)
@@ -1446,6 +1605,32 @@ internal class KellvynMultiBlockTransformer private constructor(
         }
     }
 
+    private fun ropeAngles(position: Int): RopeAngles = synchronized(ropeAngleCache) {
+        ropeAngleCache[position]?.let { return@synchronized it }
+        val cosine = FloatArray(ropeInverseFrequencies.size)
+        val sine = FloatArray(ropeInverseFrequencies.size)
+        for (pair in ropeInverseFrequencies.indices) {
+            val angle = position.toDouble() * ropeInverseFrequencies[pair]
+            cosine[pair] = kotlin.math.cos(angle).toFloat()
+            sine[pair] = kotlin.math.sin(angle).toFloat()
+        }
+        RopeAngles(cosine, sine).also { angles ->
+            ropeAngleCache[position] = angles
+            ropeAngleCacheMisses++
+            while (ropeAngleCache.size > config.contextLength) {
+                val oldest = ropeAngleCache.entries.iterator()
+                if (oldest.hasNext()) {
+                    oldest.next()
+                    oldest.remove()
+                }
+            }
+        }
+    }
+
+    internal fun ropeAngleCacheStats(): Pair<Int, Long> = synchronized(ropeAngleCache) {
+        ropeAngleCache.size to ropeAngleCacheMisses
+    }
+
     private fun rotateInPlace(
         values: FloatArray,
         position: Int,
@@ -1453,16 +1638,14 @@ internal class KellvynMultiBlockTransformer private constructor(
         inverse: Boolean = false
     ) {
         val headDim = config.embeddingSize / headCount
+        val angles = ropeAngles(position)
         for (head in 0 until headCount) {
             val offset = head * headDim
             for (pair in 0 until headDim / 2) {
                 val firstIndex = offset + pair * 2
                 val secondIndex = firstIndex + 1
-                val exponent = (pair * 2).toDouble() / headDim.toDouble()
-                val frequency = 1.0 / Math.pow(ROPE_BASE, exponent)
-                val angle = position.toDouble() * frequency
-                val cosine = kotlin.math.cos(angle).toFloat()
-                val sine = kotlin.math.sin(angle).toFloat()
+                val cosine = angles.cosine[pair]
+                val sine = angles.sine[pair]
                 val first = values[firstIndex]
                 val second = values[secondIndex]
                 if (inverse) {
