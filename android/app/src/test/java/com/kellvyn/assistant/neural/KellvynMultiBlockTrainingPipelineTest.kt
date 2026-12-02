@@ -11,6 +11,39 @@ import java.io.FilterInputStream
 
 class KellvynMultiBlockTrainingPipelineTest {
     @Test
+    fun epochShufflingRemainsReproducibleForTheSameSeed() {
+        val config = KellvynMultiBlockTrainingConfig(
+            contextLength = 48,
+            embeddingSize = 8,
+            headCount = 2,
+            feedForwardSize = 12,
+            depth = 2,
+            seed = 8507L,
+            maxMerges = 8,
+            epochsPerExample = 3,
+            learningRate = 0.004f,
+            weightDecay = 0.0f,
+            maxTotalTrainingSteps = 10_000L
+        )
+
+        val first = KellvynMultiBlockTrainingPipeline.train(
+            examples = sampleExamples(),
+            config = config,
+            createdAtMillis = 1_800_000_850_007L
+        )
+        val second = KellvynMultiBlockTrainingPipeline.train(
+            examples = sampleExamples(),
+            config = config,
+            createdAtMillis = 1_800_000_850_007L
+        )
+
+        assertEquals(first.model.parameterFingerprint(), second.model.parameterFingerprint())
+        assertEquals(first.model.trainingSteps, second.model.trainingSteps)
+        assertEquals(first.manifest.finalValidationLoss, second.manifest.finalValidationLoss, 0.0)
+        assertEquals(first.manifest.heldOutTestLoss, second.manifest.heldOutTestLoss, 0.0)
+    }
+
+    @Test
     fun trainsKn004OnlyWithTrainSplitAndRecordsDepthAndHeldOutMetrics() {
         val examples = sampleExamples()
         val config = KellvynMultiBlockTrainingConfig(
