@@ -12,6 +12,8 @@ internal data class KellvynMultiBlockTrainingConfig(
     val seed: Long = 20261120L,
     val maxMerges: Int = 64,
     val epochsPerExample: Int = 1,
+    /** Number of independent examples whose token gradients share one AdamW update. */
+    val gradientAccumulationExamples: Int = 4,
     val learningRate: Float = 0.003f,
     val weightDecay: Float = 0.01f,
     val maxTotalTrainingSteps: Long = 100_000L,
@@ -28,6 +30,7 @@ internal data class KellvynMultiBlockTrainingConfig(
         require(depth in 1..8)
         require(maxMerges in 0..4096)
         require(epochsPerExample in 1..10_000)
+        require(gradientAccumulationExamples in 1..32)
         require(learningRate.isFinite() && learningRate in 0.000001f..0.05f)
         require(weightDecay.isFinite() && weightDecay in 0.0f..0.1f)
         require(maxTotalTrainingSteps in 1..1_000_000L)
@@ -69,6 +72,8 @@ internal data class KellvynMultiBlockTrainingManifest(
     val depth: Int,
     val seed: Long,
     val epochsPerExample: Int,
+    /** Versioned training metadata; legacy KN-004 bundles are interpreted as batch size 1. */
+    val gradientAccumulationExamples: Int = 1,
     val learningRate: Float,
     val weightDecay: Float,
     val initialValidationLoss: Double,
@@ -81,6 +86,7 @@ internal data class KellvynMultiBlockTrainingManifest(
         require(createdAtMillis > 0L)
         require(entries.isNotEmpty())
         require(depth in 1..8)
+        require(gradientAccumulationExamples in 1..32)
         require(initialValidationLoss.isFinite() && initialValidationLoss > 0.0)
         require(finalValidationLoss.isFinite() && finalValidationLoss > 0.0)
         require(heldOutTestLoss.isFinite() && heldOutTestLoss > 0.0)
@@ -236,12 +242,15 @@ internal object KellvynMultiBlockTrainingPipeline {
             // Deterministic epoch-level shuffle improves sample mixing without making
             // training runs irreproducible or changing the KN-004 checkpoint format.
             val epochExamples = trainEncoded.shuffled(Random(config.seed + epoch.toLong()))
-            for (example in epochExamples) {
+            for (batch in epochExamples.chunked(config.gradientAccumulationExamples)) {
                 cancellationCheck()
-                model.trainCompletion(
-                    promptTokenIds = example.prompt,
-                    completionTokenIds = example.completion,
-                    epochs = 1,
+                model.trainCompletionBatch(
+                    examples = batch.map { example ->
+                        KellvynMultiBlockTransformer.CompletionTrainingExample(
+                            promptTokenIds = example.prompt,
+                            completionTokenIds = example.completion
+                        )
+                    },
                     learningRate = config.learningRate,
                     weightDecay = config.weightDecay,
                     cancellationCheck = cancellationCheck
@@ -275,6 +284,7 @@ internal object KellvynMultiBlockTrainingPipeline {
             depth = config.depth,
             seed = config.seed,
             epochsPerExample = config.epochsPerExample,
+            gradientAccumulationExamples = config.gradientAccumulationExamples,
             learningRate = config.learningRate,
             weightDecay = config.weightDecay,
             initialValidationLoss = initialValidationLoss,
