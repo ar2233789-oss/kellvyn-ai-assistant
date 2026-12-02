@@ -224,7 +224,7 @@ class KellvynCognitionGrowthProbeTest {
         questions(intent).mapIndexed { index, question ->
             val id = "${intent.id}-$index"
             KellvynInstructionTrainingExample(
-                id = "$split-$id",
+                id = "$id-$split",
                 prompt = "Pergunta: $question Resposta:",
                 completion = intent.expected,
                 split = split,
