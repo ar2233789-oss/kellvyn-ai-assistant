@@ -53,7 +53,10 @@ internal class KellvynCognitiveKernel(
     )
 
     /** Main entry point: the central intelligence owns the complete task lifecycle. */
-    suspend fun process(goal: String): KellvynAgentResult = executionLoop.run(goal)
+    suspend fun process(
+        goal: String,
+        conversationHistory: List<KellvynAgentMessage> = emptyList()
+    ): KellvynAgentResult = executionLoop.run(goal, conversationHistory)
 
     /** Restores only a fully validated and authenticated plan checkpoint chain. */
     suspend fun restoreTaskPlan(taskId: String): KellvynTaskCheckpointSnapshot? =
