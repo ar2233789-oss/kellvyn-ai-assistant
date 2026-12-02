@@ -214,6 +214,20 @@ internal class KellvynMultiBlockTransformer private constructor(
         val firstTargetPosition: Int
     )
 
+    private data class RopeAngles(
+        val cosine: FloatArray,
+        val sine: FloatArray
+    )
+
+    private val ropeInverseFrequencies = DoubleArray(
+        (config.embeddingSize / config.headCount) / 2
+    ) { pair ->
+        val headDim = config.embeddingSize / config.headCount
+        1.0 / Math.pow(ROPE_BASE, (pair * 2).toDouble() / headDim.toDouble())
+    }
+    private val ropeAngleCache = LinkedHashMap<Int, RopeAngles>(16, 0.75f, true)
+    private var ropeAngleCacheMisses = 0L
+
     init {
         validateParameterShapes(parameters, config)
         require((firstMoment == null) == (secondMoment == null)) {
@@ -1591,6 +1605,32 @@ internal class KellvynMultiBlockTransformer private constructor(
         }
     }
 
+    private fun ropeAngles(position: Int): RopeAngles = synchronized(ropeAngleCache) {
+        ropeAngleCache[position]?.let { return@synchronized it }
+        val cosine = FloatArray(ropeInverseFrequencies.size)
+        val sine = FloatArray(ropeInverseFrequencies.size)
+        for (pair in ropeInverseFrequencies.indices) {
+            val angle = position.toDouble() * ropeInverseFrequencies[pair]
+            cosine[pair] = kotlin.math.cos(angle).toFloat()
+            sine[pair] = kotlin.math.sin(angle).toFloat()
+        }
+        RopeAngles(cosine, sine).also { angles ->
+            ropeAngleCache[position] = angles
+            ropeAngleCacheMisses++
+            while (ropeAngleCache.size > config.contextLength) {
+                val oldest = ropeAngleCache.entries.iterator()
+                if (oldest.hasNext()) {
+                    oldest.next()
+                    oldest.remove()
+                }
+            }
+        }
+    }
+
+    internal fun ropeAngleCacheStats(): Pair<Int, Long> = synchronized(ropeAngleCache) {
+        ropeAngleCache.size to ropeAngleCacheMisses
+    }
+
     private fun rotateInPlace(
         values: FloatArray,
         position: Int,
@@ -1598,16 +1638,14 @@ internal class KellvynMultiBlockTransformer private constructor(
         inverse: Boolean = false
     ) {
         val headDim = config.embeddingSize / headCount
+        val angles = ropeAngles(position)
         for (head in 0 until headCount) {
             val offset = head * headDim
             for (pair in 0 until headDim / 2) {
                 val firstIndex = offset + pair * 2
                 val secondIndex = firstIndex + 1
-                val exponent = (pair * 2).toDouble() / headDim.toDouble()
-                val frequency = 1.0 / Math.pow(ROPE_BASE, exponent)
-                val angle = position.toDouble() * frequency
-                val cosine = kotlin.math.cos(angle).toFloat()
-                val sine = kotlin.math.sin(angle).toFloat()
+                val cosine = angles.cosine[pair]
+                val sine = angles.sine[pair]
                 val first = values[firstIndex]
                 val second = values[secondIndex]
                 if (inverse) {
