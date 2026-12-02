@@ -1,6 +1,7 @@
 package com.kellvyn.assistant.neural
 
 import java.security.MessageDigest
+import java.util.Random
 import kotlin.math.ln
 
 internal data class KellvynMultiBlockTrainingConfig(
@@ -231,16 +232,22 @@ internal object KellvynMultiBlockTrainingPipeline {
         }
 
         val initialValidationLoss = meanCompletionLoss(validationEncoded)
-        for (example in trainEncoded) {
+        repeat(config.epochsPerExample) { epoch ->
             cancellationCheck()
-            model.trainCompletion(
-                promptTokenIds = example.prompt,
-                completionTokenIds = example.completion,
-                epochs = config.epochsPerExample,
-                learningRate = config.learningRate,
-                weightDecay = config.weightDecay,
-                cancellationCheck = cancellationCheck
-            )
+            // Deterministic epoch-level shuffle improves sample mixing without making
+            // training runs irreproducible or changing the KN-004 checkpoint format.
+            val epochExamples = trainEncoded.shuffled(Random(config.seed + epoch.toLong()))
+            for (example in epochExamples) {
+                cancellationCheck()
+                model.trainCompletion(
+                    promptTokenIds = example.prompt,
+                    completionTokenIds = example.completion,
+                    epochs = 1,
+                    learningRate = config.learningRate,
+                    weightDecay = config.weightDecay,
+                    cancellationCheck = cancellationCheck
+                )
+            }
         }
         cancellationCheck()
         val finalValidationLoss = meanCompletionLoss(validationEncoded)
