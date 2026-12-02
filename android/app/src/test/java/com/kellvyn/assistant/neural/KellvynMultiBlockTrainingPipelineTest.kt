@@ -8,6 +8,9 @@ import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.FilterInputStream
+import java.io.DataOutputStream
+import java.security.MessageDigest
+import java.nio.charset.StandardCharsets
 
 class KellvynMultiBlockTrainingPipelineTest {
     @Test
@@ -55,6 +58,7 @@ class KellvynMultiBlockTrainingPipelineTest {
             seed = 8501L,
             maxMerges = 8,
             epochsPerExample = 2,
+            gradientAccumulationExamples = 2,
             learningRate = 0.004f,
             weightDecay = 0.0f,
             maxTotalTrainingSteps = 10_000L
@@ -79,6 +83,7 @@ class KellvynMultiBlockTrainingPipelineTest {
         assertEquals(config.embeddingSize, result.manifest.embeddingSize)
         assertEquals(config.headCount, result.manifest.headCount)
         assertEquals(config.feedForwardSize, result.manifest.feedForwardSize)
+        assertEquals(config.gradientAccumulationExamples, result.manifest.gradientAccumulationExamples)
         assertEquals(result.tokenizer.vocabularySize, result.manifest.vocabularySize)
         assertEquals(expectedSteps, result.model.trainingSteps)
         assertEquals(expectedSteps, result.manifest.totalTrainingSteps)
@@ -91,6 +96,75 @@ class KellvynMultiBlockTrainingPipelineTest {
         assertTrue(result.manifest.finalValidationLoss.isFinite())
         assertTrue(result.manifest.heldOutTestLoss.isFinite())
         assertFalse(KellvynMultiBlockTrainingQualityGate.evaluate(result.manifest).eligibleForProtocolBenchmark)
+    }
+
+    @Test
+    fun pipelineAccumulatesAcrossExamplesAndRecordsTheBatchSize() {
+        val provenance = KellvynTrainingProvenance(
+            permission = KellvynTrainingPermission.OWNER_CREATED,
+            licenseId = "owner-created",
+            sourceReference = "owner://kn004-batch-pipeline-test",
+            rightsEvidence = "Exemplos sintéticos criados para teste de lote KN-004."
+        )
+        val examples = listOf(
+            instruction("train-a", "Pergunta única A", "Resposta A", KellvynTrainingSplit.TRAIN),
+            instruction("train-b", "Pergunta única B", "Resposta B", KellvynTrainingSplit.TRAIN),
+            instruction("train-c", "Pergunta única C", "Resposta C", KellvynTrainingSplit.TRAIN),
+            instruction("validation", "Pergunta única de validação", "Resposta de validação", KellvynTrainingSplit.VALIDATION),
+            instruction("test", "Pergunta única de teste", "Resposta de teste", KellvynTrainingSplit.TEST)
+        )
+        val config = KellvynMultiBlockTrainingConfig(
+            contextLength = 48,
+            embeddingSize = 8,
+            headCount = 2,
+            feedForwardSize = 12,
+            depth = 2,
+            seed = 8610L,
+            maxMerges = 8,
+            epochsPerExample = 2,
+            gradientAccumulationExamples = 2,
+            learningRate = 0.004f,
+            weightDecay = 0.0f,
+            maxTotalTrainingSteps = 10_000L
+        )
+
+        val result = KellvynMultiBlockTrainingPipeline.train(
+            examples = examples,
+            config = config,
+            createdAtMillis = 1_800_000_861_000L
+        )
+        val expectedTokens = examples
+            .filter { it.split == KellvynTrainingSplit.TRAIN }
+            .sumOf { (result.tokenizer.encode(it.completion).size + 1).toLong() } * 2L
+
+        assertEquals(expectedTokens, result.model.trainingSteps)
+        assertEquals(4L, result.model.optimizerStepCount())
+        assertEquals(2, result.manifest.gradientAccumulationExamples)
+    }
+
+    @Test
+    fun legacyVersionOneBundleDefaultsGradientAccumulationToOne() {
+        val trained = KellvynMultiBlockTrainingPipeline.train(
+            examples = sampleExamples(),
+            config = KellvynMultiBlockTrainingConfig(
+                contextLength = 48,
+                embeddingSize = 8,
+                headCount = 2,
+                feedForwardSize = 12,
+                depth = 2,
+                maxMerges = 8,
+                epochsPerExample = 1,
+                weightDecay = 0.0f
+            ),
+            createdAtMillis = 1_800_000_850_004L
+        )
+
+        val restored = KellvynMultiBlockCheckpointBundle.readCheckpoint(
+            ByteArrayInputStream(writeLegacyVersionOneBundle(trained))
+        )
+
+        assertEquals(1, restored.manifest.gradientAccumulationExamples)
+        assertEquals(trained.model.parameterFingerprint(), restored.model.parameterFingerprint())
     }
 
     @Test
@@ -123,6 +197,10 @@ class KellvynMultiBlockTrainingPipelineTest {
         assertEquals(trained.model.parameterFingerprint(), restored.model.parameterFingerprint())
         assertFalse(restored.model.hasTrainingState())
         assertEquals(trained.manifest.entries.map { it.id }, restored.manifest.entries.map { it.id })
+        assertEquals(
+            trained.manifest.gradientAccumulationExamples,
+            restored.manifest.gradientAccumulationExamples
+        )
     }
 
     @Test(expected = IllegalArgumentException::class)
@@ -284,6 +362,69 @@ class KellvynMultiBlockTrainingPipelineTest {
             totalTrainingSteps = 10L,
             vocabularySize = 256
         )
+    }
+
+    private fun writeLegacyVersionOneBundle(
+        result: KellvynMultiBlockTrainingResult
+    ): ByteArray {
+        val tokenizerBytes = ByteArrayOutputStream().also {
+            result.tokenizer.writeCheckpoint(it)
+        }.toByteArray()
+        val modelBytes = ByteArrayOutputStream().also {
+            result.model.writeCheckpoint(it)
+        }.toByteArray()
+        val manifestBytes = ByteArrayOutputStream().also { buffer ->
+            DataOutputStream(buffer).use { data ->
+                val manifest = result.manifest
+                data.writeLong(manifest.createdAtMillis)
+                data.writeInt(manifest.maxMerges)
+                data.writeInt(manifest.contextLength)
+                data.writeInt(manifest.embeddingSize)
+                data.writeInt(manifest.headCount)
+                data.writeInt(manifest.feedForwardSize)
+                data.writeInt(manifest.depth)
+                data.writeLong(manifest.seed)
+                data.writeInt(manifest.epochsPerExample)
+                data.writeFloat(manifest.learningRate)
+                data.writeFloat(manifest.weightDecay)
+                data.writeDouble(manifest.initialValidationLoss)
+                data.writeDouble(manifest.finalValidationLoss)
+                data.writeDouble(manifest.heldOutTestLoss)
+                data.writeLong(manifest.totalTrainingSteps)
+                data.writeInt(manifest.vocabularySize)
+                data.writeInt(manifest.entries.size)
+                manifest.entries.forEach { entry ->
+                    writeLegacyString(data, entry.id)
+                    data.writeInt(entry.split.ordinal)
+                    data.writeInt(entry.permission.ordinal)
+                    writeLegacyString(data, entry.licenseId)
+                    writeLegacyString(data, entry.sourceReference)
+                    writeLegacyString(data, entry.rightsEvidence)
+                    writeLegacyString(data, entry.contentSha256)
+                }
+            }
+        }.toByteArray()
+
+        val payload = ByteArrayOutputStream().also { buffer ->
+            DataOutputStream(buffer).use { data ->
+                data.writeInt(0x4B564D34)
+                data.writeInt(1)
+                data.writeInt(tokenizerBytes.size)
+                data.write(tokenizerBytes)
+                data.writeInt(modelBytes.size)
+                data.write(modelBytes)
+                data.writeInt(manifestBytes.size)
+                data.write(manifestBytes)
+            }
+        }.toByteArray()
+        val digest = MessageDigest.getInstance("SHA-256").digest(payload)
+        return payload + digest
+    }
+
+    private fun writeLegacyString(data: DataOutputStream, value: String) {
+        val bytes = value.toByteArray(StandardCharsets.UTF_8)
+        data.writeInt(bytes.size)
+        data.write(bytes)
     }
 
     private fun sampleExamples() = listOf(
