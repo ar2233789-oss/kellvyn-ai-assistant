@@ -3,6 +3,7 @@ package com.kellvyn.assistant.neural
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.nio.file.Files
 
 /**
  * Isolated execution probe: trains a tiny KN-004 checkpoint from owner-authored synthetic
@@ -85,7 +86,7 @@ class KellvynConversationProbeTest {
             )
         )
 
-        val root = createTempDir(prefix = "kn-conversation-probe-")
+        val root = Files.createTempDirectory("kn-conversation-probe-").toFile()
         try {
             val store = KellvynNeuralModelStore(root)
             store.saveMultiBlock(trained)
