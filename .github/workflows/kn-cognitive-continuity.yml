@@ -9,6 +9,8 @@ on:
       - 'android/app/src/main/java/com/kellvyn/assistant/KellvynCognitiveKernel.kt'
       - 'android/app/src/main/java/com/kellvyn/assistant/KellvynConversationContext.kt'
       - 'android/app/src/main/java/com/kellvyn/assistant/KellvynRuntime.kt'
+      - 'android/app/src/main/java/com/kellvyn/assistant/KellvynContextAssembler.kt'
+      - 'android/app/src/test/java/com/kellvyn/assistant/KellvynContextAssemblerTest.kt'
       - 'android/app/src/test/java/com/kellvyn/assistant/KellvynCognitiveKernelTest.kt'
       - 'android/app/src/test/java/com/kellvyn/assistant/KellvynConversationContextTest.kt'
       - '.github/workflows/kn-cognitive-continuity.yml'
@@ -55,4 +57,5 @@ jobs:
           gradle -Pandroid.useAndroidX=true :app:testDebugUnitTest \
             --tests "com.kellvyn.assistant.KellvynCognitiveKernelTest" \
             --tests "com.kellvyn.assistant.KellvynConversationContextTest" \
+            --tests "com.kellvyn.assistant.KellvynContextAssemblerTest" \
             --no-daemon --stacktrace
