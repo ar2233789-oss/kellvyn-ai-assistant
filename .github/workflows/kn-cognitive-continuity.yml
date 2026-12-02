@@ -52,7 +52,7 @@ jobs:
       - name: Run focused cognitive continuity tests
         working-directory: android
         run: |
-          gradle :app:testDebugUnitTest \
+          gradle -Pandroid.useAndroidX=true :app:testDebugUnitTest \
             --tests "com.kellvyn.assistant.KellvynCognitiveKernelTest" \
             --tests "com.kellvyn.assistant.KellvynConversationContextTest" \
             --no-daemon --stacktrace
