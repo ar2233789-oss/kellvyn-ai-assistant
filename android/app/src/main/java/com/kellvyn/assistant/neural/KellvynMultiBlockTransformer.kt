@@ -598,13 +598,32 @@ internal class KellvynMultiBlockTransformer private constructor(
         targetTokenId: Int,
         epsilon: Double = 0.005,
         maxCoordinatesPerGroup: Int = 2
+    ): GradientCheckReport = checkSequenceGradients(
+        contextTokenIds = contextTokenIds,
+        targetTokenIds = intArrayOf(targetTokenId),
+        firstTargetPosition = contextTokenIds.lastIndex,
+        epsilon = epsilon,
+        maxCoordinatesPerGroup = maxCoordinatesPerGroup
+    )
+
+    internal fun checkSequenceGradients(
+        contextTokenIds: IntArray,
+        targetTokenIds: IntArray,
+        firstTargetPosition: Int,
+        epsilon: Double = 0.005,
+        maxCoordinatesPerGroup: Int = 2
     ): GradientCheckReport {
         validateContext(contextTokenIds)
-        require(targetTokenId in 0 until config.vocabularySize)
+        require(targetTokenIds.isNotEmpty())
+        require(firstTargetPosition >= 0 &&
+            firstTargetPosition + targetTokenIds.size <= contextTokenIds.size)
+        require(targetTokenIds.all { it in 0 until config.vocabularySize })
         require(epsilon in 0.00001..0.01)
         require(maxCoordinatesPerGroup in 1..8)
 
-        val gradients = computeGradients(contextTokenIds, targetTokenId)
+        val gradients = computeSequenceGradients(
+            contextTokenIds, targetTokenIds, firstTargetPosition
+        )
         val parameterGroups = parameters.namedArrays()
         val gradientGroups = gradients.namedArrays()
         require(parameterGroups.map { it.first } == gradientGroups.map { it.first })
@@ -622,9 +641,13 @@ internal class KellvynMultiBlockTransformer private constructor(
                 val original = values[parameterIndex]
                 try {
                     values[parameterIndex] = (original.toDouble() + epsilon).toFloat()
-                    val plus = singleLoss(contextTokenIds, targetTokenId)
+                    val plus = sequenceLoss(
+                        contextTokenIds, targetTokenIds, firstTargetPosition
+                    )
                     values[parameterIndex] = (original.toDouble() - epsilon).toFloat()
-                    val minus = singleLoss(contextTokenIds, targetTokenId)
+                    val minus = sequenceLoss(
+                        contextTokenIds, targetTokenIds, firstTargetPosition
+                    )
                     val numeric = (plus - minus) / (2.0 * epsilon)
                     val analytic = gradient[parameterIndex].toDouble()
                     require(numeric.isFinite() && analytic.isFinite())
@@ -1441,8 +1464,29 @@ internal class KellvynMultiBlockTransformer private constructor(
         }) { "Treinamento KN-004 produziu pesos não finitos." }
     }
 
-    private fun singleLoss(context: IntArray, target: Int): Double =
-        -ln(max(forward(context).probabilities[target].toDouble(), 1.0e-12))
+    private fun sequenceLoss(
+        contextTokenIds: IntArray,
+        targetTokenIds: IntArray,
+        firstTargetPosition: Int
+    ): Double {
+        val probabilities = forward(
+            contextTokenIds,
+            predictionStartPosition = firstTargetPosition,
+            predictionCount = targetTokenIds.size
+        ).probabilitiesByPosition
+        var loss = 0.0
+        for (index in targetTokenIds.indices) {
+            loss += -ln(
+                max(
+                    probabilities[firstTargetPosition + index][targetTokenIds[index]].toDouble(),
+                    1.0e-12
+                )
+            )
+        }
+        return loss / targetTokenIds.size.toDouble()
+    }
+
+    internal fun optimizerStepCount(): Long = optimizerSteps
 
     private fun validateOptimizerArguments(learningRate: Float, weightDecay: Float) {
         require(learningRate.isFinite() && learningRate in 0.000001f..0.05f)
