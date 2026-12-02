@@ -54,6 +54,7 @@ internal class KellvynRuntime(context: Context) {
     private val appContext = context.applicationContext
     private val memoryRepository = KellvynEncryptedMemoryRepository(appContext)
     private val localMemory = KellvynMemory(memoryRepository)
+    private val conversationContext = KellvynConversationContext()
     private val projectWorkspace = ProjectWorkspaceStore(appContext)
     private val projectWriteApprovalGate = KellvynProjectWriteApprovalGate()
     private val projectContextRetriever = KellvynProjectContextRetriever(projectWorkspace)
@@ -842,8 +843,8 @@ internal class KellvynRuntime(context: Context) {
     /** A tela só é liberada quando os gates aprovam exatamente este fingerprint. */
     fun isReady(): Boolean = centralKernel != null
 
-    /** O histórico textual continua pertencendo à tela principal; não duplicamos sessões. */
-    fun hasActiveConversation(): Boolean = false
+    /** Indica quando o runtime já mantém turnos estruturados desta conversa. */
+    fun hasActiveConversation(): Boolean = conversationContext.hasConversation()
 
     private fun initializeCentralKernel() {
         if (centralKernel != null || initializationJob?.isActive == true) return
@@ -938,20 +939,34 @@ internal class KellvynRuntime(context: Context) {
                         "sha256=${artifact.sha256}. Use as ferramentas de imagem registradas " +
                         "se precisar inspecionar ou transformar o artefato.]"
                 }
+                val previousTurns = conversationContext.snapshot()
                 when (val result = withContext(Dispatchers.Default) {
-                    kernel.process(effectivePrompt)
+                    kernel.process(effectivePrompt, previousTurns)
                 }) {
-                    is KellvynAgentResult.Completed -> listener.onComplete(
-                        result.answer,
-                        "KN-004 local"
-                    )
-                    is KellvynAgentResult.Planned -> listener.onComplete(
-                        "Plano registrado e salvo com ${result.state.plan.steps.size} etapas. " +
-                            "Ele ainda aguarda a aprovação explícita das etapas de execução.",
-                        "KN-004 • plano salvo"
-                    )
-                    is KellvynAgentResult.Failed -> listener.onError(result.reason)
-                    is KellvynAgentResult.LimitReached -> listener.onError(result.reason)
+                    is KellvynAgentResult.Completed -> {
+                        conversationContext.appendTurn(effectivePrompt, result.answer)
+                        listener.onComplete(result.answer, "KN-004 local")
+                    }
+                    is KellvynAgentResult.Planned -> {
+                        val planNotice = "Plano registrado e salvo com ${result.state.plan.steps.size} etapas. " +
+                            "Ele ainda aguarda a aprovação explícita das etapas de execução."
+                        conversationContext.appendTurn(effectivePrompt, planNotice)
+                        listener.onComplete(planNotice, "KN-004 • plano salvo")
+                    }
+                    is KellvynAgentResult.Failed -> {
+                        conversationContext.appendTurn(
+                            effectivePrompt,
+                            "A solicitação anterior não foi concluída: ${result.reason.take(1_200)}"
+                        )
+                        listener.onError(result.reason)
+                    }
+                    is KellvynAgentResult.LimitReached -> {
+                        conversationContext.appendTurn(
+                            effectivePrompt,
+                            "A solicitação anterior atingiu um limite: ${result.reason.take(1_200)}"
+                        )
+                        listener.onError(result.reason)
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -968,6 +983,7 @@ internal class KellvynRuntime(context: Context) {
     fun resetConversation() {
         activeReplyJob?.cancel()
         activeReplyJob = null
+        conversationContext.clear()
     }
 
     fun resetConversationAndWait() = resetConversation()
@@ -975,6 +991,7 @@ internal class KellvynRuntime(context: Context) {
     fun close() {
         activeReplyJob?.cancel()
         chatScope.cancel()
+        conversationContext.clear()
         neuralChatRuntime.unload()
         memoryRepository.close()
     }
