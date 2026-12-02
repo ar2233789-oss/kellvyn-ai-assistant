@@ -40,10 +40,11 @@ internal object KellvynContextAssembler {
         for (index in messages.indices.reversed()) {
             if (index in retained) continue
             val itemCost = cost(messages[index])
-            if (itemCost <= remaining) {
-                retained += index
-                remaining -= itemCost
-            }
+            // Keep a contiguous recent suffix. Skipping a large recent observation and
+            // then retaining an older message would create a gap in the dialogue/tool trace.
+            if (itemCost > remaining) break
+            retained += index
+            remaining -= itemCost
         }
 
         val selected = retained.sorted().map { messages[it] }
