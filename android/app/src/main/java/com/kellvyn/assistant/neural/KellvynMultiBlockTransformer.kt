@@ -109,6 +109,12 @@ internal class KellvynMultiBlockTransformer private constructor(
         val totalSteps: Long
     )
 
+    /** One independent supervised sequence participating in one AdamW update. */
+    data class CompletionTrainingExample(
+        val promptTokenIds: IntArray,
+        val completionTokenIds: IntArray
+    )
+
     data class GradientCheckReport(
         val maxAbsoluteError: Double,
         val maxRelativeError: Double,
@@ -245,6 +251,7 @@ internal class KellvynMultiBlockTransformer private constructor(
         private const val MAX_CHECKPOINT_BYTES = 128 * 1024 * 1024
         private const val MAX_TRAINING_TOKENS = 100_000
         private const val MAX_TRAINING_STEPS_PER_CALL = 50_000L
+        private const val MAX_GRADIENT_ACCUMULATION_EXAMPLES = 32
         private const val GRADIENT_CLIP_NORM = 1.0
         private const val GRADIENT_CHECK_ZERO_THRESHOLD = 1.0e-8f
         private const val GRADIENT_CHECK_RELATIVE_ERROR_FLOOR = 1.0e-4
@@ -607,6 +614,59 @@ internal class KellvynMultiBlockTransformer private constructor(
         )
     }
 
+    /**
+     * Accumulates token-loss gradients from several independent sequences and performs
+     * exactly one AdamW update. Activations are computed one sequence/window at a time;
+     * only the shared gradient accumulator remains resident across the batch.
+     *
+     * trainingSteps counts target tokens, while optimizerStepCount counts actual updates.
+     */
+    fun trainCompletionBatch(
+        examples: List<CompletionTrainingExample>,
+        learningRate: Float = 0.003f,
+        weightDecay: Float = DEFAULT_WEIGHT_DECAY,
+        cancellationCheck: (() -> Unit)? = null
+    ): Int {
+        check(hasTrainingState()) {
+            "Treinamento KN-004 indisponível: o modelo foi carregado em modo somente inferência."
+        }
+        require(examples.size in 1..MAX_GRADIENT_ACCUMULATION_EXAMPLES)
+        validateOptimizerArguments(learningRate, weightDecay)
+        cancellationCheck?.invoke()
+
+        val accumulatedGradients = zeroParameters(config)
+        var trainedTokens = 0L
+        for (example in examples) {
+            cancellationCheck?.invoke()
+            validateCompletion(example.promptTokenIds, example.completionTokenIds)
+            trainedTokens += example.completionTokenIds.size.toLong()
+            require(trainedTokens <= MAX_TRAINING_STEPS_PER_CALL) {
+                "O lote KN-004 excede o limite de tokens por atualização."
+            }
+            forEachCompletionWindow(
+                example.promptTokenIds,
+                example.completionTokenIds
+            ) { window ->
+                cancellationCheck?.invoke()
+                computeSequenceGradients(
+                    contextTokenIds = window.inputTokenIds,
+                    targetTokenIds = window.targetTokenIds,
+                    firstTargetPosition = window.firstTargetPosition,
+                    gradientAccumulator = accumulatedGradients
+                )
+            }
+        }
+        require(trainedTokens > 0L)
+        cancellationCheck?.invoke()
+        applyGradients(
+            gradients = accumulatedGradients,
+            learningRate = learningRate,
+            weightDecay = weightDecay,
+            trainedTokenCount = trainedTokens.toInt()
+        )
+        return trainedTokens.toInt()
+    }
+
     internal fun checkGradients(
         contextTokenIds: IntArray,
         targetTokenId: Int,
@@ -638,6 +698,7 @@ internal class KellvynMultiBlockTransformer private constructor(
         val gradients = computeSequenceGradients(
             contextTokenIds, targetTokenIds, firstTargetPosition
         )
+        scaleGradients(gradients, targetTokenIds.size)
         val parameterGroups = parameters.namedArrays()
         val gradientGroups = gradients.namedArrays()
         require(parameterGroups.map { it.first } == gradientGroups.map { it.first })
@@ -1201,7 +1262,8 @@ internal class KellvynMultiBlockTransformer private constructor(
     private fun computeSequenceGradients(
         contextTokenIds: IntArray,
         targetTokenIds: IntArray,
-        firstTargetPosition: Int
+        firstTargetPosition: Int,
+        gradientAccumulator: ParameterSet = zeroParameters(config)
     ): ParameterSet {
         require(targetTokenIds.isNotEmpty())
         require(firstTargetPosition >= 0 &&
@@ -1218,7 +1280,7 @@ internal class KellvynMultiBlockTransformer private constructor(
         val h = config.headCount
         val headDim = d / h
         val length = contextTokenIds.size
-        val gradients = zeroParameters(config)
+        val gradients = gradientAccumulator
 
         var dLayerOutput = Array(length) { FloatArray(d) }
         for (targetIndex in targetTokenIds.indices) {
@@ -1406,10 +1468,6 @@ internal class KellvynMultiBlockTransformer private constructor(
             dLayerOutput = dBlockInput
         }
 
-        val gradientScale = 1.0f / targetTokenIds.size.toFloat()
-        gradients.arrays().forEach { array ->
-            for (index in array.indices) array[index] *= gradientScale
-        }
         return gradients
     }
 
@@ -1433,6 +1491,7 @@ internal class KellvynMultiBlockTransformer private constructor(
         trainedTokenCount: Int
     ) {
         require(trainedTokenCount > 0)
+        scaleGradients(gradients, trainedTokenCount)
         var squaredNorm = 0.0
         for (array in gradients.arrays()) {
             for (value in array) squaredNorm += value.toDouble() * value.toDouble()
@@ -1476,6 +1535,14 @@ internal class KellvynMultiBlockTransformer private constructor(
         require(parameters.arrays().all { values ->
             values.all(Float::isFinite)
         }) { "Treinamento KN-004 produziu pesos não finitos." }
+    }
+
+    private fun scaleGradients(gradients: ParameterSet, tokenCount: Int) {
+        require(tokenCount > 0)
+        val factor = 1.0f / tokenCount.toFloat()
+        gradients.arrays().forEach { array ->
+            for (index in array.indices) array[index] *= factor
+        }
     }
 
     private fun sequenceLoss(
