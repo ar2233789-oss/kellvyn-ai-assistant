@@ -71,9 +71,7 @@ internal class KellvynConversationContext(
 
     private fun bound(value: String): String {
         if (value.length <= maxMessageChars) return value
-        val marker = "
-[trecho intermediário omitido para limitar o contexto]
-"
+        val marker = "\n[trecho intermediário omitido para limitar o contexto]\n"
         val available = (maxMessageChars - marker.length).coerceAtLeast(2)
         val first = (available + 1) / 2
         val last = available - first
