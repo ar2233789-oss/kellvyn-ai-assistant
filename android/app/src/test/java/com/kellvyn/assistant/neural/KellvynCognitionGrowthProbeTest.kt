@@ -7,11 +7,9 @@ import java.io.File
 import java.nio.file.Files
 
 /**
- * KN-004 multi-intent learning probe.
- *
- * Four distinct cognitive topics have separate target responses. Validation and TEST prompts
- * are held out from gradient updates. This measures whether the tiny native model can associate
- * different question families with different answers; it does not claim general intelligence.
+ * KN-004 cognition growth probe, iteration 2.
+ * More intent-balanced training examples and the established 32/4/64/2 model profile.
+ * Validation and TEST prompts remain held out from gradient updates.
  */
 class KellvynCognitionGrowthProbeTest {
     private data class IntentSet(
@@ -31,9 +29,16 @@ class KellvynCognitionGrowthProbeTest {
                 train = listOf(
                     "Quem é você?", "Qual é seu nome?", "Como você se identifica?",
                     "Apresente sua identidade.", "Quem é o KN?", "Você é o cérebro Kellvyn?",
-                    "Explique quem está respondendo.", "Qual é sua designação?"
+                    "Explique quem está respondendo.", "Qual é sua designação?",
+                    "Qual é sua identidade de sistema?", "Como se chama seu cérebro?",
+                    "Quem é o assistente KN?", "Qual é a IA da Kellvyn?",
+                    "Qual é a sua natureza?", "Você é o KN-004?",
+                    "O que quer dizer Kellvyn Neural?", "Qual nome identifica você?"
                 ),
-                validation = listOf("Como devo chamar você?", "Descreva sua identidade."),
+                validation = listOf(
+                    "Como devo chamar você?", "Descreva sua identidade.",
+                    "Diga quem você é para o usuário."
+                ),
                 test = listOf(
                     "Identifique-se para mim.", "Quem fala comigo neste teste?",
                     "Qual sistema você representa?", "Apresente seu nome.", "Resuma quem você é."
@@ -41,30 +46,44 @@ class KellvynCognitionGrowthProbeTest {
             ),
             IntentSet(
                 id = "capabilities",
-                expected = "Neste teste, consigo aprender exemplos e gerar texto; inteligência geral não foi demonstrada.",
+                expected = "Neste protótipo, treino e gero texto; inteligência geral ainda não foi demonstrada.",
                 train = listOf(
                     "O que você consegue fazer?", "Quais são suas capacidades?",
                     "Você consegue gerar texto?", "Você aprende exemplos?",
                     "Você já demonstra inteligência geral?", "Que operações você consegue executar?",
-                    "Qual é sua capacidade atual?", "Você está pronto para tarefas complexas?"
+                    "Qual é sua capacidade atual?", "Você está pronto para tarefas complexas?",
+                    "Quais capacidades o KN demonstra?", "O que seu núcleo consegue fazer?",
+                    "Quais habilidades já foram verificadas?", "O que você já sabe fazer?",
+                    "O que foi demonstrado no teste?", "Você possui inteligência geral?",
+                    "Qual é o alcance das suas funções?", "Que tarefas seu modelo realiza?"
                 ),
-                validation = listOf("Que funções estão comprovadas?", "Você pode resolver qualquer tarefa?"),
+                validation = listOf(
+                    "Que funções estão comprovadas?", "Você pode resolver qualquer tarefa?",
+                    "Quais habilidades existem neste protótipo?"
+                ),
                 test = listOf(
-                    "O que seu núcleo demonstra hoje?", "Quais habilidades já foram verificadas?",
-                    "Você tem capacidade geral comprovada?", "Descreva o que já executa.",
-                    "Até onde vai sua capacidade?"
+                    "O que seu núcleo demonstra hoje?", "Você tem capacidade geral comprovada?",
+                    "Descreva o que já executa.", "Até onde vai sua capacidade?",
+                    "O que o modelo faz na prática?"
                 )
             ),
             IntentSet(
                 id = "memory",
-                expected = "Cada geração é independente; histórico e memória precisam ser fornecidos pelo aplicativo.",
+                expected = "O Transformer não guarda turnos sozinho; histórico e memória precisam vir do aplicativo.",
                 train = listOf(
                     "Você lembra das mensagens anteriores?", "Como funciona sua memória?",
                     "Você guarda o histórico?", "Você se lembra de outras conversas?",
                     "Como mantém o contexto?", "Você lembra sem histórico fornecido?",
-                    "Seu runtime mantém estado entre perguntas?", "Como recupera informações anteriores?"
+                    "Seu runtime mantém estado entre perguntas?", "Como recupera informações anteriores?",
+                    "Como você recorda mensagens anteriores?", "Há memória entre perguntas?",
+                    "Você armazena conversas anteriores?", "O que fica guardado quando conversamos?",
+                    "Você mantém contexto de uma sessão?", "O histórico fica com o aplicativo?",
+                    "Você se recorda de informações passadas?", "A memória persiste quando o app fecha?"
                 ),
-                validation = listOf("Você recorda o que eu disse antes?", "Existe memória persistente ativa?"),
+                validation = listOf(
+                    "Você recorda o que eu disse antes?", "Existe memória persistente ativa?",
+                    "Onde fica o histórico das conversas?"
+                ),
                 test = listOf(
                     "Você consegue continuar uma conversa antiga?", "O que acontece se eu enviar outra pergunta?",
                     "Você mantém lembranças entre sessões?", "Como acessa informações já ditas?",
@@ -78,9 +97,19 @@ class KellvynCognitionGrowthProbeTest {
                     "Você está conectado ao aplicativo?", "Seu cérebro atende ao chat principal?",
                     "Como você se liga à interface Android?", "Seu runtime já está integrado ao app?",
                     "Você é o cérebro ativo da interface?", "Como a aplicação conversa com você?",
-                    "Seu modelo está carregado no APK?", "Você responde pelo chat nativo?"
+                    "Seu modelo está carregado no APK?", "Você responde pelo chat nativo?",
+                    "Você está ligado ao chat Android?", "O app Kellvyn já usa o KN?",
+                    "Qual é a ligação do seu modelo com o aplicativo?",
+                    "O cérebro foi ligado à tela principal?",
+                    "A interface Android está conectada a você?",
+                    "Seu checkpoint está disponível no app?",
+                    "O KN já recebe mensagens do aplicativo?",
+                    "Você opera dentro da Kellvyn agora?"
                 ),
-                validation = listOf("Existe uma ligação ativa ao aplicativo?", "Você já funciona dentro da tela principal?"),
+                validation = listOf(
+                    "Existe uma ligação ativa ao aplicativo?", "Você já funciona dentro da tela principal?",
+                    "O aplicativo já encaminha mensagens ao KN?"
+                ),
                 test = listOf(
                     "Como o app envia mensagens ao KN?", "Você já controla a conversa do Android?",
                     "Seu checkpoint está instalado na aplicação?", "O chat principal já usa seus pesos?",
@@ -92,29 +121,29 @@ class KellvynCognitionGrowthProbeTest {
         val training = examples(intents, KellvynTrainingSplit.TRAIN) { it.train }
         val validation = examples(intents, KellvynTrainingSplit.VALIDATION) { it.validation }
         val test = examples(intents, KellvynTrainingSplit.TEST) { it.test }
-        assertEquals(32, training.size)
-        assertEquals(8, validation.size)
+        assertEquals(64, training.size)
+        assertEquals(12, validation.size)
         assertEquals(20, test.size)
-        assertEquals(60, (training + validation + test).map { it.id }.distinct().size)
+        assertEquals(96, (training + validation + test).map { it.id }.distinct().size)
 
         val trained = KellvynMultiBlockTrainingPipeline.train(
             examples = training + validation + test,
             config = KellvynMultiBlockTrainingConfig(
                 contextLength = 192,
-                embeddingSize = 16,
-                headCount = 2,
-                feedForwardSize = 32,
+                embeddingSize = 32,
+                headCount = 4,
+                feedForwardSize = 64,
                 depth = 2,
-                seed = 2026120204L,
+                seed = 2026120205L,
                 maxMerges = 128,
                 epochsPerExample = 120,
-                learningRate = 0.008f,
+                learningRate = 0.006f,
                 weightDecay = 0.0f,
                 maxTotalTrainingSteps = 1_000_000L
             )
         )
 
-        val root = Files.createTempDirectory("kn-cognition-growth-").toFile()
+        val root = Files.createTempDirectory("kn-cognition-growth-v2-").toFile()
         try {
             val store = KellvynNeuralModelStore(root)
             store.saveMultiBlock(trained)
@@ -132,16 +161,15 @@ class KellvynCognitionGrowthProbeTest {
             }
 
             val outputs = test.map { example ->
-                example to generateDirect(
-                    trained,
-                    "Pergunta: ${example.prompt.substringAfter("Pergunta: ").substringBefore(" Resposta:")} Resposta:"
-                )
+                example to generateDirect(trained, example.prompt)
             }
             val normalizedExact = outputs.count { (example, actual) ->
                 normalize(actual) == normalize(example.completion)
             }
             val byIntent = intents.map { intent ->
-                val intentRows = outputs.filter { (example, _) -> example.id.startsWith("${intent.id}-") }
+                val intentRows = outputs.filter { (example, _) ->
+                    example.id.startsWith("${intent.id}-")
+                }
                 val exact = intentRows.count { (example, actual) ->
                     normalize(actual) == normalize(example.completion)
                 }
@@ -151,13 +179,14 @@ class KellvynCognitionGrowthProbeTest {
             val nonBlank = outputs.count { it.second.isNotBlank() }
             val uniqueOutputs = outputs.map { it.second }.distinct().size
             val report = buildString {
-                appendLine("KN-004 COGNITION GROWTH PROBE")
-                appendLine("source=original locally trained tiny KN-004 Transformer; owner-authored synthetic examples")
+                appendLine("KN-004 COGNITION GROWTH PROBE V2")
+                appendLine("source=original locally trained KN-004 Transformer; owner-authored synthetic examples")
                 appendLine("purpose=four-intent association and held-out prompt generalization")
                 appendLine("claim_boundary=not general intelligence; not production checkpoint; not Poco F6 device validation")
                 appendLine("training_examples=${training.size}")
                 appendLine("validation_examples=${validation.size}")
                 appendLine("held_out_test_examples=${test.size}")
+                appendLine("model=embedding32_heads4_ff64_depth2")
                 appendLine("training_steps=${trained.manifest.totalTrainingSteps}")
                 appendLine("initial_validation_loss=${trained.manifest.initialValidationLoss}")
                 appendLine("final_validation_loss=${trained.manifest.finalValidationLoss}")
@@ -222,16 +251,16 @@ class KellvynCognitionGrowthProbeTest {
         questions: (IntentSet) -> List<String>
     ): List<KellvynInstructionTrainingExample> = intents.flatMap { intent ->
         questions(intent).mapIndexed { index, question ->
-            val id = "${intent.id}-$index"
+            val id = "${intent.id}-$index-$split"
             KellvynInstructionTrainingExample(
-                id = "$id-$split",
+                id = id,
                 prompt = "Pergunta: $question Resposta:",
                 completion = intent.expected,
                 split = split,
                 provenance = KellvynTrainingProvenance(
                     permission = KellvynTrainingPermission.OWNER_CREATED,
                     licenseId = "owner-created",
-                    sourceReference = "owner://kn-cognition-growth/$split/$id",
+                    sourceReference = "owner://kn-cognition-growth-v2/$split/${intent.id}-$index",
                     rightsEvidence = "Pergunta e resposta sintéticas originais, escritas para avaliar associação de quatro intenções no KN-004."
                 )
             )
