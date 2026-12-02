@@ -42,6 +42,26 @@ class KellvynContextAssemblerTest {
     }
 
     @Test
+    fun doesNotKeepOlderMessagesAcrossAnUnfittableRecentObservation() {
+        val messages = listOf(
+            message(KellvynMessageRole.SYSTEM, "rules"),
+            message(KellvynMessageRole.USER, "older turn"),
+            message(KellvynMessageRole.TOOL, "X".repeat(300)),
+            message(KellvynMessageRole.USER, "current request")
+        )
+
+        val result = KellvynContextAssembler.fit(messages, maxChars = 256)
+
+        assertTrue(result is KellvynContextAssembler.Result.Ready)
+        val ready = result as KellvynContextAssembler.Result.Ready
+        assertEquals(
+            listOf("rules", "current request"),
+            ready.messages.map { it.content }
+        )
+        assertEquals(2, ready.droppedMessages)
+    }
+
+    @Test
     fun essentialInstructionsCannotBeSilentlyTruncated() {
         val messages = listOf(
             message(KellvynMessageRole.SYSTEM, "S".repeat(1_000)),
