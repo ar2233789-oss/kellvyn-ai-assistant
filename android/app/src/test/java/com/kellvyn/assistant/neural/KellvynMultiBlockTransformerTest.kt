@@ -115,6 +115,27 @@ class KellvynMultiBlockTransformerTest {
     }
 
     @Test
+    fun rotaryAnglesAreReusedAndCacheRemainsBounded() {
+        val tokenizer = smallTokenizer()
+        val model = KellvynMultiBlockTransformer.create(smallConfig(tokenizer, depth = 2))
+        val context = tokenizer.encode("Kellvyn Oi!")
+
+        model.evaluateNextTokenProbabilities(context)
+        val first = model.ropeAngleCacheStats()
+        assertEquals(context.size, first.first)
+        assertEquals(context.size.toLong(), first.second)
+
+        model.evaluateNextTokenProbabilities(context)
+        val repeated = model.ropeAngleCacheStats()
+        assertEquals(first.second, repeated.second)
+
+        model.evaluateNextTokenProbabilities(context, firstAbsolutePosition = 37)
+        val shifted = model.ropeAngleCacheStats()
+        assertEquals(repeated.second + context.size.toLong(), shifted.second)
+        assertTrue(shifted.first <= model.config.contextLength)
+    }
+
+    @Test
     fun twoBlockBackpropagationMatchesFiniteDifferencesForEveryLayerAndGroup() {
         val tokenizer = smallTokenizer()
         val model = KellvynMultiBlockTransformer.create(smallConfig(tokenizer, depth = 2))
