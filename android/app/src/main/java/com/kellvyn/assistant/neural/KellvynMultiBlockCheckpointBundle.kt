@@ -17,7 +17,8 @@ import java.security.MessageDigest
  */
 internal object KellvynMultiBlockCheckpointBundle {
     private const val MAGIC = 0x4B564D34 // "KVM4"
-    private const val VERSION = 1
+    private const val LEGACY_VERSION = 1
+    private const val VERSION = 2
     private const val CHECKSUM_BYTES = 32
     private const val MAX_BUNDLE_BYTES = 136 * 1024 * 1024
     private const val MAX_MODEL_BYTES = 128 * 1024 * 1024
@@ -96,7 +97,10 @@ internal object KellvynMultiBlockCheckpointBundle {
 
         val data = DataInputStream(ByteArrayInputStream(bytes, 0, payloadSize))
         require(data.readInt() == MAGIC) { "O pacote não pertence ao KN-004." }
-        require(data.readInt() == VERSION) { "Versão do pacote KN-004 não suportada." }
+        val bundleVersion = data.readInt()
+        require(bundleVersion in LEGACY_VERSION..VERSION) {
+            "Versão do pacote KN-004 não suportada: $bundleVersion."
+        }
         val tokenizerRange = readBlobRange(data, payloadSize, MAX_TOKENIZER_BYTES, "tokenizer")
         val modelRange = readBlobRange(data, payloadSize, MAX_MODEL_BYTES, "modelo")
         val manifestRange = readBlobRange(data, payloadSize, MAX_MANIFEST_BYTES, "manifesto")
@@ -121,7 +125,7 @@ internal object KellvynMultiBlockCheckpointBundle {
             )
             KellvynMultiBlockTransformer.readCheckpointBytes(modelBytes)
         }
-        val manifest = decodeManifest(manifestBytes)
+        val manifest = decodeManifest(manifestBytes, bundleVersion)
         val restored = KellvynRestoredMultiBlockBundle(tokenizer, model, manifest)
         validateBundleContract(
             KellvynMultiBlockTrainingResult(
@@ -159,6 +163,7 @@ internal object KellvynMultiBlockCheckpointBundle {
             data.writeInt(manifest.depth)
             data.writeLong(manifest.seed)
             data.writeInt(manifest.epochsPerExample)
+            data.writeInt(manifest.gradientAccumulationExamples)
             data.writeFloat(manifest.learningRate)
             data.writeFloat(manifest.weightDecay)
             data.writeDouble(manifest.initialValidationLoss)
@@ -180,7 +185,10 @@ internal object KellvynMultiBlockCheckpointBundle {
         return buffer.toByteArray()
     }
 
-    private fun decodeManifest(bytes: ByteArray): KellvynMultiBlockTrainingManifest {
+    private fun decodeManifest(
+        bytes: ByteArray,
+        bundleVersion: Int
+    ): KellvynMultiBlockTrainingManifest {
         require(bytes.size in 1..MAX_MANIFEST_BYTES)
         val data = DataInputStream(ByteArrayInputStream(bytes))
         val createdAtMillis = data.readLong()
@@ -192,6 +200,7 @@ internal object KellvynMultiBlockCheckpointBundle {
         val depth = data.readInt()
         val seed = data.readLong()
         val epochs = data.readInt()
+        val gradientAccumulationExamples = if (bundleVersion >= 2) data.readInt() else 1
         val learningRate = data.readFloat()
         val weightDecay = data.readFloat()
         val initialLoss = data.readDouble()
@@ -231,6 +240,7 @@ internal object KellvynMultiBlockCheckpointBundle {
             depth = depth,
             seed = seed,
             epochsPerExample = epochs,
+            gradientAccumulationExamples = gradientAccumulationExamples,
             learningRate = learningRate,
             weightDecay = weightDecay,
             initialValidationLoss = initialLoss,
