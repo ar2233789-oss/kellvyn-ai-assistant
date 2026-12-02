@@ -17,7 +17,7 @@ internal class KellvynConversationContext(
         val chars: Int
     )
 
-    private val turns = ArrayDeque<Turn>()
+    private val turns = mutableListOf<Turn>()
     private var totalChars = 0
 
     init {
@@ -34,11 +34,11 @@ internal class KellvynConversationContext(
         require(assistant.isNotBlank()) { "A resposta registrada não pode estar vazia." }
 
         val turn = Turn(user, assistant, user.length + assistant.length)
-        turns.addLast(turn)
+        turns += turn
         totalChars += turn.chars
 
         while (turns.size > maxTurns || totalChars > maxTotalChars) {
-            totalChars -= turns.removeFirst().chars
+            totalChars -= turns.removeAt(0).chars
         }
     }
 
