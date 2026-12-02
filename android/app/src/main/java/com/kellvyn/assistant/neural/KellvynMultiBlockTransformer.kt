@@ -538,7 +538,11 @@ internal class KellvynMultiBlockTransformer private constructor(
         var loss = 0.0
         var tokenCount = 0
         forEachCompletionWindow(promptTokenIds, completionTokenIds) { window ->
-            val probabilities = forward(window.inputTokenIds).probabilitiesByPosition
+            val probabilities = forward(
+                window.inputTokenIds,
+                predictionStartPosition = window.firstTargetPosition,
+                predictionCount = window.targetTokenIds.size
+            ).probabilitiesByPosition
             for (index in window.targetTokenIds.indices) {
                 val position = window.firstTargetPosition + index
                 loss += -ln(
@@ -978,9 +982,14 @@ internal class KellvynMultiBlockTransformer private constructor(
 
     private fun forward(
         contextTokenIds: IntArray,
-        firstAbsolutePosition: Int = 0
+        firstAbsolutePosition: Int = 0,
+        predictionStartPosition: Int = contextTokenIds.lastIndex,
+        predictionCount: Int = 1
     ): ForwardPass {
         validateContext(contextTokenIds)
+        require(predictionStartPosition >= 0)
+        require(predictionCount > 0 &&
+            predictionStartPosition + predictionCount <= contextTokenIds.size)
         require(firstAbsolutePosition >= 0)
         require(firstAbsolutePosition <= Int.MAX_VALUE - contextTokenIds.size)
         val d = config.embeddingSize
@@ -1129,15 +1138,18 @@ internal class KellvynMultiBlockTransformer private constructor(
             current = output
         }
 
-        val probabilitiesByPosition = Array(length) { position ->
+        val probabilitiesByPosition = Array(length) { FloatArray(0) }
+        for (position in predictionStartPosition until predictionStartPosition + predictionCount) {
             val logits = linear(current[position], parameters.outputWeights, d, v)
             for (token in logits.indices) logits[token] += parameters.outputBias[token]
-            softmax(logits)
+            probabilitiesByPosition[position] = softmax(logits)
         }
         return ForwardPass(
             embeddings = embeddings,
             blocks = blockPasses,
-            probabilities = probabilitiesByPosition.last().copyOf(),
+            probabilities = probabilitiesByPosition[
+                predictionStartPosition + predictionCount - 1
+            ].copyOf(),
             probabilitiesByPosition = probabilitiesByPosition
         )
     }
@@ -1158,7 +1170,11 @@ internal class KellvynMultiBlockTransformer private constructor(
         require(firstTargetPosition >= 0 &&
             firstTargetPosition + targetTokenIds.size <= contextTokenIds.size)
         targetTokenIds.forEach { require(it in 0 until config.vocabularySize) }
-        val pass = forward(contextTokenIds)
+        val pass = forward(
+            contextTokenIds,
+            predictionStartPosition = firstTargetPosition,
+            predictionCount = targetTokenIds.size
+        )
         val d = config.embeddingSize
         val v = config.vocabularySize
         val f = config.feedForwardSize
