@@ -12,7 +12,7 @@ import java.nio.file.Files
  */
 class KellvynConversationProbeTest {
     @Test
-    fun trainAndAskTheActualKn004Runtime() {
+    fun trainAndProbeKn004Transformer() {
         val answer = "Sou o KN, um cérebro neural local em desenvolvimento."
         val training = examples(
             split = KellvynTrainingSplit.TRAIN,
@@ -122,8 +122,9 @@ class KellvynConversationProbeTest {
             val directReply = generateDirect(trained, "Pergunta: quem é você? Resposta:")
             val reply = runtimeReply ?: directReply
             val report = buildString {
-                appendLine("KN-004 CONVERSATION PROBE")
-                appendLine("source=locally trained KN-004 Transformer; no external model")
+                appendLine("KN-004 SYNTHETIC CHECKPOINT PROBE")
+                appendLine("source=locally trained tiny KN-004 Transformer; synthetic owner-authored test corpus; no production checkpoint")
+                appendLine("mode=isolated_generation_smoke_test_not_persistent_brain_conversation")
                 appendLine("training_examples=${training.size}")
                 appendLine("validation_examples=${validation.size}")
                 appendLine("test_examples=${test.size}")
@@ -189,7 +190,7 @@ class KellvynConversationProbeTest {
             split = split,
             provenance = KellvynTrainingProvenance(
                 permission = KellvynTrainingPermission.OWNER_CREATED,
-                licenseId = "owner-created-synthetic-probe",
+                licenseId = "owner-created",
                 sourceReference = "owner://kn-conversation-probe/$id",
                 rightsEvidence = "Exemplo sintético escrito exclusivamente para testar a geração local do KN-004."
             )
