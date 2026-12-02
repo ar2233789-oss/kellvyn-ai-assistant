@@ -59,6 +59,62 @@ class KellvynMultiBlockTransformerTest {
     }
 
     @Test
+    fun teacherForcedLossAndGradientsMatchIndependentCausalPredictions() {
+        val tokenizer = smallTokenizer()
+        val model = KellvynMultiBlockTransformer.create(smallConfig(tokenizer, depth = 2))
+        val prompt = tokenizer.encode("Pergunta: responda B. Resposta:")
+        val completion = tokenizer.encode("B!")
+        val input = prompt + completion.copyOfRange(0, completion.size - 1)
+        val firstTargetPosition = prompt.lastIndex
+
+        assertTrue(completion.size >= 2)
+        assertTrue(input.size <= model.config.contextLength)
+
+        var referenceLoss = 0.0
+        for (index in completion.indices) {
+            val context = (prompt + completion.copyOfRange(0, index))
+                .takeLast(model.config.contextLength)
+                .toIntArray()
+            val probability = model.evaluateNextTokenProbabilities(context)[completion[index]]
+            referenceLoss += -kotlin.math.ln(probability.toDouble())
+        }
+        referenceLoss /= completion.size.toDouble()
+
+        assertEquals(
+            referenceLoss,
+            model.evaluateCompletionLoss(prompt, completion),
+            1.0e-6
+        )
+
+        val gradientReport = model.checkSequenceGradients(
+            contextTokenIds = input,
+            targetTokenIds = completion,
+            firstTargetPosition = firstTargetPosition,
+            epsilon = 0.005,
+            maxCoordinatesPerGroup = 1
+        )
+        assertEquals(25, gradientReport.checkedParametersByGroup.size)
+        assertTrue(
+            "Teacher-forced absolute gradient error was ${gradientReport.maxAbsoluteError}",
+            gradientReport.maxAbsoluteError < 0.006
+        )
+        assertTrue(
+            "Teacher-forced relative gradient error was ${gradientReport.maxRelativeError}",
+            gradientReport.maxRelativeError < 0.08
+        )
+
+        model.trainCompletion(
+            promptTokenIds = prompt,
+            completionTokenIds = completion,
+            epochs = 1,
+            learningRate = 0.004f,
+            weightDecay = 0.0f
+        )
+        assertEquals(completion.size.toLong(), model.trainingSteps)
+        assertEquals(1L, model.optimizerStepCount())
+    }
+
+    @Test
     fun twoBlockBackpropagationMatchesFiniteDifferencesForEveryLayerAndGroup() {
         val tokenizer = smallTokenizer()
         val model = KellvynMultiBlockTransformer.create(smallConfig(tokenizer, depth = 2))
