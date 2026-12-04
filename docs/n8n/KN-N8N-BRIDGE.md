@@ -20,19 +20,15 @@ The app also requires its existing **Acesso à Web** switch to be enabled before
 
 ## Configure the first n8n workflow
 
-1. In n8n, create a Data Table named `kn_pending_approvals` with these columns:
-   - `request_id` (string)
-   - `protocol`, `source`, `state`, `title`, `category`, `details` (string)
-   - `created_at_ms` (number)
-2. Import [`kellvyn-kn-pending-approvals.workflow.json`](./kellvyn-kn-pending-approvals.workflow.json) into n8n using **Import from File**.
-3. Open the **KN webhook** node and create/select a Header Auth credential:
+1. Import [`kellvyn-kn-pending-approvals.workflow.json`](./kellvyn-kn-pending-approvals.workflow.json) into n8n using **Import from File**. The workflow creates the `kn_pending_approvals` Data Table if it does not already exist, with the required columns.
+2. Open the **KN webhook** node and create/select a Header Auth credential:
    - Header name: `Authorization`
    - Header value: `Bearer <the same private token entered in Configurar n8n>`
    The credential must match the secret configured in the Android app. Do not place the token into a Code node, Set node, workflow expression, or Data Table.
-4. Open **Store pending approval** and confirm its Data Table resource is `kn_pending_approvals` (the template selects it by name).
-5. Save and publish/activate the workflow. Copy its **Production URL** into the Android shortcut **Configurar n8n**. Do not use the test URL.
+3. Confirm **Ensure pending approvals table** uses the option **Reuse Existing Tables** and that **Store pending approval** targets `kn_pending_approvals`.
+4. Save and publish/activate the workflow. Copy its **Production URL** into the Android shortcut **Configurar n8n**. Do not use the test URL.
 
-The imported workflow validates the exact KN-004 protocol, rejects malformed payloads with HTTP 400, and upserts the record by `request_id`. It returns HTTP 202 only after the Data Table write succeeds. Replaying the same request ID updates the same queue record instead of adding a second row. The first workflow deliberately has no action-execution nodes: a separate owner-controlled approval workflow must consume the pending queue later.
+The imported workflow creates or reuses its Data Table, validates the exact KN-004 protocol, rejects malformed payloads with HTTP 400, and upserts the record by `request_id`. It returns HTTP 202 only after the Data Table write succeeds. Replaying the same request ID updates the same queue record instead of adding a second row. The first workflow deliberately has no action-execution nodes: a separate owner-controlled approval workflow must consume the pending queue later.
 
 The official [Webhook documentation](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.webhook/) describes Header Auth, test/production URLs, and Respond to Webhook. The [Data Table row operations](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.datatable/rows) documentation describes upsert and its match conditions.
 
