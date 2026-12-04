@@ -37,6 +37,14 @@ The app also requires its existing **Acesso à Web** switch to be enabled before
 
 The official Webhook node supports Header Auth and distinguishes test from production URLs; production webhooks become active when the workflow is published. The Data Table node supports row existence checks and insertion. See the official [Webhook documentation](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.webhook/) and [Data Table row operations](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.datatable/rows).
 
+## Hosting on the Poco F6
+
+As of 2026-12-04, n8n 3.x is the stable line and self-hosted v3 requires Docker; npm installs remain on the 2.x line, which receives security/critical fixes but no new features. The official npm installer supports Node.js 20.19–24.x. Termux currently packages Node.js 24.x, but n8n does not officially certify Android/Termux, so this is an **experimental local-only route** and must pass on-device validation before being treated as a supported deployment.
+
+For a first Termux trial, install the compatible Node.js LTS and npm packages, then install the maintained 2.x line explicitly. Bind the n8n listener to loopback only, keep the Android app pointed at `http://127.0.0.1:5678/webhook/kellvyn/kn/v1`, and do not expose the editor or webhook to the LAN or internet. Keep in mind Android may stop background processes; the n8n process must be running whenever the KN calls it.
+
+Official references: [n8n v3 release and support policy](https://blog.n8n.io/n8n-v3-is-here/), [npm installation requirements](https://docs.n8n.io/deploy/host-n8n/install-options/install-with-npm/), and [Termux Node.js LTS package](https://github.com/termux/termux-packages/tree/master/packages/nodejs-lts).
+
 ## Webhook contract
 
 The app sends a JSON object:
