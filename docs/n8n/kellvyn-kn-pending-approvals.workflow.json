@@ -1,0 +1,297 @@
+{
+  "name": "Kellvyn KN-004 → n8n | Pending approvals",
+  "nodes": [
+    {
+      "id": "d55f6681-fdc1-4e47-aacf-381fbf2a0001",
+      "name": "KN webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "kellvyn/kn/v1",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "d55f6681-fdc1-4e47-aacf-381fbf2a0002",
+      "name": "Validate KN request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const body = $json.body && typeof $json.body === 'object' && !Array.isArray($json.body)\n  ? $json.body\n  : {};\n\nconst allowedCategories = new Set([\n  'research',\n  'organization',\n  'communication',\n  'device',\n]);\n\nconst isText = (value, maxLength) =>\n  typeof value === 'string' &&\n  value.length > 0 &&\n  value.length <= maxLength &&\n  !/[\\u0000-\\u001F\\u007F]/.test(value);\n\nconst requestId = typeof body.request_id === 'string' ? body.request_id : '';\nconst title = typeof body.title === 'string' ? body.title.trim() : '';\nconst category = typeof body.category === 'string' ? body.category : '';\nconst details = typeof body.details === 'string' ? body.details.trim() : '';\nconst createdAt = body.created_at_ms;\n\nconst valid =\n  body.protocol === 'KELLVYN_N8N/1' &&\n  body.source === 'KN-004' &&\n  body.state === 'PENDING_APPROVAL' &&\n  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId) &&\n  isText(title, 100) &&\n  allowedCategories.has(category) &&\n  isText(details, 2800) &&\n  typeof createdAt === 'number' &&\n  Number.isSafeInteger(createdAt) &&\n  createdAt > 0;\n\nreturn {\n  json: {\n    is_valid: valid,\n    protocol: 'KELLVYN_N8N/1',\n    source: 'KN-004',\n    request_id: requestId,\n    state: valid ? 'PENDING_APPROVAL' : 'REJECTED',\n    created_at_ms: typeof createdAt === 'number' ? createdAt : 0,\n    title,\n    category,\n    details,\n    error: valid ? '' : 'Payload ausente, malformado ou fora do protocolo KELLVYN_N8N/1.',\n  },\n};"
+      }
+    },
+    {
+      "id": "d55f6681-fdc1-4e47-aacf-381fbf2a0003",
+      "name": "Payload valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        760,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d55f6681-fdc1-4e47-aacf-381fbf2a1001",
+              "leftValue": "={{ $json.is_valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d55f6681-fdc1-4e47-aacf-381fbf2a0004",
+      "name": "Store pending approval",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1020,
+        200
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "kn_pending_approvals"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "request_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.request_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "request_id": "={{ $json.request_id }}",
+            "protocol": "={{ $json.protocol }}",
+            "source": "={{ $json.source }}",
+            "state": "={{ $json.state }}",
+            "created_at_ms": "={{ $json.created_at_ms }}",
+            "title": "={{ $json.title }}",
+            "category": "={{ $json.category }}",
+            "details": "={{ $json.details }}"
+          },
+          "schema": [
+            {
+              "id": "request_id",
+              "displayName": "request_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "protocol",
+              "displayName": "protocol",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "state",
+              "displayName": "state",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "created_at_ms",
+              "displayName": "created_at_ms",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "category",
+              "displayName": "category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "details",
+              "displayName": "details",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d55f6681-fdc1-4e47-aacf-381fbf2a0005",
+      "name": "Respond accepted",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1280,
+        200
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ ({ protocol: 'KELLVYN_N8N/1', accepted: true, request_id: $('Validate KN request').first().json.request_id, state: 'PENDING_APPROVAL' }) }}",
+        "options": {
+          "responseCode": 202,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "application/json; charset=utf-8"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "d55f6681-fdc1-4e47-aacf-381fbf2a0006",
+      "name": "Reject invalid request",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1020,
+        440
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ ({ protocol: 'KELLVYN_N8N/1', accepted: false, error: $('Validate KN request').first().json.error, state: 'REJECTED' }) }}",
+        "options": {
+          "responseCode": 400,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "application/json; charset=utf-8"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "connections": {
+    "KN webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate KN request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate KN request": {
+      "main": [
+        [
+          {
+            "node": "Payload valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Payload valid?": {
+      "main": [
+        [
+          {
+            "node": "Store pending approval",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reject invalid request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store pending approval": {
+      "main": [
+        [
+          {
+            "node": "Respond accepted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": []
+}
