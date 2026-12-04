@@ -13,7 +13,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Stores bot credentials encrypted with an AES-GCM key held in Android Keystore.
+ * Stores bot and automation credentials encrypted with an AES-GCM key held in Android Keystore.
  * The raw token is never written to a preference or to the chat/model context.
  */
 object BotTokenStore {
@@ -22,7 +22,7 @@ object BotTokenStore {
     private const val IV_LENGTH = 12
 
     private fun validPlatform(platform: String): Boolean =
-        platform == "telegram" || platform == "discord"
+        platform == "telegram" || platform == "discord" || platform == "n8n"
 
     private fun getOrCreateKey(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore")
