@@ -1,0 +1,107 @@
+name: KN n8n runtime smoke
+
+on:
+  push:
+    branches:
+      - feat/kn004-n8n-bridge-20261204
+    paths:
+      - "docs/n8n/**"
+      - ".github/workflows/kn-n8n-runtime-smoke.yml"
+  pull_request:
+    branches:
+      - experiment/kn-cognitive-continuity-20261202
+    paths:
+      - "docs/n8n/**"
+      - ".github/workflows/kn-n8n-runtime-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  n8n-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate exported workflow JSON
+        run: jq -e '.nodes | length == 7' docs/n8n/kellvyn-kn-pending-approvals.workflow.json
+
+      - name: Pull official n8n image
+        run: docker pull docker.n8n.io/n8nio/n8n:3.4.1
+
+      - name: Start isolated n8n instance
+        run: |
+          docker run -d --name kn-n8n-smoke \
+            -p 127.0.0.1:5678:5678 \
+            -e N8N_ENCRYPTION_KEY=kn-ci-only-encryption-key-32-characters \
+            -e N8N_DIAGNOSTICS_ENABLED=false \
+            -e N8N_PERSONALIZATION_ENABLED=false \
+            -e N8N_VERSION_NOTIFICATIONS_ENABLED=false \
+            -e N8N_LOG_LEVEL=error \
+            docker.n8n.io/n8nio/n8n:3.4.1
+
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:5678/healthz >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs kn-n8n-smoke
+          exit 1
+
+      - name: Bootstrap isolated owner
+        run: |
+          status=$(curl -sS -o /tmp/owner.json -w '%{http_code}' \
+            -X POST http://127.0.0.1:5678/rest/owner/setup \
+            -H 'Content-Type: application/json' \
+            --data '{"email":"kn-ci@example.invalid","firstName":"KN","lastName":"CI","password":"KN-ci-only-Password-9381"}')
+          test "$status" = "200" || { cat /tmp/owner.json; exit 1; }
+
+      - name: Prepare smoke copy without production credentials
+        run: |
+          jq --arg id "c14c21b0-38a5-4c8f-a1f1-8c9f8b610003" '
+            .id = $id
+            | .name = "KN-004 n8n runtime smoke (CI)"
+            | (.nodes[] | select(.name == "KN webhook") | .parameters.authentication) = "none"
+            | (.nodes[] | select(.name == "KN webhook") | .parameters.path) = "kn-ci-smoke"
+          ' docs/n8n/kellvyn-kn-pending-approvals.workflow.json > /tmp/kn-n8n-smoke.json
+          jq -e '.nodes | length == 7' /tmp/kn-n8n-smoke.json
+
+      - name: Import and publish the real KN validation workflow in n8n
+        run: |
+          docker cp /tmp/kn-n8n-smoke.json kn-n8n-smoke:/tmp/kn-n8n-smoke.json
+          docker exec -u node kn-n8n-smoke n8n import:workflow --input=/tmp/kn-n8n-smoke.json
+          docker exec -u node kn-n8n-smoke n8n publish:workflow --id=c14c21b0-38a5-4c8f-a1f1-8c9f8b610003
+          sleep 18
+
+      - name: Send valid, invalid, and repeated requests through n8n
+        run: |
+          valid='{"protocol":"KELLVYN_N8N/1","request_id":"c14c21b0-38a5-4c8f-a1f1-8c9f8b610004","source":"KN-004","state":"PENDING_APPROVAL","created_at_ms":1796400000000,"title":"CI smoke task","category":"research","details":"Validate the KN to n8n bridge."}'
+          code=$(curl -sS -o /tmp/valid.json -w '%{http_code}' -X POST \
+            http://127.0.0.1:5678/webhook/kn-ci-smoke \
+            -H 'Content-Type: application/json' --data "$valid")
+          test "$code" = "202" || { cat /tmp/valid.json; docker logs kn-n8n-smoke; exit 1; }
+          jq -e '.accepted == true and .state == "PENDING_APPROVAL" and .request_id == "c14c21b0-38a5-4c8f-a1f1-8c9f8b610004"' /tmp/valid.json
+
+          invalid='{"protocol":"KELLVYN_N8N/1","request_id":"c14c21b0-38a5-4c8f-a1f1-8c9f8b610005","source":"KN-004","state":"EXECUTE_NOW","created_at_ms":1796400000000,"title":"Must be rejected","category":"research","details":"This request has an invalid state."}'
+          code=$(curl -sS -o /tmp/invalid.json -w '%{http_code}' -X POST \
+            http://127.0.0.1:5678/webhook/kn-ci-smoke \
+            -H 'Content-Type: application/json' --data "$invalid")
+          test "$code" = "400" || { cat /tmp/invalid.json; docker logs kn-n8n-smoke; exit 1; }
+          jq -e '.accepted == false and .state == "REJECTED"' /tmp/invalid.json
+
+          code=$(curl -sS -o /tmp/replay.json -w '%{http_code}' -X POST \
+            http://127.0.0.1:5678/webhook/kn-ci-smoke \
+            -H 'Content-Type: application/json' --data "$valid")
+          test "$code" = "202" || { cat /tmp/replay.json; docker logs kn-n8n-smoke; exit 1; }
+          jq -e '.accepted == true and .request_id == "c14c21b0-38a5-4c8f-a1f1-8c9f8b610004"' /tmp/replay.json
+
+      - name: Show n8n version and clean up
+        if: always()
+        run: |
+          docker exec kn-n8n-smoke n8n --version || true
+          docker logs kn-n8n-smoke 2>&1 | tail -80 || true
+          docker rm -f kn-n8n-smoke || true
