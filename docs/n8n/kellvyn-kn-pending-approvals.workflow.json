@@ -73,7 +73,7 @@
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "position": [
-        1020,
+        1280,
         200
       ],
       "parameters": {
@@ -190,7 +190,7 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.4,
       "position": [
-        1280,
+        1540,
         200
       ],
       "parameters": {
@@ -233,6 +233,60 @@
           }
         }
       }
+    },
+    {
+      "id": "d55f6681-fdc1-4e47-aacf-381fbf2a0007",
+      "name": "Ensure pending approvals table",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1020,
+        200
+      ],
+      "parameters": {
+        "resource": "table",
+        "operation": "create",
+        "tableName": "kn_pending_approvals",
+        "columns": {
+          "column": [
+            {
+              "name": "request_id",
+              "type": "string"
+            },
+            {
+              "name": "protocol",
+              "type": "string"
+            },
+            {
+              "name": "source",
+              "type": "string"
+            },
+            {
+              "name": "state",
+              "type": "string"
+            },
+            {
+              "name": "created_at_ms",
+              "type": "number"
+            },
+            {
+              "name": "title",
+              "type": "string"
+            },
+            {
+              "name": "category",
+              "type": "string"
+            },
+            {
+              "name": "details",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "createIfNotExists": true
+        }
+      }
     }
   ],
   "connections": {
@@ -262,7 +316,7 @@
       "main": [
         [
           {
-            "node": "Store pending approval",
+            "node": "Ensure pending approvals table",
             "type": "main",
             "index": 0
           }
@@ -281,6 +335,17 @@
         [
           {
             "node": "Respond accepted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ensure pending approvals table": {
+      "main": [
+        [
+          {
+            "node": "Store pending approval",
             "type": "main",
             "index": 0
           }
