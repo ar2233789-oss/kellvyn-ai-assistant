@@ -37,7 +37,6 @@ class KellvynN8nToolsTest {
         assertEquals("Criar lembrete", submitted?.title)
         assertEquals("organization", submitted?.category)
         assertEquals("Registrar um lembrete para revisão manual.", submitted?.details)
-        assertEquals("KN-004", submitted?.let { "KN-004" })
         assertTrue(submitted?.requestId?.matches(
             Regex("[0-9a-fA-F-]{36}")
         ) == true)
