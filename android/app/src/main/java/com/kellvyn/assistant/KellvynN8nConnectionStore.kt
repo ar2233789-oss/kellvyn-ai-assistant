@@ -82,8 +82,7 @@ internal object KellvynN8nEndpointPolicy {
             if (uri.rawUserInfo != null || uri.rawQuery != null || uri.rawFragment != null) return null
             if (uri.port != -1 && uri.port !in 1..65535) return null
             val path = uri.rawPath ?: return null
-            val encodedTraversal = Regex("%(?:2e|2f|5c)", RegexOption.IGNORE_CASE).containsMatchIn(path)
-            if (!path.startsWith("/webhook/") || path.contains("\\") || encodedTraversal ||
+            if (!path.startsWith("/webhook/") || path.contains("\\") || path.contains('%') ||
                 path.split('/').any { it == "." || it == ".." }
             ) {
                 return null
