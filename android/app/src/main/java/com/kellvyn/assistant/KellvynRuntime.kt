@@ -500,9 +500,10 @@ internal class KellvynRuntime(context: Context) {
         val memoryAddresses = memoryAddressesFor(activeProjectId)
         val memoryTools = KellvynMemoryTools.create(localMemory) { memoryAddresses }
         val artifactTools = KellvynArtifactTools.create(resourceRuntime.artifacts)
+        val n8nTools = KellvynN8nTools.create(appContext)
         // Keep lazy module adapters separate from true central tools so the inventory
         // can report REGISTERED_LAZY modules without counting them as core engines.
-        val centralTools = workspaceTools + resourceTools + automationTools + memoryTools + artifactTools
+        val centralTools = workspaceTools + resourceTools + automationTools + memoryTools + artifactTools + n8nTools
         val allTools = centralTools + studioTools
         val catalogTool = KellvynInvisibleStudioCatalogTool.create(
             moduleManager = resourceRuntime.studioModules,
