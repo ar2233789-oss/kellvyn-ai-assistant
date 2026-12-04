@@ -28,5 +28,18 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".KellvynN8nSetupActivity"
+            android:exported="false" />
+        <activity-alias
+            android:name=".KellvynN8nSetupShortcut"
+            android:targetActivity=".KellvynN8nSetupActivity"
+            android:label="Configurar n8n"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
     </application>
 </manifest>
