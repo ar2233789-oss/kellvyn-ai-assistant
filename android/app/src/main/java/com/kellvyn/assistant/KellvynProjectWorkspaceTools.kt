@@ -388,9 +388,16 @@ internal object KellvynProjectWorkspaceTools {
                         (arguments["artifact_id"] == null ||
                             arguments["artifact_id"]?.matches(Regex("[a-f0-9]{64}")) == true)
                 KellvynToolRisk.APPEND_ONLY_TASK_CREATE ->
-                    spec.name == "automation_schedule_resource_snapshot" &&
-                        KellvynStudioCapability.WORKFLOW_AUTOMATION in spec.capabilities &&
-                        arguments.keys.all { it == "delay_ms" }
+                    (
+                        spec.name == "automation_schedule_resource_snapshot" &&
+                            KellvynStudioCapability.WORKFLOW_AUTOMATION in spec.capabilities &&
+                            arguments.keys.all { it == "delay_ms" }
+                    ) || (
+                        spec.name == KellvynN8nTools.TOOL_NAME &&
+                            KellvynStudioCapability.WORKFLOW_AUTOMATION in spec.capabilities &&
+                            arguments.keys == setOf("title", "category", "details") &&
+                            arguments["category"] in KellvynN8nTools.ALLOWED_CATEGORIES
+                    )
                 KellvynToolRisk.CANCEL_QUEUED_TASK ->
                     spec.name == "automation_cancel_queued_task" &&
                         KellvynStudioCapability.WORKFLOW_AUTOMATION in spec.capabilities &&
