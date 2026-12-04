@@ -71,7 +71,7 @@ internal class KellvynN8nWebhookClient : KellvynN8nTaskSubmitter {
             http.useCaches = false
             http.setRequestProperty("Accept", "application/json")
             http.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            http.setRequestProperty("X-Kellvyn-Token", connection.token)
+            http.setRequestProperty("Authorization", "Bearer ${connection.token}")
             http.setRequestProperty("Idempotency-Key", request.requestId)
             http.setRequestProperty("Connection", "close")
             http.setFixedLengthStreamingMode(payload.size)
