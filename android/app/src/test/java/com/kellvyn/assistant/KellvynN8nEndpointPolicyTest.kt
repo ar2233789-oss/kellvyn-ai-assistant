@@ -64,6 +64,15 @@ class KellvynN8nEndpointPolicyTest {
     }
 
     @Test
+    fun rejectsEncodedPathTraversal() {
+        assertNull(
+            KellvynN8nEndpointPolicy.normalize(
+                "https://automation.example/webhook/%2e%2e/rest/workflows"
+            )
+        )
+    }
+
+    @Test
     fun rejectsPathTraversalAndMalformedUrls() {
         assertNull(
             KellvynN8nEndpointPolicy.normalize(
