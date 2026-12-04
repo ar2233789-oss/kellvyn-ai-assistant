@@ -21,22 +21,21 @@ The app also requires its existing **Acesso à Web** switch to be enabled before
 ## Configure the first n8n workflow
 
 1. In n8n, create a Data Table named `kn_pending_approvals` with these columns:
-   - `request_id` (string; unique at the workflow level)
+   - `request_id` (string)
    - `protocol`, `source`, `state`, `title`, `category`, `details` (string)
    - `created_at_ms` (number)
-2. Create a workflow with a **Webhook** trigger:
-   - HTTP Method: `POST`
-   - Path: `kellvyn/kn/v1`
-   - Authentication: `Header Auth`
-   - Credential header name: `Authorization`
-   - Credential header value: `Bearer <the same private token>`
-   - Response: `Using Respond to Webhook Node`
-3. Add validation before storage. Accept only `protocol = KELLVYN_N8N/1`, `state = PENDING_APPROVAL`, the four allowed categories, a non-empty title up to 100 characters, and details up to 2,800 characters. Read input values from the Webhook node's `body` object.
-4. Add a Data Table **If Row Exists** check using `request_id`. If it exists, do not insert it again. If it doesn't, insert the request into `kn_pending_approvals`. Both paths can return the same acknowledgement.
-5. Add a **Respond to Webhook** node to each accepted path. Return HTTP 202 and JSON with protocol `KELLVYN_N8N/1`, `accepted: true`, the exact incoming `request_id`, and state `PENDING_APPROVAL`.
-6. Publish/activate the workflow and copy its **Production URL** into the Android shortcut **Configurar n8n**. Do not paste the test URL.
+2. Import [`kellvyn-kn-pending-approvals.workflow.json`](./kellvyn-kn-pending-approvals.workflow.json) into n8n using **Import from File**.
+3. Open the **KN webhook** node and create/select a Header Auth credential:
+   - Header name: `Authorization`
+   - Header value: `Bearer <the same private token entered in Configurar n8n>`
+   The credential must match the secret configured in the Android app. Do not place the token into a Code node, Set node, workflow expression, or Data Table.
+4. Open **Store pending approval** and confirm its Data Table resource is `kn_pending_approvals` (the template selects it by name).
+5. Save and publish/activate the workflow. Copy its **Production URL** into the Android shortcut **Configurar n8n**. Do not use the test URL.
 
-The official Webhook node supports Header Auth and distinguishes test from production URLs; production webhooks become active when the workflow is published. The Data Table node supports row existence checks and insertion. See the official [Webhook documentation](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.webhook/) and [Data Table row operations](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.datatable/rows).
+The imported workflow validates the exact KN-004 protocol, rejects malformed payloads with HTTP 400, and upserts the record by `request_id`. It returns HTTP 202 only after the Data Table write succeeds. Replaying the same request ID updates the same queue record instead of adding a second row. The first workflow deliberately has no action-execution nodes: a separate owner-controlled approval workflow must consume the pending queue later.
+
+The official [Webhook documentation](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.webhook/) describes Header Auth, test/production URLs, and Respond to Webhook. The [Data Table row operations](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.datatable/rows) documentation describes upsert and its match conditions.
+
 
 ## Hosting on the Poco F6
 
