@@ -14,7 +14,7 @@ The endpoint must:
 - use HTTPS, or plain HTTP only on `localhost` / `127.0.0.1` for an n8n instance on the same phone;
 - be a production path under `/webhook/` (not `/webhook-test/`);
 - have no URL username/password, query string, or fragment;
-- be configured in n8n with Header Auth using header `X-Kellvyn-Token`.
+- be configured in n8n with Header Auth using header `Authorization` and value `Bearer <the same private token>`. The app sends the token only in this standard Authorization header; n8n marks `headers.authorization` as sensitive in Webhook execution output.
 
 The app also requires its existing **Acesso à Web** switch to be enabled before it sends a request.
 
@@ -28,7 +28,8 @@ The app also requires its existing **Acesso à Web** switch to be enabled before
    - HTTP Method: `POST`
    - Path: `kellvyn/kn/v1`
    - Authentication: `Header Auth`
-   - Credential header name: `X-Kellvyn-Token`
+   - Credential header name: `Authorization`
+   - Credential header value: `Bearer <the same private token>`
    - Response: `Using Respond to Webhook Node`
 3. Add validation before storage. Accept only `protocol = KELLVYN_N8N/1`, `state = PENDING_APPROVAL`, the four allowed categories, a non-empty title up to 100 characters, and details up to 2,800 characters. Read input values from the Webhook node's `body` object.
 4. Add a Data Table **If Row Exists** check using `request_id`. If it exists, do not insert it again. If it doesn't, insert the request into `kn_pending_approvals`. Both paths can return the same acknowledgement.
