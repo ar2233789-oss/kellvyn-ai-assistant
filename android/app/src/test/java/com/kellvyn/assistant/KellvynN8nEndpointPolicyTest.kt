@@ -73,6 +73,15 @@ class KellvynN8nEndpointPolicyTest {
     }
 
     @Test
+    fun rejectsDoubleEncodedPathCharacters() {
+        assertNull(
+            KellvynN8nEndpointPolicy.normalize(
+                "https://automation.example/webhook/%252e%252e/rest/workflows"
+            )
+        )
+    }
+
+    @Test
     fun rejectsPathTraversalAndMalformedUrls() {
         assertNull(
             KellvynN8nEndpointPolicy.normalize(
