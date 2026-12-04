@@ -1067,32 +1067,6 @@ public class MainActivity extends Activity {
     }
 
     private boolean handleLocalBotChatCommand(String userText) {
-        Matcher n8nConnect = Pattern.compile(
-                "(?is)^/n8n\\s+conectar\\s+(https?://\\S+)\\s+(\\S+)$"
-        ).matcher(userText);
-        if (n8nConnect.matches()) {
-            boolean saved = KellvynN8nConnectionStore.configure(
-                    this, n8nConnect.group(1), n8nConnect.group(2));
-            composer.setText("");
-            selectedAttachment = null;
-            selectedAttachmentUri = null;
-            appendLocalChatResult("Comando local: configurar n8n [segredo oculto]",
-                    saved
-                            ? "Webhook n8n salvo com o token cifrado neste aparelho. Ative Acesso à Web para permitir o uso pelo KN."
-                            : "Não consegui salvar. Use um webhook HTTPS ou localhost em /webhook/ e um token de pelo menos 16 caracteres, sem espaços.");
-            return true;
-        }
-
-        if (userText.trim().equalsIgnoreCase("/n8n desconectar")) {
-            KellvynN8nConnectionStore.disconnect(this);
-            composer.setText("");
-            selectedAttachment = null;
-            selectedAttachmentUri = null;
-            appendLocalChatResult("Comando local: desconectar n8n",
-                    "A URL e o token n8n foram removidos deste aparelho.");
-            return true;
-        }
-
         Matcher tokenCommand = Pattern.compile(
                 "(?is)^/bot\\s+(telegram|discord)\\s+token\\b(.*)$"
         ).matcher(userText);
@@ -1726,10 +1700,6 @@ public class MainActivity extends Activity {
         catch (Exception ignored) { memories = new JSONArray(); }
         addSettingsRow(shortcuts, "Memória local", memories.length() + " informação(ões) salva(s).",
                 "Abrir", this::showLocalMemory, dialog);
-        boolean n8nConnected = KellvynN8nConnectionStore.hasConnection(this);
-        addSettingsRow(shortcuts, "Automação n8n",
-                n8nConnected ? "Webhook salvo • depende de Acesso à Web." : "Sem conexão • configure um webhook n8n.",
-                "Configurar", () -> showN8nConnectionDialog(dialog), dialog);
         addSettingsToggleRow(shortcuts, "Assistente virtual", "", false, false, null);
         addSettingsRow(shortcuts, "Leitura de tela", "", null, null, dialog);
 
@@ -1783,61 +1753,6 @@ public class MainActivity extends Activity {
 
     private boolean isWebAccessEnabled() {
         return prefs.getBoolean("web_access", false);
-    }
-
-    private void showN8nConnectionDialog(android.app.Dialog parentDialog) {
-        EditText endpoint = new EditText(this);
-        endpoint.setSingleLine(true);
-        endpoint.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        endpoint.setHint("http://127.0.0.1:5678/webhook/...");
-        String currentEndpoint = KellvynN8nConnectionStore.configuredEndpoint(this);
-        if (currentEndpoint != null) endpoint.setText(currentEndpoint);
-
-        EditText token = new EditText(this);
-        token.setSingleLine(true);
-        token.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        token.setHint("Token Header Auth do webhook");
-
-        LinearLayout fields = new LinearLayout(this);
-        fields.setOrientation(LinearLayout.VERTICAL);
-        fields.setPadding(dp(20), dp(4), dp(20), dp(4));
-        TextView endpointLabel = text("URL do webhook de produção", 12, uiMutedColor(), false);
-        fields.addView(endpointLabel, new LinearLayout.LayoutParams(-1, -2));
-        fields.addView(endpoint, new LinearLayout.LayoutParams(-1, dp(48)));
-        TextView tokenLabel = text("Token secreto", 12, uiMutedColor(), false);
-        LinearLayout.LayoutParams tokenLabelLp = new LinearLayout.LayoutParams(-1, -2);
-        tokenLabelLp.topMargin = dp(8);
-        fields.addView(tokenLabel, tokenLabelLp);
-        fields.addView(token, new LinearLayout.LayoutParams(-1, dp(48)));
-
-        AlertDialog.Builder builder = new AlertDialog.Builder(this)
-                .setTitle("Conectar n8n")
-                .setMessage("Use HTTPS ou localhost neste aparelho. O token será guardado cifrado no Android Keystore e nunca será enviado ao cérebro.")
-                .setView(fields)
-                .setNegativeButton("Cancelar", (d, which) -> showSettingsPanel())
-                .setPositiveButton("Salvar", null);
-        if (KellvynN8nConnectionStore.hasConnection(this)) {
-            builder.setNeutralButton("Desconectar", (d, which) -> {
-                KellvynN8nConnectionStore.disconnect(this);
-                toast("Conexão n8n removida deste aparelho.");
-                showSettingsPanel();
-            });
-        }
-        if (parentDialog != null) parentDialog.dismiss();
-        AlertDialog editor = builder.create();
-        editor.setOnCancelListener(d -> showSettingsPanel());
-        editor.setOnShowListener(ignored -> editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
-            String url = endpoint.getText().toString().trim();
-            String secret = token.getText().toString().trim();
-            if (!KellvynN8nConnectionStore.configure(this, url, secret)) {
-                toast("Conexão recusada. Use um webhook /webhook/, HTTPS ou localhost e um token válido.");
-                return;
-            }
-            editor.dismiss();
-            toast("Webhook n8n salvo. Ative Acesso à Web para o KN poder usá-lo.");
-            showSettingsPanel();
-        }));
-        editor.show();
     }
 
     private void toggleWebAccess() {
