@@ -8,7 +8,7 @@ The first integration deliberately supports **task intake only**. It creates a r
 
 ## App-side configuration
 
-Configure a production Webhook URL and a private token in the native app. The token is encrypted using Android Keystore through `BotTokenStore` and is never placed in the model prompt or request details.
+Open the separate Android launcher shortcut **Configurar n8n** and enter a production Webhook URL plus a private token. This setup screen is separate from the approved main chat interface. The token is encrypted using Android Keystore through `BotTokenStore` and is never placed in the model prompt or request details.
 
 The endpoint must:
 - use HTTPS, or plain HTTP only on `localhost` / `127.0.0.1` for an n8n instance on the same phone;
