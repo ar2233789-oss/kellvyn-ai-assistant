@@ -77,12 +77,13 @@ internal object KellvynN8nEndpointPolicy {
             val uri = URI(value)
             val scheme = uri.scheme?.lowercase(Locale.ROOT) ?: return null
             val host = uri.host?.lowercase(Locale.ROOT) ?: return null
-            val loopback = host == "localhost" || host == "127.0.0.1" || host == "::1"
+            val loopback = host == "localhost" || host == "127.0.0.1"
             if (scheme != "https" && !(scheme == "http" && loopback)) return null
             if (uri.rawUserInfo != null || uri.rawQuery != null || uri.rawFragment != null) return null
             if (uri.port != -1 && uri.port !in 1..65535) return null
             val path = uri.rawPath ?: return null
-            if (!path.startsWith("/webhook/") || path.contains("\\") ||
+            val encodedTraversal = Regex("%(?:2e|2f|5c)", RegexOption.IGNORE_CASE).containsMatchIn(path)
+            if (!path.startsWith("/webhook/") || path.contains("\\") || encodedTraversal ||
                 path.split('/').any { it == "." || it == ".." }
             ) {
                 return null
