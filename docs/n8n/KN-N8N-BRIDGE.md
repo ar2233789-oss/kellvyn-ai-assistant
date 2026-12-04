@@ -18,6 +18,25 @@ The endpoint must:
 
 The app also requires its existing **Acesso à Web** switch to be enabled before it sends a request.
 
+## Configure the first n8n workflow
+
+1. In n8n, create a Data Table named `kn_pending_approvals` with these columns:
+   - `request_id` (string; unique at the workflow level)
+   - `protocol`, `source`, `state`, `title`, `category`, `details` (string)
+   - `created_at_ms` (number)
+2. Create a workflow with a **Webhook** trigger:
+   - HTTP Method: `POST`
+   - Path: `kellvyn/kn/v1`
+   - Authentication: `Header Auth`
+   - Credential header name: `X-Kellvyn-Token`
+   - Response: `Using Respond to Webhook Node`
+3. Add validation before storage. Accept only `protocol = KELLVYN_N8N/1`, `state = PENDING_APPROVAL`, the four allowed categories, a non-empty title up to 100 characters, and details up to 2,800 characters. Read input values from the Webhook node's `body` object.
+4. Add a Data Table **If Row Exists** check using `request_id`. If it exists, do not insert it again. If it doesn't, insert the request into `kn_pending_approvals`. Both paths can return the same acknowledgement.
+5. Add a **Respond to Webhook** node to each accepted path. Return HTTP 202 and JSON with protocol `KELLVYN_N8N/1`, `accepted: true`, the exact incoming `request_id`, and state `PENDING_APPROVAL`.
+6. Publish/activate the workflow and copy its **Production URL** into the Android shortcut **Configurar n8n**. Do not paste the test URL.
+
+The official Webhook node supports Header Auth and distinguishes test from production URLs; production webhooks become active when the workflow is published. The Data Table node supports row existence checks and insertion. See the official [Webhook documentation](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.webhook/) and [Data Table row operations](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.datatable/rows).
+
 ## Webhook contract
 
 The app sends a JSON object:
