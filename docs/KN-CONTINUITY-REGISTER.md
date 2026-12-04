@@ -59,3 +59,13 @@
 4. Configure the production webhook and token in the separate Android `Configurar n8n` shortcut.
 5. Run a real test request, verify the row is persisted exactly once and verify the app only accepts the matching `PENDING_APPROVAL` acknowledgement.
 6. Keep approval execution separate until a distinct owner-approved workflow and explicit action policies are implemented.
+
+## n8n runtime work — 2026-12-04 (latest)
+
+- Official Docker image `docker.n8n.io/n8nio/n8n:3.4.1` was successfully pulled in a disposable GitHub Actions runner. The container started, returned healthy, and printed version `3.4.1`.
+- The KN workflow JSON was imported and the Server CLI `publish:workflow` command exited successfully in the live n8n container.
+- The workflow now includes `Ensure pending approvals table`, configured to create/reuse `kn_pending_approvals` before the upsert. The acknowledgement remains downstream of persistence.
+- First real HTTP smoke attempt returned n8n's 404 "webhook not registered". A second attempt with publication service disabled and container restart also returned "Cannot POST /webhook/kn-ci-smoke" immediately after health became available.
+- Current smoke run `47393522899` includes an explicit readiness loop that POSTs the valid request until the production webhook actually returns 202, then runs invalid-payload (400) and replay/idempotency checks. At register update time the job has passed image pull, container startup, owner bootstrap, import and publish/restart; the webhook-readiness step is still in progress. No pass is claimed for the HTTP payload tests yet.
+- The disposable CI instance is removed at job end; it is not a persistent n8n server and is not installed on the owner's Poco F6. No phone-side access or persistent production URL/secret was available from this chat.
+- PR #39 remains draft/unmerged. Main branch and approved MainActivity UI remain unchanged.
