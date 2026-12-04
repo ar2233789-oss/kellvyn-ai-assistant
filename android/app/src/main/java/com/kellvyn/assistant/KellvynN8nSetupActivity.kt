@@ -29,10 +29,7 @@ class KellvynN8nSetupActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(22), dp(28), dp(22), dp(28))
         }
-        scroll.addView(content, ScrollView.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        ))
+        scroll.addView(content)
 
         content.addView(label("KELLVYN · AUTOMAÇÃO N8N", 20, accentColor, true))
         content.addView(label(
