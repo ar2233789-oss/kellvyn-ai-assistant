@@ -54,7 +54,27 @@ jobs:
       - name: Test recovery controller
         run: python -m unittest discover -s scripts/tests -p "test_capy_kn_controller.py" -v
 
+      - name: Check Capy configuration
+        id: configuration
+        env:
+          CAPY_API_KEY: ${{ secrets.CAPY_API_KEY }}
+          CAPY_PROJECT_ID: ${{ vars.CAPY_PROJECT_ID }}
+          EVENT_NAME: ${{ github.event_name }}
+        shell: bash
+        run: |
+          if [[ -z "$CAPY_API_KEY" || -z "$CAPY_PROJECT_ID" ]]; then
+            if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+              echo "::error::Configure CAPY_API_KEY and CAPY_PROJECT_ID before manual dispatch."
+              exit 1
+            fi
+            echo "::notice::Capy controller is not configured yet; scheduled recovery skipped safely."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Dispatch or recover Capy thread
+        if: steps.configuration.outputs.configured == 'true'
         env:
           CAPY_API_KEY: ${{ secrets.CAPY_API_KEY }}
           CAPY_PROJECT_ID: ${{ vars.CAPY_PROJECT_ID }}
@@ -71,7 +91,7 @@ jobs:
           fi
 
       - name: Commit durable mission state
-        if: success()
+        if: success() && steps.configuration.outputs.configured == 'true'
         run: |
           if git diff --quiet -- docs/agent-control/active-mission.json; then
             echo "No mission-state change."
@@ -86,4 +106,4 @@ jobs:
       - name: Report authentication or API failure
         if: failure()
         run: |
-          echo "::error::Capy controller did not complete. Check CAPY_API_KEY, CAPY_PROJECT_ID, Capy project/GitHub installation and API availability. Credentials are never printed."
+          echo "::error::Capy controller did not complete. Check Capy API authentication, project selection and GitHub App access. Credentials are never printed."
