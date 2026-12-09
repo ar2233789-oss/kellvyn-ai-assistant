@@ -69,6 +69,49 @@ class ControllerStateTests(unittest.TestCase):
                 self.assertEqual(saved["thread_status"], "waiting")
                 self.assertEqual(saved["mission_status"], "active")
 
+    def test_waiting_thread_with_needs_you_is_recorded_as_human_block(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "active-mission.json"
+            self._write_active_state(path, thread_status="waiting")
+            thread = {
+                "status": "waiting",
+                "needsYou": True,
+                "ask": {"kind": "conversation", "text": "Choose an option"},
+                "lastActivityAt": "2026-12-09T10:00:00Z",
+            }
+            with patch.object(controller, "STATE_PATH", path), patch.object(
+                controller, "api", return_value=thread
+            ) as mocked_api:
+                controller.recover()
+                mocked_api.assert_called_once_with("GET", "/threads/jam_test")
+                saved = json.loads(path.read_text(encoding="utf-8"))
+                self.assertTrue(saved["human_action_required"])
+                self.assertEqual(saved["last_error"], "Capy is explicitly waiting for a human decision.")
+                self.assertEqual(saved["thread_status"], "waiting")
+
+    def test_dispatch_does_not_create_a_duplicate_active_thread(self):
+        existing = {
+            "schema": "kn-capy-mission/v1",
+            "mission_id": "kn-brain-completion-2026-12-09",
+            "mission_status": "active",
+            "project_id": "project-123",
+            "thread_id": "jam_existing",
+            "thread_status": "working",
+        }
+        values = {
+            "MISSION_ID": "kn-brain-completion-2026-12-09",
+            "MISSION_TEXT": "Complete the KN brain.",
+            "CAPY_PROJECT_ID": "project-123",
+        }
+        with patch.object(controller, "required_env", side_effect=lambda key: values[key]), patch.object(
+            controller, "read_state", return_value=existing
+        ), patch.object(controller, "api", return_value={"status": "working"}) as mocked_api, patch.object(
+            controller, "write_state"
+        ) as mocked_write:
+            controller.dispatch()
+            mocked_api.assert_called_once_with("GET", "/threads/jam_existing")
+            mocked_write.assert_called_once()
+
     def test_failed_thread_gets_one_idempotent_recovery_message(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "active-mission.json"
