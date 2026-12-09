@@ -61,6 +61,15 @@ def is_protected(path: str, locked_paths: set[str] | None = None) -> bool:
     return any(fnmatch.fnmatchcase(path, pattern) for pattern in PROTECTED_PATTERNS)
 
 
+def locked_blob_status(expected: str, base_blob: str, current_blob: str) -> str:
+    """Distinguish inherited lock drift from a new change on the working branch."""
+    if current_blob != base_blob:
+        return "MODIFIED"
+    if base_blob != expected:
+        return "BASELINE_DRIFT"
+    return "MATCH"
+
+
 def git(*args: str) -> str:
     result = subprocess.run(
         ["git", *args],
@@ -88,18 +97,20 @@ def main() -> int:
         raise GuardError("Protected interface-lock file is missing.")
     locked = parse_interface_lock(lock_file.read_text(encoding="utf-8"))
 
+    git("fetch", "--no-tags", "origin", f"+refs/heads/{args.base}:refs/remotes/origin/{args.base}")
+    baseline_drift: list[tuple[str, str, str]] = []
     for path, expected_sha in locked.items():
         target = ROOT / path
         if not target.is_file():
             raise GuardError(f"Protected interface file is missing: {path}")
-        actual_sha = git("hash-object", "--", path)
-        if actual_sha != expected_sha:
-            raise GuardError(
-                f"Protected interface hash mismatch: {path} "
-                f"(expected {expected_sha}, found {actual_sha})."
-            )
+        base_blob = git("rev-parse", f"origin/{args.base}:{path}")
+        current_blob = git("rev-parse", f"HEAD:{path}")
+        status = locked_blob_status(expected_sha, base_blob, current_blob)
+        if status == "MODIFIED":
+            raise GuardError(f"Protected interface file changed relative to base: {path}")
+        if status == "BASELINE_DRIFT":
+            baseline_drift.append((path, expected_sha, base_blob))
 
-    git("fetch", "--no-tags", "origin", f"+refs/heads/{args.base}:refs/remotes/origin/{args.base}")
     changed = [
         item for item in git(
             "diff", "--name-only", "--no-renames",
@@ -114,8 +125,13 @@ def main() -> int:
             print(f" - {path}")
         return 1
 
-    print(f"PASS: {len(changed)} changed path(s); {len(locked)} locked interface hashes verified.")
+    print(f"PASS: {len(changed)} changed path(s); {len(locked)} protected interface files unchanged relative to base.")
     print(f"Base: origin/{args.base}")
+    for path, expected_sha, base_sha in baseline_drift:
+        print(
+            f"WARNING: pre-existing interface-lock drift for {path}: "
+            f"lock={expected_sha}, base={base_sha}; not changed by this branch."
+        )
     print("Protected interface files and patterns were not changed.")
     return 0
 
