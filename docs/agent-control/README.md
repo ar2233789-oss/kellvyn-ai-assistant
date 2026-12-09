@@ -18,7 +18,7 @@ This controller is external engineering infrastructure. It is not part of the KN
 
 1. Add repository secret `CAPY_API_KEY` from Capy → Settings → API.
 2. Add repository variable `CAPY_PROJECT_ID` for the Capy project connected to `ar2233789-oss/kellvyn-ai-assistant`.
-3. Install/authorize the Capy GitHub App for this repository and verify that the Capy project can clone it.
+3. Install/authorize the Capy GitHub App for this repository and verify that the Capy project can clone it. In the Capy project's repository settings, select `feat/kn004-n8n-bridge-20261204` as the working/base branch so the agent starts from the current KN-004 brain (not just `main`).
 4. Ensure the Capy project environment has Java 17, Android SDK/Gradle and Python test dependencies. Store any required credentials in Capy's secret environment, never in Git.
 5. GitHub only activates `schedule`, `workflow_dispatch` and `repository_dispatch` for a workflow file present on the default branch (`main`). The controller PR must be merged into `main` before its scheduled recovery or manual dispatch can run. Until then, the code is prepared but not active.
 6. After the workflow is present on `main` and the two settings exist, open Actions → “KN Laboratory — Capy agent dispatch and recovery” and run `dispatch` once. Keep the stable mission ID; do not create duplicate missions.
