@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import capy_kn_controller as controller
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))\nimport capy_kn_controller as controller
 
 
 class ControllerStateTests(unittest.TestCase):
