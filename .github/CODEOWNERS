@@ -1,0 +1,13 @@
+# The repository owner must review any proposed change to protected UI or interface locks.
+/src/components/kellvyn/ @ar2233789-oss
+/src/routes/ @ar2233789-oss
+/src/styles.css @ar2233789-oss
+/src/routeTree.gen.ts @ar2233789-oss
+/.github/interface-lock.sha @ar2233789-oss
+/android/app/src/main/java/com/kellvyn/assistant/MainActivity.java @ar2233789-oss
+/android/app/src/main/res/layout/ @ar2233789-oss
+/android/app/src/main/res/drawable*/ @ar2233789-oss
+/android/app/src/main/res/anim/ @ar2233789-oss
+/android/app/src/main/res/animator/ @ar2233789-oss
+/android/app/src/main/res/menu/ @ar2233789-oss
+/android/app/src/main/res/font/ @ar2233789-oss
