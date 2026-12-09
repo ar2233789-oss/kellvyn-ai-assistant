@@ -15,7 +15,7 @@
 - [x] Added GitHub Actions workflow for dispatch and periodic recovery.
 - [x] Added unit tests for state validation, idempotency, waiting status, failed-thread recovery and human-decision pause.
 - [x] Documented required Capy API/GitHub setup and recovery limitations.
-- [ ] Execute Python tests in GitHub Actions.
+- [ ] Execute Python tests in GitHub Actions (test code added; execution not yet available).
 - [ ] Configure `CAPY_API_KEY` secret and `CAPY_PROJECT_ID` repository variable.
 - [ ] Authorize Capy GitHub App for this repository.
 - [ ] Merge controller workflow into default branch (requires owner authorization; intentionally not done).
@@ -34,7 +34,7 @@
 - `e066f1619b9cc0af581d2172124d7e9ce3b0077c` — test import fix.
 - `c6613b7e82d3e2171e744a78851a32db8491cdca` — engineering skill on current KN branch.
 - `c3ed3597d8d9bf3e18000debbda8c2b517db9cfb` — clear human-block state after resume.
-- `37e3029fdd06d3630a462a2c16af988bcf4c1fa8` — recovery behavior tests.
+- `37e3029fdd06d3630a462a2c16af988bcf4c1fa8` — recovery behavior tests.\n- `b09fd811dc76eb7458d30cf609c784d0c1f0f59c` — retry transient server errors and correct state tracking.\n- `44f98d6573dc45c93f3be221d14fa5732e2185bb` — repair and expand recovery tests.\n- `34e5d04422211305797194bc03c818ec42b3c8f5` — document default-branch workflow activation.
 
 ## Verification truth
 
