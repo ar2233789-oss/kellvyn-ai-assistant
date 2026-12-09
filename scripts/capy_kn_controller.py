@@ -118,6 +118,33 @@ def dispatch() -> None:
         raise ControllerError("MISSION_TEXT exceeds the 24,000 character safety limit.")
 
     request_id = make_request_id(mission_id)
+    existing = read_state()
+    if existing.get("mission_id") == mission_id and existing.get("thread_id"):
+        if existing.get("project_id") not in (None, project_id):
+            raise ControllerError("The existing mission is bound to a different Capy project.")
+        if existing.get("mission_status") == "active":
+            thread = api("GET", f"/threads/{existing['thread_id']}")
+            status = thread.get("status")
+            if status not in VALID_STATUSES:
+                raise ControllerError(f"Existing Capy thread has an unknown status: {status!r}.")
+            existing["thread_status"] = status
+            write_state(existing)
+            print(f"Mission {mission_id} already has Capy thread {existing['thread_id']} ({status}); no duplicate thread created.")
+            return
+        raise ControllerError(
+            f"Mission {mission_id} already exists with status {existing.get('mission_status')!r}; "
+            "refusing to replace or silently restart it."
+        )
+    if existing.get("mission_status") == "active":
+        raise ControllerError(
+            f"Another mission is already active: {existing.get('mission_id')!r}. "
+            "Finish or explicitly close it before dispatching a new mission."
+        )
+    if existing.get("mission_status") not in {"awaiting_configuration", "not_dispatched"}:
+        raise ControllerError(
+            f"Mission ledger is not dispatchable: {existing.get('mission_status')!r}."
+        )
+
     prompt = (
         "You are the external engineering executor for the KN Laboratory.\n"
         "MISSION ID: " + mission_id + "\n\n"
@@ -184,6 +211,19 @@ def recover() -> None:
     state["thread_status"] = status
     state["last_checked_at_utc"] = utc_now()
 
+    if thread.get("needsYou") or thread.get("ask"):
+        reason = "Capy is explicitly waiting for a human decision."
+        changed = (
+            state.get("last_error") != reason
+            or not state.get("human_action_required", False)
+        )
+        state["last_error"] = reason
+        state["human_action_required"] = True
+        if changed:
+            write_state(state)
+        print("::warning::Mission paused: Capy needs a human decision. No automatic reply was invented.")
+        return
+
     if status in {"working", "waiting"}:
         changed = (
             previous_status != status
@@ -195,15 +235,6 @@ def recover() -> None:
         if changed:
             write_state(state)
         print(f"Thread {thread_id} is {status}; no duplicate message sent.")
-        return
-
-    if thread.get("needsYou") or thread.get("ask"):
-        reason = "Capy is explicitly waiting for a human decision."
-        if state.get("last_error") != reason:
-            state["last_error"] = reason
-            state["human_action_required"] = True
-            write_state(state)
-        print("Mission paused: Capy needs a human decision. No automatic reply was invented.")
         return
     if state.get("human_action_required"):
         state["human_action_required"] = False
