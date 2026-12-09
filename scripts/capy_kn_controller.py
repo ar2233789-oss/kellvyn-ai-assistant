@@ -116,7 +116,7 @@ MISSION_MARKER_RE = re.compile(r"KN_MISSION_STATE:\\s*(completed|paused_for_huma
 
 
 def parse_mission_marker(text: str) -> str | None:
-    """Accept only a strict terminal marker as the final non-empty assistant line."""
+    """Accept only an exact mission marker on the final non-empty assistant line."""
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     if not lines:
         return None
@@ -124,63 +124,75 @@ def parse_mission_marker(text: str) -> str | None:
     return match.group(1) if match else None
 
 
-def read_transcript_marker(state: dict[str, Any], thread_id: str, page_limit: int = 12) -> tuple[str | None, bool]:
-    """Read new Capy transcript pages and detect final assistant-owned mission markers.
+def read_transcript_marker(
+    state: dict[str, Any], thread_id: str, page_limit: int = 25
+) -> tuple[str | None, str | None, bool]:
+    """Scan the transcript from its beginning and return the latest assistant marker.
 
-    The first call reads from the oldest page. Later calls use the saved opaque cursor.
-    The boolean indicates whether the transcript was fully paged to its current end.
+    Capy returns a null cursor when the current transcript end is reached. A later
+    poll therefore re-reads the transcript from the beginning instead of inventing
+    a cursor. At most 5,000 events are scanned per poll; an incomplete scan never
+    triggers recovery or marks a mission complete.
     """
-    initialized = bool(state.get("transcript_initialized", False))
-    cursor = state.get("last_messages_cursor")
+    cursor: str | None = None
     pages = 0
-    terminal_marker: str | None = None
-    terminal_message_id: str | None = None
+    latest_marker: str | None = None
+    latest_message_id: str | None = None
+
+    ignored_marker_id = state.get("ignore_mission_marker_through_id")
+    ignore_old_messages = bool(ignored_marker_id)
+    ignored_marker_found = not ignore_old_messages
 
     while pages < page_limit:
-        query: dict[str, Any] = {"limit": 50}
-        if initialized and cursor:
+        query = {"limit": 200}
+        if cursor:
             query["after"] = cursor
-        path = f"/threads/{thread_id}/messages?{urlencode(query)}"
-        page = api("GET", path)
+        page = api("GET", f"/threads/{thread_id}/messages?{urlencode(query)}")
         items = page.get("items", [])
         if not isinstance(items, list):
             raise ControllerError("Capy transcript response has an invalid items field.")
 
         for item in items:
-            if not isinstance(item, dict) or item.get("source") != "assistant":
+            if not isinstance(item, dict):
+                continue
+            message_id = str(item.get("id") or "")
+            if ignore_old_messages and not ignored_marker_found:
+                if message_id == ignored_marker_id:
+                    ignored_marker_found = True
+                continue
+            if item.get("source") != "assistant":
                 continue
             marker = parse_mission_marker(str(item.get("text", "")))
-            if marker in {"completed", "paused_for_human", "paused_external"}:
-                terminal_marker = marker
-                terminal_message_id = str(item.get("id") or "") or None
+            if marker:
+                latest_marker = marker
+                latest_message_id = message_id or None
 
         next_cursor = page.get("cursor")
-        state["transcript_initialized"] = True
         pages += 1
-
-        if terminal_marker:
-            state["last_messages_cursor"] = next_cursor
-            state["mission_marker_message_id"] = terminal_message_id
-            return terminal_marker, next_cursor is None
-
         if next_cursor is None:
-            state["last_messages_cursor"] = None
-            return None, True
+            state["transcript_initialized"] = True
+            state["transcript_caught_up_at_utc"] = utc_now()
+            state.pop("last_messages_cursor", None)
+            if ignored_marker_found:
+                state.pop("ignore_mission_marker_through_id", None)
+            if latest_marker:
+                state["mission_marker_message_id"] = latest_message_id
+            return latest_marker, latest_message_id, True
 
-        # Capy documents an unchanged cursor as an unsettled page. Stop and retry later.
-        if initialized and next_cursor == cursor:
-            return None, False
-
+        if cursor is not None and next_cursor == cursor:
+            # Capy says an unchanged cursor means unsettled messages still block paging.
+            return None, None, False
         cursor = next_cursor
-        state["last_messages_cursor"] = cursor
-        initialized = True
 
-    return None, False
+    return None, None, False
 
 
-def apply_mission_marker(state: dict[str, Any], marker: str, thread_status: str) -> None:
+def apply_mission_marker(
+    state: dict[str, Any], marker: str, message_id: str | None, thread_status: str
+) -> None:
     state["thread_status"] = thread_status
     state["mission_status"] = marker
+    state["mission_marker_message_id"] = message_id
     state["mission_marker_seen_at_utc"] = utc_now()
     state["last_error"] = None
     state["human_action_required"] = marker == "paused_for_human"
@@ -194,13 +206,19 @@ def resume() -> None:
         raise ControllerError(
             f"Mission cannot be resumed from state {current!r}; only explicitly paused missions can be resumed."
         )
+    previous_marker_id = state.get("mission_marker_message_id")
+    if previous_marker_id:
+        # Ignore the old terminal marker once the owner explicitly resumes this mission.
+        state["ignore_mission_marker_through_id"] = previous_marker_id
     state["mission_status"] = "active"
     state["last_error"] = None
     state["human_action_required"] = False
     state["resumed_at_utc"] = utc_now()
     write_state(state)
-    print(f"Mission {state.get('mission_id')} resumed. The next recovery cycle will continue the existing Capy thread.")
-
+    print(
+        f"Mission {state.get('mission_id')} resumed. "
+        "The next recovery cycle will continue the existing Capy thread."
+    )
 
 def dispatch() -> None:
     mission_id = required_env("MISSION_ID")
@@ -308,17 +326,25 @@ def recover() -> None:
     state["thread_status"] = status
     state["last_checked_at_utc"] = utc_now()
 
-    marker, transcript_caught_up = read_transcript_marker(state, thread_id)
+    marker, marker_id, transcript_caught_up = read_transcript_marker(state, thread_id)
+    if not transcript_caught_up:
+        state["last_error"] = "Transcript pagination has not caught up; automatic recovery deferred to avoid a false completion decision."
+        write_state(state)
+        print("Transcript is still paging or unsettled; automatic recovery deferred until the full transcript is inspected.")
+        return
+
     if marker in {"completed", "paused_for_human", "paused_external"}:
-        apply_mission_marker(state, marker, status)
+        apply_mission_marker(state, marker, marker_id, status)
         write_state(state)
         if marker == "completed":
-            print("Mission marked completed by an assistant transcript marker; automatic recovery stopped.")
+            print("Mission marked completed by the latest assistant transcript marker; automatic recovery stopped.")
         elif marker == "paused_for_human":
-            print("::warning::Mission paused by the assistant pending a human decision.")
+            print("::warning::Mission paused by the latest assistant marker pending a human decision.")
         else:
-            print("::notice::Mission paused by the assistant pending an external dependency.")
+            print("::notice::Mission paused by the latest assistant marker pending an external dependency.")
         return
+    if marker == "active":
+        state["mission_marker_message_id"] = marker_id
 
     if thread.get("needsYou") or thread.get("ask"):
         reason = "Capy is explicitly waiting for a human decision."
