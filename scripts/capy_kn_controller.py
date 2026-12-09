@@ -73,8 +73,9 @@ def api(method: str, path: str, payload: dict[str, Any] | None = None) -> dict[s
                 continue
             if exc.code == 401:
                 raise ControllerError("Capy authentication expired or revoked; human reauthentication is required.") from None
-            body = exc.read().decode("utf-8", errors="replace")[:1000]
-            raise ControllerError(f"Capy API returned HTTP {exc.code}: {body}") from None
+            # Do not echo arbitrary remote error bodies into Actions logs.
+            exc.read()
+            raise ControllerError(f"Capy API returned HTTP {exc.code}; inspect the Capy project and API permissions.") from None
         except (urllib.error.URLError, TimeoutError) as exc:
             if attempt < 3:
                 time.sleep(2 ** attempt)
@@ -161,6 +162,9 @@ def dispatch() -> None:
         "- Continue after CI/review feedback. If a decision or credential is genuinely required, state the exact blocker.\n"
         "- Never merge, release, publish APK, or change default branch. Open an unmerged PR only when evidence supports it.\n"
         "- Do not stop after producing an audit/report: implement the next safe, verifiable task and continue the backlog.\n"
+        "- Do not mark the mission complete until every acceptance gate has real passing evidence.\n"
+        "- Once all gates pass, update docs/agent-control/active-mission.json to mission_status=completed and record the final commit/evidence; the recovery controller will then stop.\n"
+        "- If a human decision is required, record the exact question and mark the mission paused_for_human rather than repeatedly retrying or inventing approval.\n"
     )
     response = api("POST", "/threads", {
         "requestId": request_id,
