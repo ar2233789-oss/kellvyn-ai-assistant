@@ -1,0 +1,32 @@
+name: Capy KN controller tests
+
+on:
+  push:
+    branches:
+      - integration/capy-kn-agent-recovery-20261209
+      - integration/capy-kn-recovery-main-20261209
+    paths:
+      - "scripts/capy_kn_controller.py"
+      - "scripts/tests/test_capy_kn_controller.py"
+      - ".github/workflows/capy-kn-controller-tests.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: capy-kn-controller-tests-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  python-controller:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile controller and tests
+        run: python -m py_compile scripts/capy_kn_controller.py scripts/tests/test_capy_kn_controller.py
+      - name: Run controller unit tests
+        run: python -m unittest discover -s scripts/tests -p "test_capy_kn_controller.py" -v
