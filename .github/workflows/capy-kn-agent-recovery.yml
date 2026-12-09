@@ -1,0 +1,89 @@
+name: KN Laboratory — Capy agent dispatch and recovery
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Dispatch a new mission or recover the active mission"
+        required: true
+        type: choice
+        options:
+          - dispatch
+          - recover
+      mission_id:
+        description: "Stable unique mission ID (dispatch only)"
+        required: false
+        type: string
+        default: "kn-brain-completion-2026-12-09"
+      mission_text:
+        description: "Mission brief (dispatch only)"
+        required: false
+        type: string
+        default: "Audit the native KN brain and R&D Laboratory end to end. Build a verified dependency-ordered backlog, then implement and test the highest-priority missing capabilities until the acceptance gates in AGENTS.md and the KN continuity register are satisfied. Preserve all protected UI and architecture constraints. Do not stop at a report."
+
+  schedule:
+    - cron: "*/15 * * * *"
+
+  repository_dispatch:
+    types:
+      - capy-agent-recovery
+
+permissions:
+  contents: write
+
+concurrency:
+  group: kn-capy-agent-recovery
+  cancel-in-progress: false
+
+jobs:
+  controller:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout controller branch
+        uses: actions/checkout@v4
+        with:
+          ref: integration/capy-kn-agent-recovery-20261209
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Test recovery controller
+        run: python -m unittest discover -s scripts/tests -p "test_capy_kn_controller.py" -v
+
+      - name: Dispatch or recover Capy thread
+        env:
+          CAPY_API_KEY: ${{ secrets.CAPY_API_KEY }}
+          CAPY_PROJECT_ID: ${{ vars.CAPY_PROJECT_ID }}
+          MISSION_ID: ${{ inputs.mission_id }}
+          MISSION_TEXT: ${{ inputs.mission_text }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_ACTION: ${{ inputs.action }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$INPUT_ACTION" == "dispatch" ]]; then
+            python scripts/capy_kn_controller.py dispatch
+          else
+            python scripts/capy_kn_controller.py recover
+          fi
+
+      - name: Commit durable mission state
+        if: success()
+        run: |
+          if git diff --quiet -- docs/agent-control/active-mission.json; then
+            echo "No mission-state change."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/agent-control/active-mission.json
+          git commit -m "chore(kn-lab): persist Capy mission controller state [skip ci]"
+          git push origin HEAD:integration/capy-kn-agent-recovery-20261209
+
+      - name: Report authentication or API failure
+        if: failure()
+        run: |
+          echo "::error::Capy controller did not complete. Check CAPY_API_KEY, CAPY_PROJECT_ID, Capy project/GitHub installation and API availability. Credentials are never printed."
