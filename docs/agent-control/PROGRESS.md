@@ -18,7 +18,7 @@
 - [ ] Execute Python tests in GitHub Actions (test code added; execution not yet available).
 - [ ] Configure `CAPY_API_KEY` secret and `CAPY_PROJECT_ID` repository variable.
 - [ ] Authorize Capy GitHub App for this repository.
-- [ ] Merge controller workflow into default branch (requires owner authorization; intentionally not done).
+- [ ] Merge the narrowly scoped recovery workflow into default branch (owner approval required; not done).
 - [ ] Dispatch the first Capy cloud thread.
 - [ ] Receive and verify first real agent execution evidence.
 
@@ -34,7 +34,11 @@
 - `e066f1619b9cc0af581d2172124d7e9ce3b0077c` — test import fix.
 - `c6613b7e82d3e2171e744a78851a32db8491cdca` — engineering skill on current KN branch.
 - `c3ed3597d8d9bf3e18000debbda8c2b517db9cfb` — clear human-block state after resume.
-- `37e3029fdd06d3630a462a2c16af988bcf4c1fa8` — recovery behavior tests.\n- `b09fd811dc76eb7458d30cf609c784d0c1f0f59c` — retry transient server errors and correct state tracking.\n- `44f98d6573dc45c93f3be221d14fa5732e2185bb` — repair and expand recovery tests.\n- `34e5d04422211305797194bc03c818ec42b3c8f5` — document default-branch workflow activation.
+- `37e3029fdd06d3630a462a2c16af988bcf4c1fa8` — recovery behavior tests.
+- `b09fd811dc76eb7458d30cf609c784d0c1f0f59c` — retry transient server errors and correct state tracking.
+- `44f98d6573dc45c93f3be221d14fa5732e2185bb` — repair and expand recovery tests.
+- `34e5d04422211305797194bc03c818ec42b3c8f5` — document default-branch workflow activation.
+- `f6b1aaa74ab0931e00d148e93cc56924b5246a68` — current branch head at PR creation.
 
 ## Verification truth
 
@@ -46,10 +50,10 @@ No Python test, GitHub Actions run, Capy API call, Android Gradle build, APK bui
 - `idle` / `failed`: send one idempotent continuation signal per distinct last-activity state while the mission remains active.
 - `needsYou` / `ask`: pause automation and require the human decision; never invent approval.
 - `archived`: unarchive, inspect state, then resume only if safe.
-- HTTP 429: bounded retry honoring Retry-After.
+- HTTP 429 and transient 5xx/network failures: bounded retries.
 - HTTP 401: stop and request human reauthentication.
 - Machine replacement: restore from pushed Git commits and this ledger; never rely on VM memory or unpushed edits.
 
 ## Next action
 
-Finish static review and test the controller; then open a draft PR for review. To start the actual Capy cloud executor, the repository owner must configure the Capy API key/project and authorize the Capy GitHub App. The scheduled recovery workflow requires owner approval to merge this infrastructure workflow into the default branch.
+Review the draft PR, execute tests once a runner is available, then configure the Capy project and API key. The first cloud agent has not yet been launched.
