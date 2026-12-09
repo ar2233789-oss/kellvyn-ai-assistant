@@ -181,21 +181,26 @@ def recover() -> None:
     state["last_checked_at_utc"] = utc_now()
 
     if status in {"working", "waiting"}:
+        changed = state.get("thread_status") != status or state.get("last_error") is not None
         state["last_error"] = None
-        write_state(state)
+        if changed:
+            write_state(state)
         print(f"Thread {thread_id} is {status}; no duplicate message sent.")
         return
 
     if thread.get("needsYou") or thread.get("ask"):
-        state["mission_status"] = "blocked_for_human"
-        state["last_error"] = "Capy is explicitly waiting for a human decision."
-        write_state(state)
+        reason = "Capy is explicitly waiting for a human decision."
+        if state.get("last_error") != reason:
+            state["last_error"] = reason
+            state["human_action_required"] = True
+            write_state(state)
         print("Mission paused: Capy needs a human decision. No automatic reply was invented.")
         return
+    if state.get("human_action_required"):
+        state["human_action_required"] = False
 
     if status == "archived":
-        api("POST", f"/threads/{thread_id}/unarchive", {})
-        thread = api("GET", f"/threads/{thread_id}")
+        thread = api("POST", f"/threads/{thread_id}/unarchive")
         status = thread.get("status")
         if status not in {"idle", "failed"}:
             state["thread_status"] = status or "unknown"
