@@ -181,8 +181,13 @@ def recover() -> None:
     state["last_checked_at_utc"] = utc_now()
 
     if status in {"working", "waiting"}:
-        changed = state.get("thread_status") != status or state.get("last_error") is not None
+        changed = (
+            state.get("thread_status") != status
+            or state.get("last_error") is not None
+            or state.get("human_action_required", False)
+        )
         state["last_error"] = None
+        state["human_action_required"] = False
         if changed:
             write_state(state)
         print(f"Thread {thread_id} is {status}; no duplicate message sent.")
