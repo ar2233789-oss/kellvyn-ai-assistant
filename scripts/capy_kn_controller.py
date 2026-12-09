@@ -60,6 +60,9 @@ def api(method: str, path: str, payload: dict[str, Any] | None = None) -> dict[s
                 raw = response.read().decode("utf-8")
                 return json.loads(raw) if raw else {}
         except urllib.error.HTTPError as exc:
+            if exc.code in {500, 502, 503, 504} and attempt < 3:
+                time.sleep(2 ** attempt)
+                continue
             if exc.code == 429 and attempt < 3:
                 retry_after = exc.headers.get("Retry-After", "5")
                 try:
@@ -175,6 +178,7 @@ def recover() -> None:
 
     thread = api("GET", f"/threads/{thread_id}")
     status = thread.get("status")
+    previous_status = state.get("thread_status")
     if status not in VALID_STATUSES:
         raise ControllerError(f"Unknown Capy thread status: {status!r}; refusing to guess.")
     state["thread_status"] = status
@@ -182,7 +186,7 @@ def recover() -> None:
 
     if status in {"working", "waiting"}:
         changed = (
-            state.get("thread_status") != status
+            previous_status != status
             or state.get("last_error") is not None
             or state.get("human_action_required", False)
         )
