@@ -56,6 +56,18 @@ class ControllerStateTests(unittest.TestCase):
         path.write_text(json.dumps(state), encoding="utf-8")
         return state
 
+    def test_completed_mission_never_polls_or_restarts_thread(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "active-mission.json"
+            state = self._write_active_state(path, mission_status="completed")
+            with patch.object(controller, "STATE_PATH", path), patch.object(
+                controller, "api"
+            ) as mocked_api:
+                controller.recover()
+                mocked_api.assert_not_called()
+                saved = json.loads(path.read_text(encoding="utf-8"))
+                self.assertEqual(saved["mission_status"], "completed")
+
     def test_waiting_thread_is_not_interrupted_or_reprompted(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "active-mission.json"
