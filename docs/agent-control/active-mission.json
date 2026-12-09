@@ -1,0 +1,14 @@
+{
+  "schema": "kn-capy-mission/v1",
+  "mission_id": "kn-brain-completion-2026-12-09",
+  "mission_status": "awaiting_configuration",
+  "project_id": null,
+  "thread_id": null,
+  "request_id": null,
+  "thread_status": "not_dispatched",
+  "created_at_utc": null,
+  "updated_at_utc": null,
+  "last_recovery_key": null,
+  "last_recovery_at_utc": null,
+  "last_error": "Waiting for CAPY_API_KEY and CAPY_PROJECT_ID; no Capy thread has been started."
+}
