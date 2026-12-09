@@ -15,6 +15,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import urlencode
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -111,6 +112,96 @@ def make_request_id(mission_id: str) -> str:
     return f"kn-lab-{safe}"
 
 
+MISSION_MARKER_RE = re.compile(r"KN_MISSION_STATE:\\s*(completed|paused_for_human|paused_external|active)")
+
+
+def parse_mission_marker(text: str) -> str | None:
+    """Accept only a strict terminal marker as the final non-empty assistant line."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if not lines:
+        return None
+    match = MISSION_MARKER_RE.fullmatch(lines[-1])
+    return match.group(1) if match else None
+
+
+def read_transcript_marker(state: dict[str, Any], thread_id: str, page_limit: int = 12) -> tuple[str | None, bool]:
+    """Read new Capy transcript pages and detect final assistant-owned mission markers.
+
+    The first call reads from the oldest page. Later calls use the saved opaque cursor.
+    The boolean indicates whether the transcript was fully paged to its current end.
+    """
+    initialized = bool(state.get("transcript_initialized", False))
+    cursor = state.get("last_messages_cursor")
+    pages = 0
+    terminal_marker: str | None = None
+    terminal_message_id: str | None = None
+
+    while pages < page_limit:
+        query: dict[str, Any] = {"limit": 50}
+        if initialized and cursor:
+            query["after"] = cursor
+        path = f"/threads/{thread_id}/messages?{urlencode(query)}"
+        page = api("GET", path)
+        items = page.get("items", [])
+        if not isinstance(items, list):
+            raise ControllerError("Capy transcript response has an invalid items field.")
+
+        for item in items:
+            if not isinstance(item, dict) or item.get("source") != "assistant":
+                continue
+            marker = parse_mission_marker(str(item.get("text", "")))
+            if marker in {"completed", "paused_for_human", "paused_external"}:
+                terminal_marker = marker
+                terminal_message_id = str(item.get("id") or "") or None
+
+        next_cursor = page.get("cursor")
+        state["transcript_initialized"] = True
+        pages += 1
+
+        if terminal_marker:
+            state["last_messages_cursor"] = next_cursor
+            state["mission_marker_message_id"] = terminal_message_id
+            return terminal_marker, next_cursor is None
+
+        if next_cursor is None:
+            state["last_messages_cursor"] = None
+            return None, True
+
+        # Capy documents an unchanged cursor as an unsettled page. Stop and retry later.
+        if initialized and next_cursor == cursor:
+            return None, False
+
+        cursor = next_cursor
+        state["last_messages_cursor"] = cursor
+        initialized = True
+
+    return None, False
+
+
+def apply_mission_marker(state: dict[str, Any], marker: str, thread_status: str) -> None:
+    state["thread_status"] = thread_status
+    state["mission_status"] = marker
+    state["mission_marker_seen_at_utc"] = utc_now()
+    state["last_error"] = None
+    state["human_action_required"] = marker == "paused_for_human"
+    state["transcript_initialized"] = True
+
+
+def resume() -> None:
+    state = read_state()
+    current = state.get("mission_status")
+    if current not in {"paused_for_human", "paused_external"}:
+        raise ControllerError(
+            f"Mission cannot be resumed from state {current!r}; only explicitly paused missions can be resumed."
+        )
+    state["mission_status"] = "active"
+    state["last_error"] = None
+    state["human_action_required"] = False
+    state["resumed_at_utc"] = utc_now()
+    write_state(state)
+    print(f"Mission {state.get('mission_id')} resumed. The next recovery cycle will continue the existing Capy thread.")
+
+
 def dispatch() -> None:
     mission_id = required_env("MISSION_ID")
     mission_text = required_env("MISSION_TEXT")
@@ -183,6 +274,8 @@ def dispatch() -> None:
         "thread_id": thread_id,
         "request_id": request_id,
         "thread_status": response.get("status", "unknown"),
+        "transcript_initialized": False,
+        "last_messages_cursor": None,
         "created_at_utc": utc_now(),
         "updated_at_utc": utc_now(),
         "last_recovery_key": None,
@@ -215,6 +308,18 @@ def recover() -> None:
     state["thread_status"] = status
     state["last_checked_at_utc"] = utc_now()
 
+    marker, transcript_caught_up = read_transcript_marker(state, thread_id)
+    if marker in {"completed", "paused_for_human", "paused_external"}:
+        apply_mission_marker(state, marker, status)
+        write_state(state)
+        if marker == "completed":
+            print("Mission marked completed by an assistant transcript marker; automatic recovery stopped.")
+        elif marker == "paused_for_human":
+            print("::warning::Mission paused by the assistant pending a human decision.")
+        else:
+            print("::notice::Mission paused by the assistant pending an external dependency.")
+        return
+
     if thread.get("needsYou") or thread.get("ask"):
         reason = "Capy is explicitly waiting for a human decision."
         changed = (
@@ -223,6 +328,7 @@ def recover() -> None:
         )
         state["last_error"] = reason
         state["human_action_required"] = True
+        state["mission_status"] = "paused_for_human"
         if changed:
             write_state(state)
         print("::warning::Mission paused: Capy needs a human decision. No automatic reply was invented.")
@@ -236,7 +342,7 @@ def recover() -> None:
         )
         state["last_error"] = None
         state["human_action_required"] = False
-        if changed:
+        if changed or not transcript_caught_up:
             write_state(state)
         print(f"Thread {thread_id} is {status}; no duplicate message sent.")
         return
@@ -286,13 +392,15 @@ def recover() -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=("dispatch", "recover", "status"))
+    parser.add_argument("command", choices=("dispatch", "recover", "resume", "status"))
     args = parser.parse_args()
     try:
         if args.command == "dispatch":
             dispatch()
         elif args.command == "recover":
             recover()
+        elif args.command == "resume":
+            resume()
         else:
             state = read_state()
             print(json.dumps(state, ensure_ascii=False, indent=2))
