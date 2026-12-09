@@ -1,0 +1,40 @@
+name: Capy KN controller and interface safety checks
+
+on:
+  push:
+    branches:
+      - "**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kn-interface-safety-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  python-and-interface-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile controller and safety checks
+        run: python -m py_compile scripts/capy_kn_controller.py scripts/kn_agent_path_guard.py scripts/tests/test_capy_kn_controller.py scripts/tests/test_kn_agent_path_guard.py
+      - name: Run all controller and path-guard unit tests
+        run: python -m unittest discover -s scripts/tests -v
+      - name: Select protected-interface comparison base
+        id: base
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_NAME" == "main" || "$GITHUB_REF_NAME" == "integration/capy-kn-recovery-main-20261209" ]]; then
+            echo "branch=main" >> "$GITHUB_OUTPUT"
+          else
+            echo "branch=feat/kn004-n8n-bridge-20261204" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Enforce approved interface lock and protected paths
+        run: python scripts/kn_agent_path_guard.py --base "${{ steps.base.outputs.branch }}"
