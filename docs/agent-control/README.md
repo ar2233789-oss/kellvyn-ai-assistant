@@ -2,38 +2,39 @@
 
 This controller is external engineering infrastructure. It is not part of the KN runtime and does not add another conversational brain.
 
-## What it guarantees
+## What it does
 
-- The mission identity and Capy thread ID are persisted in Git.
-- Initial thread creation uses Capy's idempotent `requestId`.
-- Recovery messages use Capy's `clientKey` deduplication.
-- A scheduled runner checks the durable thread status.
-- `working` and `waiting` threads are left alone; no duplicate prompt is sent.
-- An `idle` or `failed` thread is nudged only while the mission ledger remains active.
-- A thread explicitly marked `needsYou` or carrying an `ask` is paused for a human decision.
-- HTTP 429 honors Retry-After; transient network failures get bounded retries.
-- HTTP 401 stops and requests human reauthentication. The controller never attempts to bypass login or mint credentials.
-- Machine replacement is handled by resuming from pushed Git commits and the progress ledger, not by expecting RAM/processes to survive.
+- Persists mission identity and Capy thread ID in Git.
+- Creates the initial thread with Capy's idempotent `requestId`.
+- Uses Capy's `clientKey` to deduplicate recovery messages.
+- Checks the thread's durable status on a scheduled runner.
+- Leaves `working` and `waiting` threads alone.
+- Resumes `idle` or `failed` threads only while the mission ledger is active.
+- Pauses when Capy explicitly needs a human decision.
+- Handles archived threads, HTTP 429, transient server/network failures and expired authentication.
+- Recovers from machine replacement using pushed Git commits and the progress ledger, not VM memory or unpushed files.
 
 ## Required GitHub configuration
 
 1. Add repository secret `CAPY_API_KEY` from Capy → Settings → API.
 2. Add repository variable `CAPY_PROJECT_ID` for the Capy project connected to `ar2233789-oss/kellvyn-ai-assistant`.
-3. Install/authorize the Capy GitHub App for this repository and confirm the project checks out the repository.
-4. Ensure the Capy project environment can run the Android Gradle and Python test commands; configure SDK/Java setup and any required secrets in Capy, not in committed files.
-5. Keep the controller branch available. GitHub scheduled workflows execute only from the repository's default branch; until this workflow is merged into the default branch, scheduled recovery is not active. A manual workflow dispatch can test it on this branch.
-6. From Actions → “KN Laboratory — Capy agent dispatch and recovery”, run `dispatch` once after the two settings above exist. Do not dispatch twice with a different mission ID for the same mission.
+3. Install/authorize the Capy GitHub App for this repository and verify that the Capy project can clone it.
+4. Ensure the Capy project environment has Java 17, Android SDK/Gradle and Python test dependencies. Store any required credentials in Capy's secret environment, never in Git.
+5. GitHub only activates `schedule`, `workflow_dispatch` and `repository_dispatch` for a workflow file present on the default branch (`main`). The controller PR must be merged into `main` before its scheduled recovery or manual dispatch can run. Until then, the code is prepared but not active.
+6. After the workflow is present on `main` and the two settings exist, open Actions → “KN Laboratory — Capy agent dispatch and recovery” and run `dispatch` once. Keep the stable mission ID; do not create duplicate missions.
 
 ## Recovery model and limitations
 
-Capy cloud threads continue while the phone is off. A thread works in turns and can wait for CI, reviews, messages or timers. Cloud machines sleep when idle; their disk survives ordinary sleep but process memory and running processes do not. A replacement machine must restore from pushed Git state. This controller can re-message a failed/idle thread, but it cannot guarantee Capy's service availability, bypass expired/revoked credentials, create credits, override a model refusal, or recover unpushed edits from a destroyed VM.
+Capy cloud threads continue while the phone is off. Threads run in turns and resume on events such as CI, reviews, messages and timers. Cloud machines sleep when idle; disk survives ordinary sleep, but process memory and active processes do not. A replacement machine must restore from pushed Git state.
 
-The 15-minute schedule is a recovery safety net, not a substitute for Capy's native event wakeups. Do not keep the VM awake continuously; allow it to sleep between tasks. Push a commit after each verified milestone.
+The controller can re-message an idle or failed thread, but it cannot guarantee Capy service availability, bypass an expired/revoked key, create credits, override model refusals, or recover unpushed edits from a destroyed VM. A 401 requires human reauthentication in Capy and updating the GitHub secret.
+
+The 15-minute schedule is a recovery safety net, not a substitute for Capy's native event wakeups. Do not keep the VM awake continuously. Push a verified Git commit after each meaningful milestone.
 
 ## Safety boundaries
 
 - Work only in a dedicated feature branch and open an unmerged PR.
-- Never merge, release, publish an APK or change the default branch.
+- Never merge, release, publish an APK or change the default branch without explicit authorization.
 - Never modify approved UI/layout/animation/effect/interface-lock files.
 - Never add third-party model inference, external model weights, or agent orchestration to the KN brain.
 - If Capy asks for a human decision, stop rather than fabricate approval.
