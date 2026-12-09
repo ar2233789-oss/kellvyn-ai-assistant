@@ -58,6 +58,15 @@ class KNAgentPathGuardTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertFalse(guard.is_protected(path, set(self.locked)))
 
+    def test_preexisting_lock_drift_is_distinguished_from_new_modification(self):
+        expected = "a" * 40
+        base_blob = "b" * 40
+        self.assertEqual(guard.locked_blob_status(expected, base_blob, base_blob), "BASELINE_DRIFT")
+        self.assertEqual(guard.locked_blob_status(base_blob, base_blob, base_blob), "MATCH")
+
+    def test_locked_file_change_relative_to_base_is_blocked(self):
+        self.assertEqual(guard.locked_blob_status("a" * 40, "b" * 40, "c" * 40), "MODIFIED")
+
     def test_interface_lock_itself_is_protected(self):
         self.assertTrue(guard.is_protected(".github/interface-lock.sha", set(self.locked)))
 
