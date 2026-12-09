@@ -40,6 +40,12 @@
 - `34e5d04422211305797194bc03c818ec42b3c8f5` — document default-branch workflow activation.
 - `f6b1aaa74ab0931e00d148e93cc56924b5246a68` — current branch head at PR creation.
 
+## Pull requests
+
+- [PR #40 — controller on the KN-004 feature branch](https://github.com/ar2233789-oss/kellvyn-ai-assistant/pull/40): open, draft, mergeable; 8 files; not merged.
+- [PR #41 — narrowly scoped activation workflow on main](https://github.com/ar2233789-oss/kellvyn-ai-assistant/pull/41): open, draft, mergeable; 8 files; not merged.
+- Latest recorded source-branch head before this progress update: `fb57e008ad0ed4370540f4196df01828c1c8a69f`.
+
 ## Verification truth
 
 No Python test, GitHub Actions run, Capy API call, Android Gradle build, APK build, emulator test or Poco F6 device test has been executed from this chat session. These are explicitly pending, not passed.
