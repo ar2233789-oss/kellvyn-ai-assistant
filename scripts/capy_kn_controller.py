@@ -112,7 +112,7 @@ def make_request_id(mission_id: str) -> str:
     return f"kn-lab-{safe}"
 
 
-MISSION_MARKER_RE = re.compile(r"KN_MISSION_STATE:\\s*(completed|paused_for_human|paused_external|active)")
+MISSION_MARKER_RE = re.compile(r"KN_MISSION_STATE:\s*(completed|paused_for_human|paused_external|active)")
 
 
 def parse_mission_marker(text: str) -> str | None:
@@ -127,24 +127,28 @@ def parse_mission_marker(text: str) -> str | None:
 def read_transcript_marker(
     state: dict[str, Any], thread_id: str, page_limit: int = 25
 ) -> tuple[str | None, str | None, bool]:
-    """Scan the transcript from its beginning and return the latest assistant marker.
+    """Scan the Capy transcript from the beginning and return its latest assistant marker.
 
-    Capy returns a null cursor when the current transcript end is reached. A later
-    poll therefore re-reads the transcript from the beginning instead of inventing
-    a cursor. At most 5,000 events are scanned per poll; an incomplete scan never
-    triggers recovery or marks a mission complete.
+    Capy exposes the transcript from oldest to newest using opaque after cursors.
+    Large transcripts resume from the last saved scan cursor on the next controller
+    invocation. A terminal marker is trusted only after the scan reaches cursor=null.
     """
-    cursor: str | None = None
-    pages = 0
-    latest_marker: str | None = None
-    latest_message_id: str | None = None
+    continuing = bool(state.get("transcript_scan_active"))
+    cursor: str | None = state.get("transcript_scan_cursor") if continuing else None
+    latest_marker: str | None = state.get("transcript_scan_marker") if continuing else None
+    latest_message_id: str | None = state.get("transcript_scan_message_id") if continuing else None
 
     ignored_marker_id = state.get("ignore_mission_marker_through_id")
     ignore_old_messages = bool(ignored_marker_id)
-    ignored_marker_found = not ignore_old_messages
+    ignored_marker_found = (
+        bool(state.get("transcript_scan_ignored_marker_found", False))
+        if continuing
+        else not ignore_old_messages
+    )
 
+    pages = 0
     while pages < page_limit:
-        query = {"limit": 200}
+        query: dict[str, Any] = {"limit": 200}
         if cursor:
             query["after"] = cursor
         page = api("GET", f"/threads/{thread_id}/messages?{urlencode(query)}")
@@ -172,20 +176,35 @@ def read_transcript_marker(
         if next_cursor is None:
             state["transcript_initialized"] = True
             state["transcript_caught_up_at_utc"] = utc_now()
-            state.pop("last_messages_cursor", None)
-            if ignored_marker_found:
+            for key in (
+                "transcript_scan_active",
+                "transcript_scan_cursor",
+                "transcript_scan_marker",
+                "transcript_scan_message_id",
+                "transcript_scan_ignored_marker_found",
+            ):
+                state.pop(key, None)
+            if ignore_old_messages and ignored_marker_found:
                 state.pop("ignore_mission_marker_through_id", None)
+            if ignore_old_messages and not ignored_marker_found:
+                # The resume anchor was not found. Fail closed rather than trusting a stale terminal marker.
+                latest_marker = None
+                latest_message_id = None
             if latest_marker:
                 state["mission_marker_message_id"] = latest_message_id
             return latest_marker, latest_message_id, True
 
         if cursor is not None and next_cursor == cursor:
-            # Capy says an unchanged cursor means unsettled messages still block paging.
-            return None, None, False
+            # Capy documents an unchanged cursor as an unsettled page. Retry later.
+            break
         cursor = next_cursor
 
+    state["transcript_scan_active"] = True
+    state["transcript_scan_cursor"] = cursor
+    state["transcript_scan_marker"] = latest_marker
+    state["transcript_scan_message_id"] = latest_message_id
+    state["transcript_scan_ignored_marker_found"] = ignored_marker_found
     return None, None, False
-
 
 def apply_mission_marker(
     state: dict[str, Any], marker: str, message_id: str | None, thread_status: str
@@ -368,7 +387,7 @@ def recover() -> None:
         )
         state["last_error"] = None
         state["human_action_required"] = False
-        if changed or not transcript_caught_up:
+        if changed or marker == "active":
             write_state(state)
         print(f"Thread {thread_id} is {status}; no duplicate message sent.")
         return
