@@ -1,17 +1,19 @@
 import json
-import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))\nimport capy_kn_controller as controller
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import capy_kn_controller as controller
 
 
 class ControllerStateTests(unittest.TestCase):
     def test_request_id_is_safe_and_stable(self):
         self.assertEqual(controller.make_request_id("brain / sprint #1"), "kn-lab-brain---sprint--1")
         self.assertEqual(controller.make_request_id("brain / sprint #1"), controller.make_request_id("brain / sprint #1"))
+        self.assertLessEqual(len(controller.make_request_id("x" * 500)), 128)
 
     def test_recovery_key_is_stable_and_changes_with_activity(self):
         state = {"mission_id": "kn-brain"}
@@ -57,7 +59,7 @@ class ControllerStateTests(unittest.TestCase):
     def test_waiting_thread_is_not_interrupted_or_reprompted(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "active-mission.json"
-            original = self._write_active_state(path, thread_status="waiting")
+            self._write_active_state(path, thread_status="waiting")
             with patch.object(controller, "STATE_PATH", path), patch.object(
                 controller, "api", return_value={"status": "waiting"}
             ) as mocked_api:
