@@ -140,9 +140,6 @@ internal class KellvynVectorStudio private constructor(
 
     private fun drawShape(canvas: Canvas, shape: VectorShape) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = shape.fill ?: Color.TRANSPARENT
-            style = if (shape.fill == null) Paint.Style.STROKE else Paint.Style.FILL
-            strokeWidth = shape.strokeWidth
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
