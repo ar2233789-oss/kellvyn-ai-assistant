@@ -372,7 +372,7 @@ internal class KellvynSpecialistEvaluationHarness(
                     KellvynSpecialistBenchmarkReport(results)
                 }
             }
-            report
+            return report
     }
 
     /**
