@@ -4,16 +4,7 @@ on:
   push:
     branches:
       - experiment/kn-cognitive-continuity-20261202
-    paths:
-      - 'android/app/src/main/java/com/kellvyn/assistant/KellvynAgent.kt'
-      - 'android/app/src/main/java/com/kellvyn/assistant/KellvynCognitiveKernel.kt'
-      - 'android/app/src/main/java/com/kellvyn/assistant/KellvynConversationContext.kt'
-      - 'android/app/src/main/java/com/kellvyn/assistant/KellvynRuntime.kt'
-      - 'android/app/src/main/java/com/kellvyn/assistant/KellvynContextAssembler.kt'
-      - 'android/app/src/test/java/com/kellvyn/assistant/KellvynContextAssemblerTest.kt'
-      - 'android/app/src/test/java/com/kellvyn/assistant/KellvynCognitiveKernelTest.kt'
-      - 'android/app/src/test/java/com/kellvyn/assistant/KellvynConversationContextTest.kt'
-      - '.github/workflows/kn-cognitive-continuity.yml'
+      - kn004-core-reconciled-20261216
   workflow_dispatch:
 
 permissions:
@@ -51,11 +42,10 @@ jobs:
         with:
           gradle-version: '8.13'
 
-      - name: Run focused cognitive continuity tests
+      - name: Compile all Kotlin sources and run unit tests
         working-directory: android
-        run: |
-          gradle -Pandroid.useAndroidX=true :app:testDebugUnitTest \
-            --tests "com.kellvyn.assistant.KellvynCognitiveKernelTest" \
-            --tests "com.kellvyn.assistant.KellvynConversationContextTest" \
-            --tests "com.kellvyn.assistant.KellvynContextAssemblerTest" \
-            --no-daemon --stacktrace
+        run: gradle -Pandroid.useAndroidX=true :app:testDebugUnitTest --no-daemon --stacktrace
+
+      - name: Assemble native debug APK
+        working-directory: android
+        run: gradle -Pandroid.useAndroidX=true :app:assembleDebug --no-daemon --stacktrace
