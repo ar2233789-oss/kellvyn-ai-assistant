@@ -49,7 +49,9 @@ internal class KellvynAgentLabTraceStore(
     fun append(event: KellvynAgentLabEvent): KellvynAgentLabTraceRecord =
         synchronized(PROCESS_LOCK) {
             require(KellvynAgentLabEvent.TRACE_ID.matches(event.traceId))
-            val directory = traceDirectory(event.traceId, create = true)
+            val directory = requireNotNull(traceDirectory(event.traceId, create = true)) {
+                "Não foi possível preparar a pasta do trace do laboratório."
+            }
             var chainState = appendStateCache[event.traceId] ?: run {
                 val window = readChainWindow(event.traceId, directory, retainLast = 1)
                 ChainState(
@@ -451,7 +453,7 @@ internal class KellvynAgentLabTraceStore(
         private const val FORMAT_VERSION = 1
         private const val HASH_BYTES = 32
         private const val HASH_HEX_LENGTH = 64
-        private const val ZERO_HASH = "0".repeat(HASH_HEX_LENGTH)
+        private val ZERO_HASH = "0".repeat(HASH_HEX_LENGTH)
         private const val MAX_TRACES = 16
         private const val MAX_EVENTS_PER_TRACE = 1_536
         private const val MAX_TRACE_ID_BYTES = 36
