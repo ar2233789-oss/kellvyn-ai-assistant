@@ -507,7 +507,9 @@ internal class KellvynSpecialistProfileStore(
         val bodyBytes = body.toByteArray()
         val digest = sha256(bodyBytes)
         val recordBytes = bodyBytes + digest
-        val directory = recordsDirectory(create = true)
+        val directory = requireNotNull(recordsDirectory(create = true)) {
+            "Não foi possível preparar o diretório do histórico de perfis."
+        }
         val file = recordFile(directory, sequence)
         val temporary = File(directory, file.name + ".tmp")
         check(!file.exists()) { "O destino do registro de perfil já existe." }
