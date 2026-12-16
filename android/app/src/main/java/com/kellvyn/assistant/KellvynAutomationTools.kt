@@ -15,7 +15,7 @@ internal object KellvynAutomationTools {
         queueStatusTool(pendingCountProvider),
         taskStatusTool(taskStatusProvider),
         scheduleTool(scheduleResourceSnapshot),
-        cancelTool(cancelQueuedTask)
+        cancelTool(taskStatusProvider, cancelQueuedTask)
     )
 
     private fun queueStatusTool(
@@ -149,6 +149,7 @@ internal object KellvynAutomationTools {
     }
 
     private fun cancelTool(
+        taskStatusProvider: suspend (String) -> KellvynQueuedTask?,
         cancelQueuedTask: suspend (String) -> Boolean
     ) = object : KellvynAgentTool {
         override val spec = KellvynToolSpec(
