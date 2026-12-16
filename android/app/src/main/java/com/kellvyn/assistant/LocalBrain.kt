@@ -23,6 +23,8 @@ class LocalBrain(context: Context) : AutoCloseable {
 
     fun resetConversation() = runtime.resetConversation()
 
+    fun resetConversationAndWait() = runtime.resetConversationAndWait()
+
     fun reply(
         prompt: String,
         attachmentUri: Uri?,
