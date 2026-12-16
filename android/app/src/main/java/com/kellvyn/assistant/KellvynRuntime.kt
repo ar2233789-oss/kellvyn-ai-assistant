@@ -13,6 +13,7 @@ import com.kellvyn.assistant.neural.KellvynRestoredNeuralBundle
 import com.kellvyn.assistant.neural.KellvynTransformerTrainingConfig
 import com.kellvyn.assistant.neural.KellvynTransformerTrainingManifest
 import com.kellvyn.assistant.neural.KellvynTransformerTrainingPipeline
+import com.kellvyn.assistant.neural.KellvynTransformerTrainingQualityGate
 import com.kellvyn.assistant.neural.KellvynRestoredTransformerBundle
 import com.kellvyn.assistant.neural.KellvynMultiBlockTrainingConfig
 import com.kellvyn.assistant.neural.KellvynMultiBlockTrainingManifest
@@ -22,6 +23,7 @@ import com.kellvyn.assistant.neural.KellvynMultiBlockTransformer
 import com.kellvyn.assistant.neural.KellvynRestoredMultiBlockBundle
 import com.kellvyn.assistant.workspace.ProjectWorkspaceStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -498,7 +500,7 @@ internal class KellvynRuntime(context: Context) {
             registeredCapabilities
         )
         val memoryAddresses = memoryAddressesFor(activeProjectId)
-        val memoryTools = KellvynMemoryTools.create(localMemory) { memoryAddresses }
+        val memoryTools = KellvynMemoryTools.create(localMemory, addressProvider = { memoryAddresses })
         val artifactTools = KellvynArtifactTools.create(resourceRuntime.artifacts)
         // Keep lazy module adapters separate from true central tools so the inventory
         // can report REGISTERED_LAZY modules without counting them as core engines.
@@ -582,7 +584,7 @@ internal class KellvynRuntime(context: Context) {
         val scopedTools = tools.names()
             .filter { it != "memory_search" }
             .map { name -> requireNotNull(tools.find(name)) } +
-            KellvynMemoryTools.create(localMemory) { addresses }
+            KellvynMemoryTools.create(localMemory, addressProvider = { addresses })
 
         return KellvynAgent(
             inference = inference,
