@@ -347,7 +347,7 @@ internal class KellvynPersistentTaskQueue(
             "$COL_STATE = ? AND $COL_ATTEMPTS >= $COL_MAX_ATTEMPTS",
             arrayOf(KellvynQueuedTaskState.RUNNING.name)
         )
-        requeued + failed
+        return requeued + failed
     }
 
     @Synchronized
