@@ -1,7 +1,7 @@
 name: Assistant workstation snapshot
 
 on:
-  push:
+  pull_request:
     branches:
       - tooling/assistant-workbench-snapshot-20261217
 
@@ -13,16 +13,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Checkout complete repository history
+      - name: Checkout the exact KN-004 working branch
         uses: actions/checkout@v4
         with:
+          ref: kn004-core-reconciled-20261216
           fetch-depth: 0
 
       - name: Create portable Git bundle and clean source archive
         shell: bash
         run: |
           set -euo pipefail
-          git bundle create kn004.bundle --all
+          git switch -c kn004-core-reconciled-20261216
+          git bundle create kn004.bundle refs/heads/kn004-core-reconciled-20261216
           git bundle verify kn004.bundle
           tar -czf kn004-source.tar.gz --exclude=.git .
 
