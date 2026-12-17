@@ -3,6 +3,7 @@ package com.kellvyn.assistant
 import com.kellvyn.assistant.neural.KellvynBpeTokenizer
 import com.kellvyn.assistant.neural.KellvynTransformerLanguageModel
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
