@@ -241,7 +241,6 @@ class KellvynLabTerminalActivity : Activity() {
         addKey(keys, "↓") { sendText("\u001b[B") }
         addKey(keys, "←") { sendText("\u001b[D") }
         addKey(keys, "→") { sendText("\u001b[C") }
-        addKey(keys, "COPY") { copySelection() }
         addKey(keys, "LIMPAR") { sendText("\u000c") }
         root.addView(keyStrip, LinearLayout.LayoutParams(-1, dp(42)))
 
@@ -421,17 +420,7 @@ class KellvynLabTerminalActivity : Activity() {
         session.write(bytes, 0, bytes.size)
     }
 
-    private fun copySelection() {
-        val selected = terminalView.selectedText
-        if (selected.isNullOrBlank()) {
-            Toast.makeText(this, "Selecione um trecho do terminal primeiro.", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("KN Terminal", selected))
-        terminalView.stopTextSelectionMode()
-        Toast.makeText(this, "Texto copiado.", Toast.LENGTH_SHORT).show()
-    }
+
 
     private fun makeButton(label: String, action: () -> Unit): TextView {
         return TextView(this).apply {
