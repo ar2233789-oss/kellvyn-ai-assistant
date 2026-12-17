@@ -49,7 +49,7 @@ class KellvynAgentLabStudioTest {
                 availableAppDataBytes = 320L * MIB,
                 totalAppDataBytes = 512L * MIB
             )
-            val studio = createStudio(root, manager, false) { sample }
+            val studio = createStudio(root, manager, false, sample = { sample })
             val result = studio.tools.single {
                 it.spec.name == KellvynAgentLabStudio.ENVIRONMENT_STATUS_TOOL
             }.execute(emptyMap())
