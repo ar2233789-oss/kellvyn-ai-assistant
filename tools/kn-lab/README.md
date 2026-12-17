@@ -15,7 +15,7 @@ configuração passam nos portões do KN-004?** Nada aqui entra no app; é a ban
 ## Como rodar (Termux, Codespaces ou qualquer Linux)
 
 ```bash
-pkg install python numpy          # Termux; em outros: pip install numpy
+pkg install python python-numpy    # Termux. Em outros sistemas: pip install numpy
 cd tools/kn-lab
 python3 gen_corpus.py corpus/kn_seed_pt_v1.jsonl
 sha256sum corpus/kn_seed_pt_v1.jsonl   # esperado: fd768ba7f2d7c766a44aaa4c1fdee8c4278512df2791e4f24c4aa6a121e91413
@@ -26,7 +26,7 @@ python3 generalization_check.py 50                    # ~75 s
 ```
 
 O arquivo `corpus/kn_seed_pt_v1.jsonl` tem 312.831 bytes e pode ser importado pelo menu "+" do app (treino local).
-Se o hash não bater, o gerador foi alterado.
+Se o hash não bater, o gerador foi alterado. Os tempos acima foram medidos em CPU de servidor; no celular, esperar mais.
 
 ## Resultados medidos (simulador, CPU, semente fixa)
 
@@ -38,8 +38,8 @@ Modelo padrão do KN-004 (`d=32, f=64, 2 camadas, 4 cabeças`, contexto 256). Co
 | Teacher forcing + lote 8 | 64 merges, 12 épocas | 0,38 | 18% | n/d | comportamental falha |
 | Teacher forcing + lote 8 | **192 merges, 50 épocas** | **0,15** | **96,3%** | **0,963** | **os dois passam** |
 
-Tempo: o treino de 50 épocas leva cerca de 90 s numpy. O treino atual do app leva cerca de 3 minutos por época
-no mesmo hardware, então a mesma meta exigiria dezenas de minutos a horas.
+Tempo: o treino de 50 épocas leva cerca de 90 s em numpy. O treino atual do app leva cerca de 3 minutos por
+época no mesmo hardware, então a mesma meta exigiria dezenas de minutos a horas.
 
 Verificações do simulador: o gradiente analítico bate com diferenças finitas (erro relativo 7,7e-08 no treino
 atual e 1,5e-09 no teacher forcing), e a perda de uma passada é **idêntica** à média das perdas por token do
