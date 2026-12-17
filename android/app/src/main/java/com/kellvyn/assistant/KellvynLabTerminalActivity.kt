@@ -44,6 +44,7 @@ class KellvynLabTerminalActivity : Activity() {
     private var controlPressed = false
     private var altPressed = false
     private var terminalStarted = false
+    private var nextSessionNumber = 1
 
     private val terminalSessionClient = object : TerminalSessionClient {
         override fun onTextChanged(changedSession: TerminalSession) {
@@ -64,12 +65,14 @@ class KellvynLabTerminalActivity : Activity() {
                     updateSessionLabel()
                     terminalView.onScreenUpdated()
                 }
-                val position = sessions.indexOf(finishedSession) + 1
-                Toast.makeText(
-                    this@KellvynLabTerminalActivity,
-                    "Sessão " + position + " encerrada. Código: " + finishedSession.exitStatus,
-                    Toast.LENGTH_SHORT
-                ).show()
+                val index = sessions.indexOf(finishedSession)
+                if (index >= 0) {
+                    Toast.makeText(
+                        this@KellvynLabTerminalActivity,
+                        "Sessão " + (index + 1) + " encerrada. Código: " + finishedSession.exitStatus,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
             }
         }
 
@@ -300,7 +303,7 @@ class KellvynLabTerminalActivity : Activity() {
     private fun createSession() {
         if (!::terminalView.isInitialized || isFinishing) return
         if (sessions.size >= MAX_SESSIONS) {
-            Toast.makeText(this, "Limite de " + MAX_SESSIONS + " sessões simultâneas.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Limite de " + MAX_SESSIONS + " sessões nesta abertura do terminal.", Toast.LENGTH_SHORT).show()
             return
         }
         if (!verifyPtyCompatibility()) {
@@ -316,7 +319,7 @@ class KellvynLabTerminalActivity : Activity() {
             return
         }
 
-        val sessionNumber = sessions.size + 1
+        val sessionNumber = nextSessionNumber++
         val environment = arrayOf(
             "HOME=" + shellHome.absolutePath,
             "PWD=" + shellHome.absolutePath,
@@ -379,19 +382,12 @@ class KellvynLabTerminalActivity : Activity() {
 
     private fun restartActiveSession() {
         val current = sessions.getOrNull(activeSessionIndex)
-        if (current == null) {
-            createSession()
-            return
-        }
-        current.finishIfRunning()
-        sessions.removeAt(activeSessionIndex)
-        if (sessions.isEmpty()) {
+        if (current != null) {
+            current.finishIfRunning()
+            sessions.removeAt(activeSessionIndex)
             activeSessionIndex = -1
-            createSession()
-        } else {
-            activeSessionIndex = (activeSessionIndex - 1).coerceAtLeast(0)
-            switchToSession(activeSessionIndex)
         }
+        createSession()
     }
 
     private fun updateSessionLabel() {

@@ -11,7 +11,7 @@ A implementação usa somente as bibliotecas terminal-view e terminal-emulator d
 - PTY real com /system/bin/sh -i executado no aparelho.
 - Entrada interativa, saída contínua, sequências ANSI/VT e redimensionamento da área do terminal.
 - Seleção, cópia e cola; barra de teclas auxiliares ESC, TAB, CTRL, ALT e setas.
-- Até quatro sessões simultâneas enquanto a Activity estiver aberta.
+- Até quatro sessões listadas por abertura da Activity; o botão Reiniciar substitui a sessão ativa.
 - Histórico de tela limitado a 4.000 linhas por sessão.
 - Diretório inicial dedicado em filesDir/kn_lab_terminal/home.
 - Aviso explícito antes do primeiro uso e Activity não exportada.
