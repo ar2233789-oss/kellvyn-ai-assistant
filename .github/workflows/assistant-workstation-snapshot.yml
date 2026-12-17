@@ -1,0 +1,37 @@
+name: Assistant workstation snapshot
+
+on:
+  push:
+    branches:
+      - tooling/assistant-workbench-snapshot-20261217
+
+permissions:
+  contents: read
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout complete repository history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Create portable Git bundle and clean source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          git bundle create kn004.bundle --all
+          git bundle verify kn004.bundle
+          tar -czf kn004-source.tar.gz --exclude=.git .
+
+      - name: Upload workbench snapshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: kn004-assistant-workbench
+          path: |
+            kn004.bundle
+            kn004-source.tar.gz
+          if-no-files-found: error
+          retention-days: 1
