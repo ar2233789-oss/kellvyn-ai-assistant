@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""KN-004 treinado com teacher forcing + mini-lote + épocas embaralhadas + agenda de taxa (proposta de Fase A).
+Mesmo modelo e mesmos portões do sim_kn004.py; muda só COMO se treina.
+
+Verificação matemática:  python3 sim_tf.py --check
+  - gradiente analítico x diferenças finitas
+  - perda de uma passada == média das perdas por token do treino atual (devem ser iguais)
+Treino:                  python3 sim_tf.py --epochs 50 --merges 192
+"""
+import math, time, sys, argparse, random
+import numpy as np
+from sim_kn004 import *
+
+class KNTF(KN):
+    def loss_grad_tf(self, ids, n_prompt):
+        """ids = prompt+resposta+EOS. Prevê ids[t+1] a partir de ids[:t+1]; perda só na resposta."""
+        P, d, H, hd = self.P, self.d, self.H, self.hd
+        x_in = ids[:-1]; targets = np.array(ids[1:]); T = len(x_in); pos = np.arange(T)
+        x = P["E"][x_in]; caches = []; mask_c = np.triu(np.ones((T, T), bool), 1)
+        for l in range(self.L):
+            h, c1 = self._ln(x, P[f"g1{l}"], P[f"b1{l}"])
+            q = (h @ P[f"Wq{l}"]).reshape(T, H, hd); k = (h @ P[f"Wk{l}"]).reshape(T, H, hd); v = (h @ P[f"Wv{l}"]).reshape(T, H, hd)
+            qr, kr = self._rot(q, pos), self._rot(k, pos)
+            sc = np.einsum("thd,shd->hts", qr, kr) / math.sqrt(hd); sc = np.where(mask_c[None], -1e30, sc)
+            sc -= sc.max(-1, keepdims=True); p = np.exp(sc); p /= p.sum(-1, keepdims=True)
+            ctx = np.einsum("hts,shd->thd", p, v).reshape(T, d); x_mid = x + ctx @ P[f"Wo{l}"]
+            h2, c2 = self._ln(x_mid, P[f"g2{l}"], P[f"b2{l}"])
+            gate = h2 @ P[f"Wg{l}"]; up = h2 @ P[f"Wu{l}"]; sg = 1 / (1 + np.exp(-gate)); act = gate * sg; s = act * up
+            caches.append((x, h, c1, qr, kr, v, p, ctx, x_mid, h2, c2, gate, up, sg, act, s)); x = x_mid + s @ P[f"Wd{l}"]
+        logits = x @ P["Wout"] + P["bout"]
+        lg = logits - logits.max(-1, keepdims=True); pr = np.exp(lg); pr /= pr.sum(-1, keepdims=True)
+        m = np.zeros(T); m[n_prompt - 1:] = 1.0; n = m.sum()
+        loss = float(-(np.log(pr[np.arange(T), targets] + 1e-300) * m).sum() / n)
+        dl = pr.copy(); dl[np.arange(T), targets] -= 1; dl *= (m / n)[:, None]
+        G = {k_: np.zeros_like(v_) for k_, v_ in P.items()}
+        G["Wout"] = x.T @ dl; G["bout"] = dl.sum(0); dx = dl @ P["Wout"].T
+        for l in reversed(range(self.L)):
+            x0, h, c1, qr, kr, v, p, ctx, x_mid, h2, c2, gate, up, sg, act, s = caches[l]
+            ds = dx @ P[f"Wd{l}"].T; G[f"Wd{l}"] = s.T @ dx
+            dgate = ds * up * (sg + gate * sg * (1 - sg)); dup = ds * act
+            G[f"Wg{l}"] = h2.T @ dgate; G[f"Wu{l}"] = h2.T @ dup
+            dh2 = dgate @ P[f"Wg{l}"].T + dup @ P[f"Wu{l}"].T
+            dxm, G[f"g2{l}"], G[f"b2{l}"] = self._ln_back(dh2, P[f"g2{l}"], c2); dx_mid = dx + dxm
+            G[f"Wo{l}"] = ctx.T @ dx_mid; dctx = (dx_mid @ P[f"Wo{l}"].T).reshape(T, H, hd)
+            dp = np.einsum("thd,shd->hts", dctx, v); dv = np.einsum("hts,thd->shd", p, dctx)
+            dsc = p * (dp - (dp * p).sum(-1, keepdims=True)) / math.sqrt(hd)
+            dqr = np.einsum("hts,shd->thd", dsc, kr); dkr = np.einsum("hts,thd->shd", dsc, qr)
+            dq, dk = self._rot(dqr, pos, True).reshape(T, d), self._rot(dkr, pos, True).reshape(T, d); dv = dv.reshape(T, d)
+            G[f"Wq{l}"] = h.T @ dq; G[f"Wk{l}"] = h.T @ dk; G[f"Wv{l}"] = h.T @ dv
+            dh = dq @ P[f"Wq{l}"].T + dk @ P[f"Wk{l}"].T + dv @ P[f"Wv{l}"].T
+            dx1, G[f"g1{l}"], G[f"b1{l}"] = self._ln_back(dh, P[f"g1{l}"], c1); dx = dx_mid + dx1
+        np.add.at(G["E"], x_in, dx)
+        return loss, G
+
+def tf_check():
+    m = KNTF(V=20, d=8, H=2, f=12, L=2, seed=3); ids = [1, 5, 7, 2, 9, 4]; npmt = 3
+    loss, G = m.loss_grad_tf(ids, npmt); worst = 0; rng = np.random.default_rng(1)
+    for k in m.P:
+        flat = m.P[k].reshape(-1); i = int(rng.integers(flat.size)); old = flat[i]; h = 1e-5
+        flat[i] = old + h; lp, _ = m.loss_grad_tf(ids, npmt); flat[i] = old - h; lm, _ = m.loss_grad_tf(ids, npmt); flat[i] = old
+        num = (lp - lm) / (2 * h); ana = G[k].reshape(-1)[i]; worst = max(worst, abs(num - ana) / (abs(num) + abs(ana) + 1e-9))
+    m2 = KNTF(V=20, d=8, H=2, f=12, L=2, seed=3); per = []
+    for i in range(npmt, len(ids)):
+        l, _ = m2.loss_grad(ids[:i], ids[i]); per.append(l)
+    return worst, abs(np.mean(per) - loss)
+
+def fit(tr, d, f, L, merges, epochs, lr=0.003, batch=8, seed=11, ctx=256, log=None):
+    """Treina com teacher forcing; devolve (modelo, tokenizer)."""
+    tok = BPE.train([r["prompt"] for r in tr] + [r["completion"] for r in tr], merges)
+    m = KNTF(tok.vocab, d=d, H=4, f=f, L=L); X = examples_tokens(tr, tok, ctx); rng = random.Random(seed)
+    nb = math.ceil(len(X) / batch); total = nb * epochs; step = 0; warm = max(1, int(0.05 * total)); t0 = time.time()
+    for ep in range(epochs):
+        order = list(range(len(X))); rng.shuffle(order); eloss = 0.0
+        for b in range(nb):
+            idx = order[b * batch:(b + 1) * batch]; acc = None; bl = 0.0
+            for i in idx:
+                p, c = X[i]; l, G = m.loss_grad_tf(p + c, len(p)); bl += l
+                if acc is None: acc = G
+                else:
+                    for k in acc: acc[k] += G[k]
+            for k in acc: acc[k] /= len(idx)
+            lr_t = lr * (step + 1) / warm if step < warm else lr * (0.1 + 0.9 * 0.5 * (1 + math.cos(math.pi * (step - warm) / max(1, total - warm))))
+            m.step(acc, lr=lr_t); step += 1; eloss += bl / len(idx)
+        if log and ((ep + 1) % max(1, epochs // 6) == 0 or ep == epochs - 1):
+            print(f"  época {ep+1}/{epochs} perda treino={eloss/nb:.3f} | {time.time()-t0:.0f}s", flush=True)
+    return m, tok
+
+def evaluate(m, tok, rows, ctx=256):
+    em = 0; f1s = 0.0
+    for r in rows:
+        out = decode_greedy(m, tok, tok.encode(r["prompt"]), ctx); em += int(norm(out) == norm(r["completion"])); f1s += f1(out, r["completion"])
+    return em / len(rows), f1s / len(rows)
+
+def run_tf(path, d, f, L, merges, epochs, lr, batch, ctx=256):
+    rows = load(path)
+    tr = [r for r in rows if r["split"] == "TRAIN"]; va = [r for r in rows if r["split"] == "VALIDATION"]; te = [r for r in rows if r["split"] == "TEST"]
+    print(f"TF d={d} f={f} L={L} merges={merges} epochs={epochs} batch={batch} lr={lr} | treino={len(tr)} val={len(va)} teste={len(te)}", flush=True)
+    t0 = time.time(); m, tok = fit(tr, d, f, L, merges, epochs, lr, batch, ctx=ctx, log=True)
+    Xva, Xte = examples_tokens(va, tok, ctx), examples_tokens(te, tok, ctx)
+    v1, t1 = mean_loss(m, Xva, ctx), mean_loss(m, Xte, ctx); base = math.log(tok.vocab)
+    em, f1s = evaluate(m, tok, te, ctx)
+    gate_num = v1 < 0.9 * base and abs(t1 - v1) <= 0.5; gate_beh = len(te) >= 20 and em >= 0.6 and f1s >= 0.8
+    print(f"  V={tok.vocab} params={m.nparams():,} | perda val={v1:.3f} teste={t1:.3f} | ln(V)={base:.3f} | portão numérico: {'PASSA' if gate_num else 'FALHA'}")
+    print(f"  TEST n={len(te)}: acerto exato={em:.1%} F1={f1s:.3f} | portão comportamental: {'PASSA' if gate_beh else 'FALHA'} | total {time.time()-t0:.0f}s")
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--corpus", default="corpus/kn_seed_pt_v1.jsonl"); ap.add_argument("--d", type=int, default=32)
+    ap.add_argument("--f", type=int, default=64); ap.add_argument("--layers", type=int, default=2)
+    ap.add_argument("--merges", type=int, default=192); ap.add_argument("--epochs", type=int, default=50)
+    ap.add_argument("--lr", type=float, default=0.003); ap.add_argument("--batch", type=int, default=8)
+    ap.add_argument("--check", action="store_true")
+    a = ap.parse_args()
+    if a.check:
+        w, diff = tf_check(); print(f"gradiente TF (pior erro relativo): {w:.2e} | |perda TF - média das perdas por token|: {diff:.2e}"); sys.exit()
+    run_tf(a.corpus, a.d, a.f, a.layers, a.merges, a.epochs, a.lr, a.batch)
