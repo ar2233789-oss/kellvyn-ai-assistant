@@ -35,6 +35,8 @@ A presença do terminal dentro do APK não cria automaticamente um canal de aces
 3. Code on the Go mostra como uma IDE Android offline pode separar a toolchain e o serviço de build em processos próprios, mas fixa targetSdk 28 para superar a restrição W^X. Essa escolha não será copiada para o KN.
 4. A implementação de TerminalSession da biblioteca selecionada usa reflexão para envolver um descritor PTY em FileDescriptor. O app verifica previamente se esse acesso está disponível; mesmo assim, a compatibilidade precisa ser verificada no Poco F6 e nos Androids suportados. Não considerar a biblioteca validada em aparelho antes desse teste.
 
+5. A classe `java.io.FileDescriptor.descriptor` usada pelo PTY é uma interface não-SDK. A lista de anotações atual do AOSP Android 16 a classifica como `unsupported`, não como API pública. Isso significa que não está na blocklist nessa lista, mas continua sem garantia de compatibilidade. A pré-checagem da Activity evita a inicialização quando a reflexão falhar; o teste final precisa rodar no HyperOS do Poco F6. Fontes: https://developer.android.com/guide/app-compatibility/restrictions-non-sdk-interfaces e https://android.googlesource.com/platform/prebuilts/module_sdk/art/+/refs/heads/main/current/sdk/hiddenapi/annotation-flags.csv
+
 ## Evolução planejada
 
 1. Validar em aparelho real: abertura do PTY, Gboard, teclado físico, Ctrl/Alt, setas, ANSI, rotação, botão voltar, encerramento das sessões e logcat.
