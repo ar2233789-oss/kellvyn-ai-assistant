@@ -53,6 +53,12 @@ internal class KellvynRuntime(context: Context) {
         fun onError(message: String)
     }
 
+    interface TrainingListener {
+        fun onStatus(message: String)
+        fun onComplete(summary: String)
+        fun onError(message: String)
+    }
+
     private val appContext = context.applicationContext
     private val memoryRepository = KellvynEncryptedMemoryRepository(appContext)
     private val localMemory = KellvynMemory(memoryRepository)
@@ -119,6 +125,7 @@ internal class KellvynRuntime(context: Context) {
     private val chatScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     @Volatile private var centralKernel: KellvynCognitiveKernel? = null
     @Volatile private var activeReplyJob: Job? = null
+    @Volatile private var activeTrainingJob: Job? = null
     @Volatile private var initializationJob: Job? = null
     @Volatile private var initializationDetail: String =
         "KN-004 ainda não foi carregado."
@@ -307,11 +314,22 @@ internal class KellvynRuntime(context: Context) {
      * Trains the original KN-004 multi-block Transformer from explicitly authorized local
      * examples. The checkpoint is stored separately from KN-003 and is not connected to chat.
      */
+    /**
+     * Trains the local KN-004 Transformer and installs it only after both numeric and
+     * held-out behavioral gates approve the exact same parameter fingerprint.
+     */
     suspend fun trainOwnMultiBlockModel(
         examples: List<KellvynInstructionTrainingExample>,
         config: KellvynMultiBlockTrainingConfig = KellvynMultiBlockTrainingConfig(),
         createdAtMillis: Long = System.currentTimeMillis()
-    ): KellvynMultiBlockTrainingManifest {
+    ): KellvynMultiBlockTrainingManifest =
+        trainOwnMultiBlockModelWithReport(examples, config, createdAtMillis).first
+
+    private suspend fun trainOwnMultiBlockModelWithReport(
+        examples: List<KellvynInstructionTrainingExample>,
+        config: KellvynMultiBlockTrainingConfig,
+        createdAtMillis: Long
+    ): Pair<KellvynMultiBlockTrainingManifest, String> {
         val modelConfig = KellvynMultiBlockTransformer.Config(
             vocabularySize = 256 + config.maxMerges + 1,
             contextLength = config.contextLength,
@@ -335,15 +353,22 @@ internal class KellvynRuntime(context: Context) {
                 )
             }
         }
-        // Test the candidate in memory first. The currently installed checkpoint remains
-        // untouched unless both the numeric quality gate and held-out TEST benchmark pass.
+
+        // The candidate remains in memory until the numeric gate and TEST benchmark both pass.
         val status = withContext(Dispatchers.Default) {
             neuralChatRuntime.initializeCandidate(trained)
         }
         if (!status.ready || !status.qualityApprovedForBenchmark || status.modelFingerprint == null) {
             neuralChatRuntime.unload()
-            return trained.manifest
+            val reasons = status.qualityReasons.ifEmpty { listOf(status.detail) }
+            return trained.manifest to buildString {
+                appendLine("CHECKPOINT NÃO INSTALADO")
+                appendLine("O gate numérico não aprovou este candidato.")
+                reasons.forEach { appendLine("- $it") }
+                append("O checkpoint anteriormente instalado foi preservado.")
+            }
         }
+
         val behavior = withContext(Dispatchers.Default) {
             neuralChatRuntime.runBehaviorBenchmark(
                 examples = examples.filter {
@@ -351,10 +376,24 @@ internal class KellvynRuntime(context: Context) {
                 }
             )
         }
+        if (behavior.modelFingerprint != status.modelFingerprint) {
+            neuralChatRuntime.unload()
+            return trained.manifest to
+                "CHECKPOINT NÃO INSTALADO: o fingerprint do benchmark TEST não corresponde aos pesos candidatos."
+        }
         if (!behavior.eligibleForIntegrationReview) {
             neuralChatRuntime.unload()
-            return trained.manifest
+            return trained.manifest to buildString {
+                appendLine("CHECKPOINT NÃO INSTALADO")
+                appendLine("O benchmark comportamental TEST recusou o candidato.")
+                appendLine("Amostras TEST: ${behavior.sampleCount}")
+                appendLine("Correspondência exata: ${"%.1f".format(Locale.US, behavior.exactMatchRate * 100.0)}%")
+                appendLine("F1 médio: ${"%.3f".format(Locale.US, behavior.meanTokenF1)}")
+                behavior.reasons.forEach { appendLine("- $it") }
+                append("O checkpoint anteriormente instalado foi preservado.")
+            }
         }
+
         withContext(Dispatchers.IO) {
             neuralModelStore.saveMultiBlock(trained)
         }
@@ -365,9 +404,95 @@ internal class KellvynRuntime(context: Context) {
             .putFloat(KEY_APPROVED_TOKEN_F1, behavior.meanTokenF1.toFloat())
             .putLong(KEY_APPROVED_AT_MILLIS, System.currentTimeMillis())
             .apply()
+
         neuralChatRuntime.unload()
         refreshCentralKernel()
-        return trained.manifest
+        initializationJob?.join()
+        val runtimeReady = isReady()
+        return trained.manifest to buildString {
+            appendLine(if (runtimeReady) "KN-004 APROVADO E CONECTADO AO CHAT" else "CHECKPOINT APROVADO, MAS O CHAT NÃO INICIALIZOU")
+            appendLine("Fingerprint: ${behavior.modelFingerprint}")
+            appendLine("Amostras TEST: ${behavior.sampleCount}")
+            appendLine("Correspondência exata: ${"%.1f".format(Locale.US, behavior.exactMatchRate * 100.0)}%")
+            appendLine("F1 médio: ${"%.3f".format(Locale.US, behavior.meanTokenF1)}")
+            appendLine("Passos de treinamento: ${trained.model.trainingSteps}")
+            appendLine("Vocabulário: ${trained.tokenizer.vocabularySize}")
+            append("Estado do runtime: ${if (runtimeReady) "READY" else initializationDetail}")
+        }
+    }
+
+    /**
+     * Audits one caller-owned JSONL stream, trains only the bounded authorized sample and
+     * returns an explicit audit + gate report. The stream is not closed by this method.
+     */
+    suspend fun trainOwnMultiBlockModelFromJsonl(
+        input: InputStream,
+        config: KellvynMultiBlockTrainingConfig = KellvynMultiBlockTrainingConfig(),
+        createdAtMillis: Long = System.currentTimeMillis()
+    ): String {
+        val selection = withContext(Dispatchers.IO) {
+            val auditContext = currentCoroutineContext()
+            KellvynJsonlCorpusReader.read(
+                input = input,
+                config = config,
+                cancellationCheck = { auditContext.ensureActive() }
+            )
+        }
+        val audit = selection.report
+        val auditSummary = buildString {
+            appendLine("AUDITORIA DO CORPUS KN-004")
+            appendLine("SHA-256: ${audit.sourceSha256}")
+            appendLine("Registros válidos: ${audit.validRecords}/${audit.totalLines}")
+            appendLine("Selecionados: TRAIN=${audit.selectedTrain}, VALIDATION=${audit.selectedValidation}, TEST=${audit.selectedTest}")
+            appendLine("Bytes selecionados: ${audit.selectedUtf8Bytes}")
+            appendLine("Pronto para treino: ${audit.readyForTraining}")
+            audit.reasons.forEach { appendLine("- $it") }
+        }
+        if (!audit.readyForTraining) {
+            return auditSummary + "\nTREINAMENTO NÃO INICIADO: o corpus não passou pela auditoria."
+        }
+        val (manifest, trainingSummary) = trainOwnMultiBlockModelWithReport(
+            examples = selection.examples,
+            config = config,
+            createdAtMillis = createdAtMillis
+        )
+        return auditSummary + "\n" +
+            "MANIFESTO: passos=${manifest.totalTrainingSteps}; contexto=${manifest.contextLength}; profundidade=${manifest.depth}; parâmetros aproximados conforme configuração.\n" +
+            trainingSummary
+    }
+
+    /** Starts an explicit owner-selected local JSONL training job; no network or provider is used. */
+    fun trainOwnMultiBlockModelFromUri(uri: Uri, listener: TrainingListener) {
+        if (activeTrainingJob?.isActive == true) {
+            listener.onError("Já existe um treinamento KN-004 em andamento.")
+            return
+        }
+        if (activeReplyJob?.isActive == true) {
+            listener.onError("Aguarde a resposta atual terminar antes de iniciar o treinamento.")
+            return
+        }
+        activeTrainingJob = chatScope.launch {
+            try {
+                listener.onStatus("Abrindo e auditando o corpus JSONL local...")
+                val input = withContext(Dispatchers.IO) {
+                    appContext.contentResolver.openInputStream(uri)
+                } ?: throw IOException("Não foi possível abrir o corpus selecionado.")
+                val summary = try {
+                    trainOwnMultiBlockModelFromJsonl(input)
+                } finally {
+                    withContext(Dispatchers.IO) { input.close() }
+                }
+                listener.onComplete(summary)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                listener.onError(
+                    error.message?.take(600) ?: "Falha durante o treinamento local KN-004."
+                )
+            } finally {
+                activeTrainingJob = null
+            }
+        }
     }
 
     /** Loads the independently versioned KN-004 tokenizer, model and provenance bundle. */
@@ -910,6 +1035,10 @@ internal class KellvynRuntime(context: Context) {
     fun reply(prompt: String, attachmentUri: Uri?, attachmentName: String?, listener: Listener) {
         if (prompt.isBlank()) {
             listener.onError("A mensagem está vazia.")
+            return
+        }
+        if (activeTrainingJob?.isActive == true) {
+            listener.onError("O treinamento local KN-004 está em andamento; o chat será liberado após a validação.")
             return
         }
         val kernel = centralKernel
