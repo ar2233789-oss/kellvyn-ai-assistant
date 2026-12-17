@@ -3,6 +3,7 @@ package com.kellvyn.assistant
 import android.content.Context
 import android.net.Uri
 import com.kellvyn.assistant.neural.KellvynNeuralModelStore
+import com.kellvyn.assistant.neural.KellvynJsonlCorpusReader
 import com.kellvyn.assistant.neural.KellvynNeuralChatRuntime
 import com.kellvyn.assistant.neural.KellvynTrainingConfig
 import com.kellvyn.assistant.neural.KellvynTrainingDocument
