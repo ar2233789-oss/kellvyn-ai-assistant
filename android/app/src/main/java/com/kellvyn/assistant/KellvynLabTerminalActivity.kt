@@ -291,7 +291,11 @@ class KellvynLabTerminalActivity : Activity() {
 
     private fun verifyPtyCompatibility(): Boolean {
         return try {
-            val descriptor = FileDescriptor::class.java.getDeclaredField("descriptor")
+            val descriptor = try {
+                FileDescriptor::class.java.getDeclaredField("descriptor")
+            } catch (_: NoSuchFieldException) {
+                FileDescriptor::class.java.getDeclaredField("fd")
+            }
             descriptor.isAccessible = true
             true
         } catch (error: Exception) {
