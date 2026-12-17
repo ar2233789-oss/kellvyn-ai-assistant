@@ -375,7 +375,11 @@ class KellvynLabTerminalActivity : Activity() {
         val labels = sessions.mapIndexed { index, session ->
             (if (index == activeSessionIndex) "● " else "○ ") +
                 (session.mSessionName ?: ("Sessão " + (index + 1))) +
-                if (session.isRunning) " · ativa" else " · encerrada"
+                when {
+                    session.pid == 0 -> " · preparando"
+                    session.isRunning -> " · ativa"
+                    else -> " · encerrada"
+                }
         }.toTypedArray()
         AlertDialog.Builder(this)
             .setTitle("Sessões do laboratório")
@@ -387,7 +391,7 @@ class KellvynLabTerminalActivity : Activity() {
     private fun restartActiveSession() {
         val current = sessions.getOrNull(activeSessionIndex)
         if (current != null) {
-            current.finishIfRunning()
+            terminateSession(current)
             sessions.removeAt(activeSessionIndex)
             activeSessionIndex = -1
         }
@@ -397,13 +401,20 @@ class KellvynLabTerminalActivity : Activity() {
     private fun updateSessionLabel() {
         val session = sessions.getOrNull(activeSessionIndex)
         val title = session?.title?.takeIf { it.isNotBlank() }
+        val processState = when {
+            session == null -> "sem sessão"
+            session.pid == 0 -> "preparando PTY"
+            session.isRunning -> "PID " + session.pid
+            else -> "encerrada"
+        }
         sessionText.text = (session?.mSessionName ?: "Nenhuma sessão") +
             "  ·  " + (title ?: "Android /system/bin/sh") +
-            "  ·  " + (if (session?.isRunning == true) "PID " + session.pid else "encerrada")
-        statusText.text = if (session?.isRunning == true) {
-            "SHELL DO ANDROID · SEM ROOT · UID DO APLICATIVO"
-        } else {
-            "SESSÃO ENCERRADA · USE REINICIAR PARA ABRIR OUTRA"
+            "  ·  " + processState
+        statusText.text = when {
+            session == null -> "NENHUMA SESSÃO ATIVA"
+            session.pid == 0 -> "PREPARANDO A SESSÃO PTY"
+            session.isRunning -> "SHELL DO ANDROID · SEM ROOT · UID DO APLICATIVO"
+            else -> "SESSÃO ENCERRADA · USE REINICIAR PARA ABRIR OUTRA"
         }
     }
 
@@ -473,10 +484,16 @@ class KellvynLabTerminalActivity : Activity() {
             .show()
     }
 
-    override fun onDestroy() {
-        sessions.forEach { session ->
-            if (session.isRunning) session.finishIfRunning()
+    private fun terminateSession(session: TerminalSession) {
+        // TerminalSession starts with pid=0 and creates the child only after the view has a size.
+        // kill(0, SIGKILL) targets the caller's process group, so never signal a non-positive PID.
+        if (session.pid > 0 && session.isRunning) {
+            session.finishIfRunning()
         }
+    }
+
+    override fun onDestroy() {
+        sessions.forEach(::terminateSession)
         sessions.clear()
         super.onDestroy()
     }
