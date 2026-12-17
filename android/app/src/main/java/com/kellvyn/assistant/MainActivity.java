@@ -226,7 +226,7 @@ public class MainActivity extends Activity {
         addNavItem(bottomNav, "✦", "AI", () -> { composer.requestFocus(); });
         addNavItem(bottomNav, "⌕", "Navegador", this::askWebAddress);
         addNavItem(bottomNav, "</>", "Editor", this::showEditor);
-        addNavItem(bottomNav, ">_", "Terminal", this::openTermux);
+        addNavItem(bottomNav, ">_", "Terminal", this::openLabTerminal);
         addNavItem(bottomNav, "♧", "Bots", this::showBots);
         addNavItem(bottomNav, "▦", "Apps", this::openPhoneApps);
         setContentView(root);
@@ -547,7 +547,6 @@ public class MainActivity extends Activity {
         } else {
             prompt = promptWithProjectGuidelines(userText + "\n\nO arquivo anexado se chama " + fileName + ". Analise somente o conteúdo que o aplicativo conseguir extrair e enviar; se não recebeu o conteúdo real, diga isso claramente e não invente.");
         }
-
         startBrainRequest(displayText, prompt, fileUri, fileName);
     }
 
@@ -918,15 +917,13 @@ public class MainActivity extends Activity {
         parent.addView(item, new LinearLayout.LayoutParams(0, -1, 1));
     }
 
-    /** Launch Termux only after the user taps the existing Terminal navigation item. */
-    private void openTermux() {
-        Intent launch = getPackageManager().getLaunchIntentForPackage("com.termux");
-        if (launch == null) {
-            toast("O Termux não está instalado. O terminal é independente; instale/abra-o separadamente.");
-            return;
+    /** Open the embedded KN laboratory terminal from the existing navigation item. */
+    private void openLabTerminal() {
+        try {
+            startActivity(new Intent(this, KellvynLabTerminalActivity.class));
+        } catch (ActivityNotFoundException e) {
+            toast("O terminal do laboratório não está disponível nesta versão.");
         }
-        try { startActivity(launch); }
-        catch (ActivityNotFoundException e) { toast("Não foi possível abrir o Termux."); }
     }
 
     private void openPhoneApps() {
