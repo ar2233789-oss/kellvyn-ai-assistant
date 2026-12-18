@@ -37,6 +37,10 @@ internal class KellvynAgent(
 ) {
     private val taskPlanner = KellvynTaskPlanner()
 
+    /** Diagnostic contract: false for the KN-004 single-brain runtime. */
+    internal val legacyOrchestrationEnabled: Boolean
+        get() = orchestrator != null
+
     /**
      * Specialist orchestration is a legacy opt-in mode. The KN-004 central kernel forces
      * allowDelegation=false/maxDelegations=0, so this object and its fourteen profiles are
