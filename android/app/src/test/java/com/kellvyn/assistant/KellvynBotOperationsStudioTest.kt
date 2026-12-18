@@ -47,6 +47,8 @@ class KellvynBotOperationsStudioTest {
         val result = studio.tools.single().execute(emptyMap())
 
         assertTrue(result.success)
+        assertTrue(KellvynStudioCapability.BOT_DIAGNOSTICS in studio.manifest.capabilities)
+        assertTrue(KellvynStudioCapability.WORKFLOW_AUTOMATION in studio.manifest.capabilities)
         assertTrue(studio.tools.single().spec.capabilities == setOf(KellvynStudioCapability.BOT_DIAGNOSTICS))
         assertFalse(KellvynStudioCapability.WORKFLOW_AUTOMATION in studio.tools.single().spec.capabilities)
         assertTrue(result.content.contains("IA de resposta local: NÃO PRONTA"))
