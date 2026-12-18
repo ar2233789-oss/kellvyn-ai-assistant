@@ -144,7 +144,7 @@ class KellvynAutomationToolsTest {
 
     private fun queuedTask() = KellvynQueuedTask(
         id = "queued-task-1",
-        handlerId = "resource_snapshot_probe",
+        handlerId = KellvynResourceSnapshotTaskHandler.HANDLER_ID,
         payload = "internal-secret-payload",
         priority = 60,
         workloadClass = KellvynWorkloadClass.LIGHT,
