@@ -52,6 +52,10 @@ internal class KellvynCognitiveKernel(
         resourceSnapshotProvider = resourceSnapshotProvider
     )
 
+    /** Confirms the central kernel has not instantiated the legacy specialist coordinator. */
+    internal val legacyOrchestrationEnabled: Boolean
+        get() = executionLoop.legacyOrchestrationEnabled
+
     /** Main entry point: the central intelligence owns the complete task lifecycle. */
     suspend fun process(
         goal: String,

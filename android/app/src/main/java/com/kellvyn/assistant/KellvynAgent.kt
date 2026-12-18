@@ -28,23 +28,39 @@ internal class KellvynAgent(
     private val taskCheckpoints: KellvynTaskCheckpointRepository? = null,
     private val taskBroker: KellvynTaskBroker? = null,
     private val networkReadEnabled: () -> Boolean = { false },
-    private val specialistProfiles: KellvynSpecialistProfileRegistry = KellvynSpecialistProfileRegistry.default(),
+    /** Loaded only by the deprecated opt-in delegation path; the central kernel leaves this null. */
+    private val specialistProfiles: KellvynSpecialistProfileRegistry? = null,
     private val traceSessionFactory: () -> KellvynAgentLabTraceSession = {
         KellvynAgentLabTraceSession.create()
     },
     private val resourceSnapshotProvider: (suspend () -> KellvynResourceSnapshot)? = null
 ) {
     private val taskPlanner = KellvynTaskPlanner()
-    private val orchestrator = KellvynOrchestrator(
-        inference = inference,
-        tools = tools,
-        config = config,
-        skillRegistry = skillRegistry,
-        taskBroker = taskBroker,
-        networkReadEnabled = networkReadEnabled,
-        specialistProfiles = specialistProfiles,
-        resourceSnapshotProvider = resourceSnapshotProvider
-    )
+
+    /** Diagnostic contract: false for the KN-004 single-brain runtime. */
+    internal val legacyOrchestrationEnabled: Boolean
+        get() = orchestrator != null
+
+    /**
+     * Specialist orchestration is a legacy opt-in mode. The KN-004 central kernel forces
+     * allowDelegation=false/maxDelegations=0, so this object and its fourteen profiles are
+     * never constructed in the production single-brain path.
+     */
+    private val orchestrator: KellvynOrchestrator? =
+        if (config.allowDelegation && config.maxDelegations > 0) {
+            KellvynOrchestrator(
+                inference = inference,
+                tools = tools,
+                config = config,
+                skillRegistry = skillRegistry,
+                taskBroker = taskBroker,
+                networkReadEnabled = networkReadEnabled,
+                specialistProfiles = specialistProfiles ?: KellvynSpecialistProfileRegistry.default(),
+                resourceSnapshotProvider = resourceSnapshotProvider
+            )
+        } else {
+            null
+        }
 
     /** Restores only a fully validated, authenticated checkpoint chain. */
     suspend fun restoreTaskPlan(taskId: String): KellvynTaskCheckpointSnapshot? =
@@ -540,7 +556,7 @@ internal class KellvynAgent(
         traceSession: KellvynAgentLabTraceSession,
         conversationHistory: List<KellvynAgentMessage>
     ): KellvynAgentResult {
-        val orchestrationSession = orchestrator.newSession(traceSession)
+        val orchestrationSession = orchestrator?.newSession(traceSession)
         val normalizedGoal = goal.trim()
         if (normalizedGoal.isEmpty()) {
             return KellvynAgentResult.Failed("O objetivo da tarefa está vazio.", 0, 0)
@@ -749,7 +765,10 @@ internal class KellvynAgent(
                                 "resolva-o usando o próprio raciocínio e as ferramentas registradas."
                         )
                     } else {
-                        val outcome = orchestrationSession.dispatch(decision, step)
+                        val session = requireNotNull(orchestrationSession) {
+                            "A delegação foi habilitada sem inicializar o componente legado correspondente."
+                        }
+                        val outcome = session.dispatch(decision, step)
                         messages += outcome.asObservation(config.maxObservationChars)
                     }
                 }
@@ -1407,7 +1426,9 @@ internal class KellvynToolRegistry(tools: List<KellvynAgentTool>) {
             }
         }
         val query = normalizeToolSearchText(queryParts.joinToString(" "))
-        val queryTerms = query.split(Regex("\\s+")).filter { it.length >= 2 }.toSet()
+        val queryTerms = query.split(Regex("\\s+"))
+            .filter { it.length >= 2 && it !in TOOL_QUERY_STOP_WORDS }
+            .toSet()
         val selected = LinkedHashMap<String, KellvynToolSpec>()
 
         registered["studio_capability_inventory"]?.spec?.let {
@@ -1420,19 +1441,24 @@ internal class KellvynToolRegistry(tools: List<KellvynAgentTool>) {
             val argumentText = normalizeToolSearchText(
                 (spec.requiredArguments + spec.optionalArguments).joinToString(" ")
             )
-            val descriptionText = normalizeToolSearchText(spec.description)
+            val descriptionTerms = normalizeToolSearchText(spec.description)
+                .split(Regex("\\s+"))
+                .filter { it.isNotBlank() }
+                .toSet()
+            val nameTerms = nameText.split(Regex("\\s+")).toSet()
+            val argumentTerms = argumentText.split(Regex("\\s+")).toSet()
             var score = 0
             queryTerms.forEach { term ->
-                if (term in nameText.split(Regex("\\s+"))) score += 5
-                if (term in argumentText.split(Regex("\\s+"))) score += 2
-                if (descriptionText.contains(term)) score += 1
+                if (term in nameTerms) score += 5
+                if (term in argumentTerms) score += 2
+                if (term in descriptionTerms) score += 1
             }
             spec.capabilities.forEach { capability ->
                 val hints = TOOL_CAPABILITY_HINTS[capability].orEmpty()
-                if (hints.any { hint -> query.contains(hint) }) score += 8
+                if (hints.any { hint -> hint in queryTerms }) score += 8
             }
             if (spec.name == "memory_search" &&
-                listOf("memoria", "lembrar", "historico", "preferencia").any { query.contains(it) }
+                queryTerms.any { it in MEMORY_QUERY_HINTS }
             ) score += 12
             spec to score
         }.filter { (spec, score) ->
@@ -1455,6 +1481,15 @@ internal class KellvynToolRegistry(tools: List<KellvynAgentTool>) {
             .replace(Regex("[^a-z0-9]+"), " ")
             .trim()
 
+    private val TOOL_QUERY_STOP_WORDS = setOf(
+        "a", "as", "ao", "aos", "de", "da", "das", "do", "dos", "e", "em",
+        "na", "nas", "no", "nos", "o", "os", "para", "por", "pra", "pro",
+        "com", "um", "uma", "uns", "umas", "que", "qual", "quais", "como",
+        "quero", "queria", "crie", "criar", "gere", "gerar", "faca", "fazer",
+        "favor", "porfavor", "me", "voce"
+    )
+    private val MEMORY_QUERY_HINTS = setOf("memoria", "lembrar", "historico", "preferencia")
+
     private val TOOL_CAPABILITY_HINTS = mapOf(
         KellvynStudioCapability.CODE_NAVIGATION to setOf("codigo", "kotlin", "java", "arquivo", "projeto", "simbolo", "referencia"),
         KellvynStudioCapability.CODE_EDITING to setOf("editar", "corrigir", "alterar", "escrever", "patch", "codigo"),
@@ -1469,8 +1504,8 @@ internal class KellvynToolRegistry(tools: List<KellvynAgentTool>) {
         KellvynStudioCapability.RASTER_IMAGE_EDIT to setOf("imagem", "foto", "png", "jpeg", "webp", "redimensionar", "recortar", "editar"),
         KellvynStudioCapability.IMAGE_GENERATION to setOf("gerar", "imagem", "ilustracao", "arte"),
         KellvynStudioCapability.VISUAL_ANALYSIS to setOf("visual", "analise", "design", "layout"),
-        KellvynStudioCapability.VECTOR_GRAPHICS to setOf("vetor", "svg", "desenho", "ilustracao", "imagem", "gerar", "arte"),
-        KellvynStudioCapability.ANIMATION to setOf("animacao", "animar", "movimento", "quadro", "keyframe", "spritesheet"),
+        KellvynStudioCapability.VECTOR_GRAPHICS to setOf("vetor", "vetorial", "svg", "desenho", "ilustracao", "imagem", "arte"),
+        KellvynStudioCapability.ANIMATION to setOf("animacao", "animar", "movimento", "quadro", "keyframe", "keyframes", "spritesheet"),
         KellvynStudioCapability.SCENE_3D to setOf("3d", "cena", "malha", "mesh", "modelo"),
         KellvynStudioCapability.CAD_PARAMETRIC to setOf("cad", "parametrico", "geometria", "medida"),
         KellvynStudioCapability.VIDEO_EDITING to setOf("video", "mp4", "corte", "transicao", "render"),

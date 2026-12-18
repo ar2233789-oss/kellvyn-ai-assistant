@@ -379,6 +379,7 @@ internal class KellvynAgentCreationStudio(
                     KellvynToolArgumentSchema(
                         name = "role",
                         type = KellvynToolArgumentType.TEXT,
+                        required = false,
                         maxLength = 40,
                         pattern = ROLE_PATTERN
                     )
