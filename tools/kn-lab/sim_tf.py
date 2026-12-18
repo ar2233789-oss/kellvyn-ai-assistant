@@ -5,7 +5,9 @@ Mesmo modelo e mesmos portões do sim_kn004.py; muda só COMO se treina.
 Verificação matemática:  python3 sim_tf.py --check
   - gradiente analítico x diferenças finitas
   - perda de uma passada == média das perdas por token do treino atual (devem ser iguais)
-Treino:                  python3 sim_tf.py --epochs 50 --merges 192
+Treino completo:         python3 sim_tf.py --epochs 50 --merges 192
+Como o PR #35 (um passo por exemplo, taxa constante):
+                         python3 sim_tf.py --batch 1 --no-schedule --epochs 20 --merges 192
 """
 import math, time, sys, argparse, random
 import numpy as np
@@ -64,8 +66,8 @@ def tf_check():
         l, _ = m2.loss_grad(ids[:i], ids[i]); per.append(l)
     return worst, abs(np.mean(per) - loss)
 
-def fit(tr, d, f, L, merges, epochs, lr=0.003, batch=8, seed=11, ctx=256, log=None):
-    """Treina com teacher forcing; devolve (modelo, tokenizer)."""
+def fit(tr, d, f, L, merges, epochs, lr=0.003, batch=8, seed=11, ctx=256, log=None, sched=True):
+    """Treina com teacher forcing; devolve (modelo, tokenizer). sched=False usa taxa constante."""
     tok = BPE.train([r["prompt"] for r in tr] + [r["completion"] for r in tr], merges)
     m = KNTF(tok.vocab, d=d, H=4, f=f, L=L); X = examples_tokens(tr, tok, ctx); rng = random.Random(seed)
     nb = math.ceil(len(X) / batch); total = nb * epochs; step = 0; warm = max(1, int(0.05 * total)); t0 = time.time()
@@ -79,7 +81,7 @@ def fit(tr, d, f, L, merges, epochs, lr=0.003, batch=8, seed=11, ctx=256, log=No
                 else:
                     for k in acc: acc[k] += G[k]
             for k in acc: acc[k] /= len(idx)
-            lr_t = lr * (step + 1) / warm if step < warm else lr * (0.1 + 0.9 * 0.5 * (1 + math.cos(math.pi * (step - warm) / max(1, total - warm))))
+            lr_t = lr if not sched else (lr * (step + 1) / warm if step < warm else lr * (0.1 + 0.9 * 0.5 * (1 + math.cos(math.pi * (step - warm) / max(1, total - warm)))))
             m.step(acc, lr=lr_t); step += 1; eloss += bl / len(idx)
         if log and ((ep + 1) % max(1, epochs // 6) == 0 or ep == epochs - 1):
             print(f"  época {ep+1}/{epochs} perda treino={eloss/nb:.3f} | {time.time()-t0:.0f}s", flush=True)
@@ -91,11 +93,11 @@ def evaluate(m, tok, rows, ctx=256):
         out = decode_greedy(m, tok, tok.encode(r["prompt"]), ctx); em += int(norm(out) == norm(r["completion"])); f1s += f1(out, r["completion"])
     return em / len(rows), f1s / len(rows)
 
-def run_tf(path, d, f, L, merges, epochs, lr, batch, ctx=256):
+def run_tf(path, d, f, L, merges, epochs, lr, batch, ctx=256, sched=True):
     rows = load(path)
     tr = [r for r in rows if r["split"] == "TRAIN"]; va = [r for r in rows if r["split"] == "VALIDATION"]; te = [r for r in rows if r["split"] == "TEST"]
-    print(f"TF d={d} f={f} L={L} merges={merges} epochs={epochs} batch={batch} lr={lr} | treino={len(tr)} val={len(va)} teste={len(te)}", flush=True)
-    t0 = time.time(); m, tok = fit(tr, d, f, L, merges, epochs, lr, batch, ctx=ctx, log=True)
+    print(f"TF d={d} f={f} L={L} merges={merges} epochs={epochs} batch={batch} lr={lr} schedule={'sim' if sched else 'não'} | treino={len(tr)} val={len(va)} teste={len(te)}", flush=True)
+    t0 = time.time(); m, tok = fit(tr, d, f, L, merges, epochs, lr, batch, ctx=ctx, log=True, sched=sched)
     Xva, Xte = examples_tokens(va, tok, ctx), examples_tokens(te, tok, ctx)
     v1, t1 = mean_loss(m, Xva, ctx), mean_loss(m, Xte, ctx); base = math.log(tok.vocab)
     em, f1s = evaluate(m, tok, te, ctx)
@@ -110,7 +112,8 @@ if __name__ == "__main__":
     ap.add_argument("--merges", type=int, default=192); ap.add_argument("--epochs", type=int, default=50)
     ap.add_argument("--lr", type=float, default=0.003); ap.add_argument("--batch", type=int, default=8)
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--no-schedule", action="store_true", help="taxa constante, sem aquecimento nem queda")
     a = ap.parse_args()
     if a.check:
         w, diff = tf_check(); print(f"gradiente TF (pior erro relativo): {w:.2e} | |perda TF - média das perdas por token|: {diff:.2e}"); sys.exit()
-    run_tf(a.corpus, a.d, a.f, a.layers, a.merges, a.epochs, a.lr, a.batch)
+    run_tf(a.corpus, a.d, a.f, a.layers, a.merges, a.epochs, a.lr, a.batch, sched=not a.no_schedule)
