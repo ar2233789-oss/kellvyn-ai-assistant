@@ -4,13 +4,15 @@ Cada tarefa tem **critério de pronto verificável**. Marque como feita só com 
 
 | # | Tarefa | Critério de pronto | Onde rodar |
 |---|---|---|---|
-| T1 | Fazer o CI rodar (`runner_id=0`) | Workflows terminam com passos e logs, verdes ou vermelhos | Aba Actions do GitHub |
-| T2 | Compilar e rodar os testes do PR #31; corrigir o que falhar | `testDebugUnitTest` verde; lista dos erros corrigidos | CI, Codespaces ou sessão de nuvem |
-| T3 | **Teacher forcing em Kotlin** no `KellvynMultiBlockTransformer` e no pipeline: uma passada por exemplo, mini-lote, épocas embaralhadas, agenda de taxa, RoPE em tabela, norma final | `checkGradients` verde; teste unitário: perda de uma passada == média das perdas por token; tempo por época ≥10× menor | Ambiente com Kotlin |
+| T11 | **Consolidar as linhas paralelas** (PRs #29 a #41: núcleo isolado, teacher forcing, correção de duplicatas, n8n, experimentos) numa linha só, com ordem de merge | Um único ramo com KN-004 + teacher forcing + correções, e a `main` recebendo-o por um PR revisado | GitHub |
+| T2 | Zerar os erros de compilação que o CI já mostra (duplicatas do KN-004, `BotRuntimeService`, `KellvynRuntime`, `KellvynVectorStudio`, `KellvynAgentLabTraceStore` etc.) e resolver a divergência do hash de `MainActivity.java` na trava de interface | `testDebugUnitTest assembleDebug` verdes | CI |
+| T3 | Validar no CI o **teacher forcing do PR #35** (testes de equivalência de perda e de gradiente multi-token) | Testes do PR #35 verdes; perda de uma passada == média por token | CI |
+| T3b | **Lote de exemplos + aquecimento e queda da taxa** no treino Kotlin (hoje um passo por exemplo, taxa constante) e **orçamento de passos contado em passos do otimizador**, não em tokens | No corpus semente, ≥90% de acerto exato em TEST com 20 épocas, no simulador e depois no Kotlin | Ambiente com Kotlin |
 | T4 | **Persistir a aprovação comportamental** (hoje `behaviorApprovedFingerprint` só vive em memória e os TEST não são gravados) | Depois de reiniciar o app, o chat continua liberado para o mesmo checkpoint | Ambiente com Kotlin |
 | T5 | Importar `tools/kn-lab/corpus/kn_seed_pt_v1.jsonl` pelo menu "+" e treinar até passar nos portões | Checkpoint instalado; os dois portões passam no aparelho | Poco F6 |
 | T6 | Corpus de decisões do KELLVYN/1 (responder, chamar ferramenta, planejar) | Corpus no contrato JSONL passa no leitor; benchmark de decisões ≥ meta | Termux + app |
-| T7 | Auditar `Specialist*`, `AgentLab*`, `AgentCreation*` (~210 KB) contra a regra "uma única IA" | Decisão registrada: manter isolado, renomear ou remover | Leitura de código |
+| T7 | Auditar `Specialist*`, `AgentLab*`, `AgentCreation*` (~210 KB) **e os PRs #40 e #41 (executor externo "Capy")** contra a regra "uma única IA, sem agentes de terceiros" | Decisão registrada: manter isolado, renomear, remover ou rejeitar | Leitura de código |
 | T8 | Varredura de segredos no repositório público | Nenhum token no histórico; tokens expostos revogados | GitHub (Settings, Code security) |
 | T9 | Ampliar variedade do corpus (frases-base novas) e medir `generalization_check.py` | Acerto em frases nunca vistas sobe de 2,9% para ≥30% | Termux |
 | T10 | Medir no Poco F6: memória, passos/s, temperatura, bateria | Tabela de medições anexada ao brief | Poco F6 |
+| T12 | Benchmark de cópia de fato do contexto (PR #38 deu 0 de 20): variar a posição do fato e investigar mecanismo de cópia | ≥50% em fatos inéditos | Ambiente com Kotlin |
