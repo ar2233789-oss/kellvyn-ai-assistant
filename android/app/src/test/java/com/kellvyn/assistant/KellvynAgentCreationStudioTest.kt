@@ -41,9 +41,16 @@ class KellvynAgentCreationStudioTest {
 
     @Test
     fun revisionPreviewRejectsUnknownRoleOrArguments() = runBlocking {
-        val tool = KellvynAgentCreationStudio(
+        val studio = KellvynAgentCreationStudio(
             KellvynSpecialistProfileRegistry.default()
-        ).tools.single {
+        )
+        val benchmarkCatalog = studio.tools.single {
+            it.spec.name == KellvynAgentCreationStudio.BENCHMARK_CATALOG_TOOL
+        }
+        assertEquals(setOf("role"), benchmarkCatalog.spec.optionalArguments)
+        assertFalse(benchmarkCatalog.spec.argumentSchemas.single().required)
+
+        val tool = studio.tools.single {
             it.spec.name == KellvynAgentCreationStudio.PROFILE_REVISION_PREVIEW_TOOL
         }
 
