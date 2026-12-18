@@ -185,9 +185,8 @@ internal class KellvynNeuralModelStore(
             temporary.delete()
             error("Não foi possível confirmar o novo pacote KN-004.")
         }
-        if (backup.exists() && !backup.delete()) {
-            // New bundle is committed; a stale verified backup is safe to clean later.
-        }
+        // Keep the previous verified bundle as the recovery point until the next save.
+        // The next save removes this older backup only after its new temporary bundle is durable.
     }
 
     /** Restores KN-004 with full AdamW state when future training/resume is required. */
