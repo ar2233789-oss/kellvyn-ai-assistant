@@ -4,7 +4,7 @@ Formato: **o quê**, **por quê**, **status**. Decisões marcadas como *pendente
 
 **D1. Sem pesos ou serviços de terceiros como cérebro.** Pedido explícito do proprietário; o KN é feito do zero. *Decidido.*
 
-**D2. O treino do app deve usar teacher forcing, mini-lote e épocas embaralhadas.** O simulador prova que a perda é idêntica à do treino por token e que o ganho de tempo é grande. *Proposto, não implementado em Kotlin.*
+**D2. O treino do app usa teacher forcing.** O PR #35 já implementa em Kotlin (uma passada por janela de resposta, épocas embaralhadas, cache do RoPE, testes de equivalência e de gradiente). *Implementado em rascunho; falta validar no CI.*
 
 **D3. Corpus semente autoral com famílias de paráfrases e uma resposta fixa por intenção.** O portão comportamental exige acerto exato em TEST sorteado por hash. Custo: o modelo decora intenções. *Decidido como ponto de partida; ver T9.*
 
@@ -17,3 +17,7 @@ Formato: **o quê**, **por quê**, **status**. Decisões marcadas como *pendente
 **D7. Direitos do corpus semente.** Escrito para o projeto a pedido do proprietário e declarado `OWNER_CREATED`. *Pendente: confirmação do Kellvyn.*
 
 **D8. O simulador em Python é só bancada de experimento.** Não entra no app, não substitui os testes em Kotlin e não é prova de comportamento no aparelho. *Decidido.*
+
+**D9. O treino em Kotlin precisa de lote e agenda de taxa, e o orçamento de passos deve contar passos do otimizador.** Medido no simulador: um passo por exemplo com taxa constante dá 39% em 20 épocas; lote 8 com aquecimento e queda dá 95% no mesmo número de épocas. O orçamento atual (100 mil, contado em tokens) só comporta ~5 épocas. *Proposto (T3b); falta implementar e medir em Kotlin.*
+
+**D10. Executor externo "Capy" (PRs #40 e #41) para recuperar o trabalho de engenharia por GitHub Actions.** Não entra no runtime do KN, mas é um serviço externo de agente de IA, o que pode contrariar "sem agentes de terceiros". Exige segredo e autorização de app externo. *Pendente: decisão do Kellvyn (T7).*
