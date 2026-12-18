@@ -28,23 +28,35 @@ internal class KellvynAgent(
     private val taskCheckpoints: KellvynTaskCheckpointRepository? = null,
     private val taskBroker: KellvynTaskBroker? = null,
     private val networkReadEnabled: () -> Boolean = { false },
-    private val specialistProfiles: KellvynSpecialistProfileRegistry = KellvynSpecialistProfileRegistry.default(),
+    /** Loaded only by the deprecated opt-in delegation path; the central kernel leaves this null. */
+    private val specialistProfiles: KellvynSpecialistProfileRegistry? = null,
     private val traceSessionFactory: () -> KellvynAgentLabTraceSession = {
         KellvynAgentLabTraceSession.create()
     },
     private val resourceSnapshotProvider: (suspend () -> KellvynResourceSnapshot)? = null
 ) {
     private val taskPlanner = KellvynTaskPlanner()
-    private val orchestrator = KellvynOrchestrator(
-        inference = inference,
-        tools = tools,
-        config = config,
-        skillRegistry = skillRegistry,
-        taskBroker = taskBroker,
-        networkReadEnabled = networkReadEnabled,
-        specialistProfiles = specialistProfiles,
-        resourceSnapshotProvider = resourceSnapshotProvider
-    )
+
+    /**
+     * Specialist orchestration is a legacy opt-in mode. The KN-004 central kernel forces
+     * allowDelegation=false/maxDelegations=0, so this object and its fourteen profiles are
+     * never constructed in the production single-brain path.
+     */
+    private val orchestrator: KellvynOrchestrator? =
+        if (config.allowDelegation && config.maxDelegations > 0) {
+            KellvynOrchestrator(
+                inference = inference,
+                tools = tools,
+                config = config,
+                skillRegistry = skillRegistry,
+                taskBroker = taskBroker,
+                networkReadEnabled = networkReadEnabled,
+                specialistProfiles = specialistProfiles ?: KellvynSpecialistProfileRegistry.default(),
+                resourceSnapshotProvider = resourceSnapshotProvider
+            )
+        } else {
+            null
+        }
 
     /** Restores only a fully validated, authenticated checkpoint chain. */
     suspend fun restoreTaskPlan(taskId: String): KellvynTaskCheckpointSnapshot? =
@@ -540,7 +552,7 @@ internal class KellvynAgent(
         traceSession: KellvynAgentLabTraceSession,
         conversationHistory: List<KellvynAgentMessage>
     ): KellvynAgentResult {
-        val orchestrationSession = orchestrator.newSession(traceSession)
+        val orchestrationSession = orchestrator?.newSession(traceSession)
         val normalizedGoal = goal.trim()
         if (normalizedGoal.isEmpty()) {
             return KellvynAgentResult.Failed("O objetivo da tarefa está vazio.", 0, 0)
@@ -749,7 +761,10 @@ internal class KellvynAgent(
                                 "resolva-o usando o próprio raciocínio e as ferramentas registradas."
                         )
                     } else {
-                        val outcome = orchestrationSession.dispatch(decision, step)
+                        val session = requireNotNull(orchestrationSession) {
+                            "A delegação foi habilitada sem inicializar o componente legado correspondente."
+                        }
+                        val outcome = session.dispatch(decision, step)
                         messages += outcome.asObservation(config.maxObservationChars)
                     }
                 }
