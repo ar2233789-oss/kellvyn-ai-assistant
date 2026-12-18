@@ -49,6 +49,37 @@ jobs:
         working-directory: android
         run: gradle -Pandroid.useAndroidX=true :app:testDebugUnitTest --no-daemon --stacktrace
 
+      - name: Print failed unit-test details
+        if: always()
+        working-directory: android
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          root = Path("app/build/test-results/testDebugUnitTest")
+          files = sorted(root.glob("TEST-*.xml")) if root.exists() else []
+          failures = 0
+          for file in files:
+              try:
+                  suite = ET.parse(file).getroot()
+              except ET.ParseError as error:
+                  print(f"UNREADABLE {file}: {error}")
+                  continue
+              for case in suite.iter("testcase"):
+                  for result in list(case):
+                      if result.tag not in ("failure", "error"):
+                          continue
+                      failures += 1
+                      print(f"FAILED {case.attrib.get('classname')}::{case.attrib.get('name')}")
+                      print(f"  {result.attrib.get('message', '')}")
+                      detail = (result.text or "").strip()
+                      if detail:
+                          print(detail[:6000])
+          print(f"FAILED TEST CASE DETAILS: {failures}")
+          PY
+
       - name: Assemble native debug APK
         working-directory: android
         run: gradle -Pandroid.useAndroidX=true :app:assembleDebug --no-daemon --stacktrace
