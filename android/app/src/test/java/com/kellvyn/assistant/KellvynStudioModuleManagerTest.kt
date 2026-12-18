@@ -69,7 +69,15 @@ class KellvynStudioModuleManagerTest {
     @Test
     fun capabilityToolAdapterLoadsModuleLazilyAndUsesOnlyOneResourceAdmission() = runBlocking {
         var factoryCalls = 0
-        val manager = manager()
+        var snapshotCalls = 0
+        val broker = KellvynTaskBroker(
+            governor = KellvynResourceGovernor(),
+            queueWaitMillis = 100L
+        ) {
+            snapshotCalls++
+            snapshot()
+        }
+        val manager = manager(broker)
         manager.register(definition(factoryCalls = { factoryCalls++ }))
 
         val adapters = manager.toolsForCapabilities(setOf(KellvynStudioCapability.CODE_NAVIGATION))
