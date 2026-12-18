@@ -90,7 +90,8 @@ class KellvynStudioModuleManagerTest {
         assertTrue(result.success)
         assertEquals("ok", result.content)
         assertEquals(1, factoryCalls)
-        assertEquals(1, snapshotCalls)
+        // One broker admission deliberately samples before waiting and again before execution.
+        assertEquals(2, snapshotCalls)
         // The adapter releases its lease as soon as the tool completes.
         assertEquals(0, manager.activeLeaseCount("code-navigation"))
     }
