@@ -37,7 +37,7 @@ class KellvynAutomationToolsTest {
         assertTrue(result.success)
         assertEquals(60_000L, scheduledDelay)
         assertTrue(result.content.contains("task_id=scheduled-task-1"))
-        assertTrue(result.content.contains("handler=resource_snapshot_probe"))
+        assertTrue(result.content.contains("handler=${KellvynResourceSnapshotTaskHandler.HANDLER_ID}"))
         assertEquals(KellvynToolRisk.APPEND_ONLY_TASK_CREATE, tool.spec.risk)
         assertEquals(
             setOf(KellvynStudioCapability.WORKFLOW_AUTOMATION),
