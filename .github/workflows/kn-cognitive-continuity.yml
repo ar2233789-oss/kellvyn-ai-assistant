@@ -1,6 +1,9 @@
 name: KN cognitive continuity tests
 
 on:
+  pull_request:
+    branches:
+      - kn004-core-reconciled-20261216
   push:
     branches:
       - experiment/kn-cognitive-continuity-20261202
