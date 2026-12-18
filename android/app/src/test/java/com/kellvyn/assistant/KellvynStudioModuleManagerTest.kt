@@ -42,14 +42,16 @@ class KellvynStudioModuleManagerTest {
         assertEquals(setOf("code-navigation"), manager.loadedModuleIds())
 
         first.close()
-        assertEquals(1, manager.trimIdleModules(KellvynCachePressure.CRITICAL))
+        // Transient caches are trimmed even while a lease is active, but the module stays loaded.
+        assertEquals(0, manager.trimIdleModules(KellvynCachePressure.CRITICAL))
         assertEquals(0, closeCalls)
-        assertEquals(0, trimCalls)
+        assertEquals(1, trimCalls)
+        assertEquals(setOf("code-navigation"), manager.loadedModuleIds())
 
         second.close()
         assertEquals(1, manager.trimIdleModules(KellvynCachePressure.CRITICAL))
         assertEquals(1, closeCalls)
-        assertEquals(1, trimCalls)
+        assertEquals(2, trimCalls)
         assertTrue(manager.loadedModuleIds().isEmpty())
     }
 
