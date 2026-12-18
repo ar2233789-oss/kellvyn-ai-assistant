@@ -433,8 +433,8 @@ class KellvynJsonlCorpusReaderTest {
 
     @Test
     fun refusesAStreamThatExceedsTheDeclaredByteLimitWithoutReadingAnotherBuffer() {
-        val source = (0 until 3).joinToString("\n", postfix = "\n")
-            .toByteArray(Charsets.UTF_8)
+        // The source must actually exceed the 64-byte budget to exercise the bounded reader.
+        val source = ByteArray(128) { 'x'.code.toByte() }
         var consumedBytes = 0
         val input = object : ByteArrayInputStream(source) {
             override fun read(): Int {
