@@ -85,8 +85,8 @@ class KellvynBotOperationsStudioTest {
                         enabled = true,
                         tokenConfigured = true,
                         lastStatus = "Conectado",
-                        lastStatusAtMillis = 900_000L,
-                        lastHeartbeatAtMillis = 900_000L
+                        lastStatusAtMillis = 950_000L,
+                        lastHeartbeatAtMillis = 950_000L
                     )
                 )
             },
