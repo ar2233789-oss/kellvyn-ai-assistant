@@ -1247,7 +1247,7 @@ internal class KellvynMultiBlockTransformer private constructor(
         val headDim = d / h
         val length = contextTokenIds.size
         val gradients = zeroParameters(config)
-        val dLayerOutput = Array(length) { FloatArray(d) }
+        var dLayerOutput = Array(length) { FloatArray(d) }
         val probabilitiesByPosition = pass.probabilitiesByPosition
         val targetScale = 1.0f / targetPositions.size.toFloat()
 
