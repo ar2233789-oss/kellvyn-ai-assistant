@@ -45,6 +45,13 @@ jobs:
         with:
           gradle-version: '8.13'
 
+      - name: Generate deterministic KN-004 seed corpus
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/kn-lab/gen_corpus.py tools/kn-lab/kn_seed_pt_v1.jsonl
+          echo "KN004_CORPUS_PATH=$GITHUB_WORKSPACE/tools/kn-lab/kn_seed_pt_v1.jsonl" >> "$GITHUB_ENV"
+
       - name: Compile all Kotlin sources and run unit tests
         working-directory: android
         run: gradle -Pandroid.useAndroidX=true :app:testDebugUnitTest --no-daemon --stacktrace
