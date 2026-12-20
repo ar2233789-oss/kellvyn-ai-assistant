@@ -71,6 +71,15 @@ jobs:
         working-directory: android
         run: gradle -Pandroid.useAndroidX=true :app:testDebugUnitTest --no-daemon --stacktrace
 
+      - name: Publish Kotlin unit-test XML reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kn004-kotlin-test-reports
+          path: android/app/build/test-results/testDebugUnitTest/**/*.xml
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Print failed unit-test details
         if: always()
         working-directory: android
