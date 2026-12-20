@@ -62,7 +62,7 @@ class KellvynMultiBlockTrainingPipelineTest {
             }
             val decoded = trained.tokenizer.decode(generated.toIntArray()).trim()
             when (val decision = com.kellvyn.assistant.KellvynMultiBlockDecisionDecoder.decode(decoded)) {
-                is com.kellvyn.assistant.KellvynModelDecision.Final -> decision.answer
+                is com.kellvyn.assistant.KellvynModelDecision.Final -> decision.text
                 else -> ""
             }
         }
