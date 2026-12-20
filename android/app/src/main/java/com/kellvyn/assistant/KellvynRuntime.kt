@@ -1004,7 +1004,7 @@ internal class KellvynRuntime(context: Context) {
                     return@launch
                 }
                 // Release the benchmark loader before loading the same weights into the
-                // central tool-calling engine; never keep two inference copies resident.
+                // central Q/A inference engine; never keep two inference copies resident.
                 neuralChatRuntime.unload()
                 val kernel = withContext(Dispatchers.IO) {
                     createOwnMultiBlockCognitiveKernel()
@@ -1015,7 +1015,7 @@ internal class KellvynRuntime(context: Context) {
                     return@launch
                 }
                 centralKernel = kernel
-                initializationDetail = "KN-004 aprovado e carregado para a conversa principal."
+                initializationDetail = "KN-004 Q/A aprovado e carregado. Ferramentas e planos aguardam treinamento do protocolo."
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -1054,7 +1054,7 @@ internal class KellvynRuntime(context: Context) {
         }
         activeReplyJob = chatScope.launch {
             try {
-                listener.onStatus("KN-004: planejando e executando com ferramentas locais...")
+                listener.onStatus("KN-004: gerando uma resposta local...")
                 var effectivePrompt = prompt
                 if (attachmentUri != null) {
                     val taskId = "chat-${System.currentTimeMillis()}"
