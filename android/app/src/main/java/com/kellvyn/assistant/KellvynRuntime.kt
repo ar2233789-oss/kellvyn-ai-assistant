@@ -727,7 +727,6 @@ internal class KellvynRuntime(context: Context) {
             taskCheckpoints = taskCheckpointRepository,
             taskBroker = taskBroker,
             networkReadEnabled = { KellvynWebAccessGate.isEnabled(appContext) },
-            specialistProfiles = activeSpecialistProfileRegistry(),
             traceSessionFactory = {
                 KellvynAgentLabTraceSession.create(agentLabTraceRecorder)
             },
