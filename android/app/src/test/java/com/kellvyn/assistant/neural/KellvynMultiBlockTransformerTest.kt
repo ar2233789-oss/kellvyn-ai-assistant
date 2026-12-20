@@ -133,7 +133,7 @@ class KellvynMultiBlockTransformerTest {
             contextTokenIds = context,
             targetPositions = positions,
             targetTokenIds = completion,
-            epsilon = 0.005,
+            epsilon = 0.01,
             maxCoordinatesPerGroup = 2
         )
         assertTrue(check.checkedParameters > 0)
