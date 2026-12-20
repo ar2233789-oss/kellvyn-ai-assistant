@@ -47,7 +47,7 @@ class KellvynJsonlCorpusReaderTest {
         assertEquals(20261120L, first.report.configuredSeed)
         assertEquals(0.003f, first.report.configuredLearningRate, 0.0f)
         assertEquals(0.01f, first.report.configuredWeightDecay, 0.0f)
-        assertEquals(2_000_000L, first.report.configuredMaxTrainingSteps)
+        assertEquals(3_000_000L, first.report.configuredMaxTrainingSteps)
         assertEquals(300L, first.report.totalLines)
         assertEquals(300L, first.report.validRecords)
         assertEquals(

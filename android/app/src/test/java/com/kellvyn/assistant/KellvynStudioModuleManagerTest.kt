@@ -8,6 +8,15 @@ import org.junit.Test
 
 class KellvynStudioModuleManagerTest {
     @Test
+    fun androidBuildStatusManifestDeclaresEveryCapabilityUsedByItsTools() {
+        val manifest = KellvynAndroidBuildStatusStudio.MANIFEST
+        assertTrue(manifest.toolSpecs.isNotEmpty())
+        assertTrue(manifest.toolSpecs.all { spec ->
+            spec.capabilities.isNotEmpty() && spec.capabilities.all { it in manifest.capabilities }
+        })
+    }
+
+    @Test
     fun registrationIsMetadataOnlyAndDoesNotConstructTheEngine() = runBlocking {
         var factoryCalls = 0
         val manager = manager()

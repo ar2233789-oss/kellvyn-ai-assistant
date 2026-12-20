@@ -25,7 +25,18 @@ class KellvynMultiBlockTrainingPipelineTest {
             KellvynJsonlCorpusReader.read(input, config = config)
         }
         assertEquals(768L, selection.report.validRecords)
-        assertEquals(768, selection.examples.size)
+        assertEquals(
+            "O seletor precisa preservar os 768 exemplos autorizados; " +
+                "selecionados=${selection.examples.size}, " +
+                "train=${selection.report.selectedTrain}, " +
+                "valid=${selection.report.selectedValidation}, " +
+                "test=${selection.report.selectedTest}, " +
+                "budget=${selection.report.trainingTargetTokenUpperBound}/" +
+                "${config.maxTotalTrainingSteps / config.epochsPerExample}, " +
+                "reasons=${selection.report.reasons}",
+            768,
+            selection.examples.size
+        )
         assertTrue(
             "A auditoria do corpus integral recusou o treino: ${selection.report.reasons}",
             selection.report.readyForTraining
