@@ -44,7 +44,7 @@ class KellvynCognitiveKernelTest {
         assertTrue(engine.histories[1].any {
             it.source == "central-policy" &&
                 it.trust == KellvynTrustLevel.UNTRUSTED &&
-                it.content.contains("inteligência central")
+                it.content.contains("cérebro central")
         })
         assertFalse(engine.histories.any { history ->
             history.any { it.source.startsWith("specialist:") }
