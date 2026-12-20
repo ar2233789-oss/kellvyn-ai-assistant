@@ -15,7 +15,7 @@ import kotlinx.coroutines.withTimeout
  * inference backend must implement KellvynInferenceEngine. Keeping this boundary
  * explicit prevents a runtime or a downloaded model from being mistaken for Kellvyn.
  */
-internal class KellvynAgent(
+internal class KellvynCentralExecutionEngine(
     private val inference: KellvynInferenceEngine,
     private val tools: KellvynToolRegistry,
     private val authorization: KellvynToolAuthorization = ReadOnlyKellvynAuthorization,
@@ -1632,3 +1632,7 @@ internal sealed class KellvynAgentResult {
         override val toolCalls: Int = state.attempts.values.sum()
     }
 }
+
+
+/** Compatibility alias for existing integrations during the KN-004 migration. */
+internal typealias KellvynAgent = KellvynCentralExecutionEngine
