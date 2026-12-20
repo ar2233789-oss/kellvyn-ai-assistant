@@ -5,11 +5,71 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.Assume.assumeTrue
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.FilterInputStream
+import java.io.File
+import java.io.FileInputStream
 
 class KellvynMultiBlockTrainingPipelineTest {
+    @Test
+    fun generatedSeedCorpusTrainsAndPassesBothKn004GatesInKotlin() {
+        val corpusPath = System.getenv("KN004_CORPUS_PATH")
+        assumeTrue("O corpus integral é gerado somente no workflow de validação.", !corpusPath.isNullOrBlank())
+        val corpus = File(requireNotNull(corpusPath))
+        assumeTrue("Corpus gerado não encontrado: $corpus", corpus.isFile)
+
+        val config = KellvynMultiBlockTrainingConfig()
+        val selection = FileInputStream(corpus).use { input ->
+            KellvynJsonlCorpusReader.read(input, config = config)
+        }
+        assertEquals(768L, selection.report.validRecords)
+        assertTrue(
+            "A auditoria do corpus integral recusou o treino: ${selection.report.reasons}",
+            selection.report.readyForTraining
+        )
+
+        val trained = KellvynMultiBlockTrainingPipeline.train(
+            examples = selection.examples,
+            config = config,
+            createdAtMillis = 1_800_000_900_001L
+        )
+        val numeric = KellvynMultiBlockTrainingQualityGate.evaluate(trained.manifest)
+        assertTrue(
+            "Gate numérico KN-004 falhou: ${numeric.reasons}; " +
+                "val inicial=${trained.manifest.initialValidationLoss}; " +
+                "val final=${trained.manifest.finalValidationLoss}; " +
+                "teste=${trained.manifest.heldOutTestLoss}; passos=${trained.model.trainingSteps}",
+            numeric.eligibleForProtocolBenchmark
+        )
+
+        val testExamples = selection.examples.filter { it.split == KellvynTrainingSplit.TEST }
+        val eos = requireNotNull(trained.tokenizer.endOfSequenceTokenId)
+        val behavioral = KellvynNeuralBehaviorBenchmark.evaluate(
+            modelFingerprint = trained.model.parameterFingerprint(),
+            examples = testExamples
+        ) { example ->
+            val session = trained.model.newGenerationSession(
+                trained.tokenizer.encode(example.prompt)
+            )
+            val generated = ArrayList<Int>()
+            for (step in 0 until 96) {
+                val token = session.predictNext()
+                if (token == eos) break
+                generated += token
+                session.appendToken(token)
+            }
+            trained.tokenizer.decode(generated.toIntArray()).trim()
+        }
+        assertTrue(
+            "Gate comportamental KN-004 falhou: ${behavioral.reasons}; " +
+                "exact=${behavioral.exactMatchRate}; F1=${behavioral.meanTokenF1}; " +
+                "amostras=${behavioral.sampleCount}",
+            behavioral.eligibleForIntegrationReview
+        )
+    }
+
     @Test
     fun trainsKn004OnlyWithTrainSplitAndRecordsDepthAndHeldOutMetrics() {
         val examples = sampleExamples()
