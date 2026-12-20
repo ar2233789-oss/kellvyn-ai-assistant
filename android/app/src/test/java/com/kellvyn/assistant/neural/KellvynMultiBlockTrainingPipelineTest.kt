@@ -119,8 +119,12 @@ class KellvynMultiBlockTrainingPipelineTest {
 
         val expectedSteps = examples
             .filter { it.split == KellvynTrainingSplit.TRAIN }
-            .sumOf {
-                (result.tokenizer.encode(it.completion).size.toLong() + 1L) *
+            .sumOf { example ->
+                val promptTokens = result.tokenizer.encode(example.prompt)
+                val completionTokens = result.tokenizer.encode(example.completion).size + 1
+                val sequenceFits = promptTokens.size.toLong() + completionTokens.toLong() - 1L <=
+                    config.contextLength.toLong()
+                (if (sequenceFits) 1L else completionTokens.toLong()) *
                     config.epochsPerExample.toLong()
             }
 
