@@ -149,13 +149,13 @@ class KellvynCognitiveKernelTest {
         val result = kernel.process("Execute todas as verificações diretamente.")
 
         assertTrue(result is KellvynAgentResult.Completed)
-        assertEquals(roles.size * 2, engine.histories.size)
-        assertTrue(engine.histories.any { history ->
-            history.any {
-                it.source == "central-policy" &&
-                    it.trust == KellvynTrustLevel.UNTRUSTED &&
-                    it.content.contains("Não existem agentes especialistas ativos")
-            }
+        // The first proposed delegation is rejected by the central kernel; the model
+        // then supplies its final answer. Remaining scripted specialist requests are unused.
+        assertEquals(2, engine.histories.size)
+        assertTrue(engine.histories[1].any {
+            it.source == "central-policy" &&
+                it.trust == KellvynTrustLevel.UNTRUSTED &&
+                it.content.contains("Não há agentes ou especialistas disponíveis")
         })
         assertFalse(engine.histories.any { history ->
             history.any { it.source.startsWith("specialist:") }
