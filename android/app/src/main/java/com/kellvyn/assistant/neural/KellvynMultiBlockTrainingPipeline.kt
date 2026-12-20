@@ -352,7 +352,7 @@ internal object KellvynMultiBlockTrainingPipeline {
         return KellvynMultiBlockTrainingResult(tokenizer, model, manifest)
     }
 
-    private fun scheduledLearningRate(
+    internal fun scheduledLearningRate(
         config: KellvynMultiBlockTrainingConfig,
         step: Long,
         totalSteps: Long

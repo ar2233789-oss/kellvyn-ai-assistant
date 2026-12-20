@@ -63,7 +63,6 @@ internal class KellvynMultiBlockInferenceEngine(
         val session = model.newGenerationSession(prefix)
         val generated = ArrayList<Int>(config.maxGenerationTokens)
         val generatedCounts = IntArray(tokenizer.vocabularySize)
-        var terminated = false
         for (index in 0 until config.maxGenerationTokens) {
             coroutine.ensureActive()
             val token = selectToken(
@@ -73,7 +72,6 @@ internal class KellvynMultiBlockInferenceEngine(
                 repetitionPenalty = config.repetitionPenalty
             )
             if (token == eos) {
-                terminated = true
                 break
             }
             generated += token

@@ -14,6 +14,18 @@ import java.io.FileInputStream
 
 class KellvynMultiBlockTrainingPipelineTest {
     @Test
+    fun warmupCosineScheduleHasLinearWarmupAndTenPercentFloor() {
+        val config = KellvynMultiBlockTrainingConfig(
+            learningRate = 0.003f,
+            learningRateSchedule = "WARMUP_COSINE"
+        )
+
+        assertEquals(0.0006f, KellvynMultiBlockTrainingPipeline.scheduledLearningRate(config, 0L, 100L), 1.0e-7f)
+        assertEquals(0.003f, KellvynMultiBlockTrainingPipeline.scheduledLearningRate(config, 4L, 100L), 1.0e-7f)
+        assertEquals(0.0003f, KellvynMultiBlockTrainingPipeline.scheduledLearningRate(config, 99L, 100L), 1.0e-7f)
+    }
+
+    @Test
     fun generatedSeedCorpusTrainsAndPassesBothKn004GatesInKotlin() {
         val corpusPath = System.getenv("KN004_CORPUS_PATH")
         assumeTrue("O corpus integral é gerado somente no workflow de validação.", !corpusPath.isNullOrBlank())
