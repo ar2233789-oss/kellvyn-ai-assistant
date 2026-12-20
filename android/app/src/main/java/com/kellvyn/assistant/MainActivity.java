@@ -2221,8 +2221,22 @@ public class MainActivity extends Activity {
             }
         }
 
-        void start() { if (!running) { running = true; h.post(frame); } }
+        void start() { if (!running) { running = true; h.removeCallbacks(frame); h.post(frame); } }
         void stop() { running = false; h.removeCallbacks(frame); }
+
+        @Override protected void onSizeChanged(
+                int width, int height, int oldWidth, int oldHeight) {
+            super.onSizeChanged(width, height, oldWidth, oldHeight);
+            if (width <= 0 || height <= 0) return;
+            // onResume can run before the first layout pass. If the first invalidate then
+            // reaches onDraw with zero dimensions, restart the frame loop after real sizing.
+            initialized = false;
+            if (running && !activeEffects.isEmpty()) {
+                h.removeCallbacks(frame);
+                h.post(frame);
+            }
+        }
+
         @Override protected void onDraw(Canvas c) {
             super.onDraw(c);
             if (getWidth() == 0 || getHeight() == 0) return;
