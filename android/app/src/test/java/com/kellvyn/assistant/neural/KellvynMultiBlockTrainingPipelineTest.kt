@@ -60,7 +60,11 @@ class KellvynMultiBlockTrainingPipelineTest {
                 generated += token
                 session.appendToken(token)
             }
-            trained.tokenizer.decode(generated.toIntArray()).trim()
+            val decoded = trained.tokenizer.decode(generated.toIntArray()).trim()
+            when (val decision = com.kellvyn.assistant.KellvynMultiBlockDecisionDecoder.decode(decoded)) {
+                is com.kellvyn.assistant.KellvynModelDecision.Final -> decision.answer
+                else -> ""
+            }
         }
         assertTrue(
             "Gate comportamental KN-004 falhou: ${behavioral.reasons}; " +
