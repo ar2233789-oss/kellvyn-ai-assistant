@@ -4,8 +4,8 @@ package com.kellvyn.assistant
  * The single central decision loop for Kellvyn.
  *
  * Tools, memory, planning and verification are capabilities owned by this kernel.
- * It deliberately disables specialist delegation: the neural model remains the only
- * decision-making intelligence, while registered tools are deterministic executors.
+ * No specialist coordinator is constructed or reachable from this execution path: the
+ * supplied neural model is the only decision-making intelligence and tools are executors.
  *
  * The central execution engine owns the task lifecycle directly. Compatibility aliases
  * remain only for older integrations outside this kernel; this kernel does not depend
