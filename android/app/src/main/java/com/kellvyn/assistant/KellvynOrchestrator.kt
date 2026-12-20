@@ -208,7 +208,6 @@ internal class KellvynOrchestrator(
             projectContextRetriever = null,
             activeProjectId = null,
             skillRegistry = skillRegistry,
-            specialistProfiles = specialistProfiles,
             taskCheckpoints = null,
             taskBroker = taskBroker,
             traceSessionFactory = {
