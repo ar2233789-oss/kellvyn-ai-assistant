@@ -625,6 +625,7 @@ jobs:
           # The plus menu must expose file selection, plugins and the web-access control.
           tap_desc "Anexos e Web"
           assert_text "Imagem ou arquivo"
+          assert_text "Treinar cérebro local (JSONL)"
           assert_text "Plugins"
           assert_text "Acesso à Web"
           WEB_BEFORE="$(read_web_pref)"
