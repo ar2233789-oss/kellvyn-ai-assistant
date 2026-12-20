@@ -137,7 +137,7 @@ class KellvynMultiBlockTransformerTest {
             maxCoordinatesPerGroup = 2
         )
         assertTrue(check.checkedParameters > 0)
-        assertTrue(check.maxRelativeError < 0.06, "sequence gradient error=${check.maxRelativeError}")
+        assertTrue("sequence gradient error=${check.maxRelativeError}", check.maxRelativeError < 0.06)
     }
 
     @Test
@@ -157,7 +157,7 @@ class KellvynMultiBlockTransformerTest {
 
         val after = model.evaluateCompletionLoss(prompt, completion)
         assertEquals(1L, model.trainingSteps)
-        assertTrue(after.isFinite() && after < before, "sequence loss did not decrease: $before -> $after")
+        assertTrue("sequence loss did not decrease: $before -> $after", after.isFinite() && after < before)
     }
 
     @Test
