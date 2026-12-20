@@ -280,7 +280,7 @@ class KellvynMultiBlockTrainingPipelineTest {
         val mobileTraining = KellvynMultiBlockTrainingConfig()
         assertEquals(2, mobileTraining.depth)
         assertEquals(50, mobileTraining.epochsPerExample)
-        assertEquals(2_000_000L, mobileTraining.maxTotalTrainingSteps)
+        assertEquals(3_000_000L, mobileTraining.maxTotalTrainingSteps)
         assertEquals(4, KellvynMultiBlockTrainingConfig(depth = 4).depth)
         assertEquals(8, KellvynMultiBlockTrainingConfig(depth = 8).depth)
         assertFalse(
