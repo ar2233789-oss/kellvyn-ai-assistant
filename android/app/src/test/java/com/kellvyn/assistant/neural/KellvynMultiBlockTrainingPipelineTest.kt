@@ -45,26 +45,34 @@ class KellvynMultiBlockTrainingPipelineTest {
         )
 
         val testExamples = selection.examples.filter { it.split == KellvynTrainingSplit.TEST }
-        val eos = requireNotNull(trained.tokenizer.endOfSequenceTokenId)
+        val inference = com.kellvyn.assistant.KellvynMultiBlockInferenceEngine(
+            trained.model,
+            trained.tokenizer,
+            com.kellvyn.assistant.KellvynMultiBlockInferenceEngine.Config(
+                maxGenerationTokens = 64
+            )
+        )
         val behavioral = KellvynNeuralBehaviorBenchmark.evaluate(
             modelFingerprint = trained.model.parameterFingerprint(),
             examples = testExamples
         ) { example ->
-            val session = trained.model.newGenerationSession(
-                trained.tokenizer.encode(example.prompt)
-            )
-            val generated = ArrayList<Int>()
-            for (step in 0 until 96) {
-                val token = session.predictNext()
-                if (token == eos) break
-                generated += token
-                session.appendToken(token)
+            val question = example.prompt
+                .removePrefix("Pergunta: ")
+                .removeSuffix(" Resposta:")
+            val decision = kotlinx.coroutines.runBlocking {
+                inference.next(
+                    history = listOf(
+                        com.kellvyn.assistant.KellvynAgentMessage(
+                            role = com.kellvyn.assistant.KellvynMessageRole.USER,
+                            trust = com.kellvyn.assistant.KellvynTrustLevel.USER_PROVIDED,
+                            source = "held-out-test",
+                            content = question
+                        )
+                    ),
+                    availableTools = emptyList()
+                )
             }
-            val decoded = trained.tokenizer.decode(generated.toIntArray()).trim()
-            when (val decision = com.kellvyn.assistant.KellvynMultiBlockDecisionDecoder.decode(decoded)) {
-                is com.kellvyn.assistant.KellvynModelDecision.Final -> decision.text
-                else -> ""
-            }
+            (decision as? com.kellvyn.assistant.KellvynModelDecision.Final)?.text ?: ""
         }
         assertTrue(
             "Gate comportamental KN-004 falhou: ${behavioral.reasons}; " +
