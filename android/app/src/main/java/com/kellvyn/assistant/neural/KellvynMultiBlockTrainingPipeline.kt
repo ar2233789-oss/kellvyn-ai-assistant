@@ -230,16 +230,21 @@ internal object KellvynMultiBlockTrainingPipeline {
         }
 
         val initialValidationLoss = meanCompletionLoss(validationEncoded)
-        for (example in trainEncoded) {
+        // An epoch is one complete pass over TRAIN. Do not finish all epochs for one
+        // completion before moving to the next: that creates a last-example-wins schedule.
+        for (epoch in 0 until config.epochsPerExample) {
             cancellationCheck()
-            model.trainCompletion(
-                promptTokenIds = example.prompt,
-                completionTokenIds = example.completion,
-                epochs = config.epochsPerExample,
-                learningRate = config.learningRate,
-                weightDecay = config.weightDecay,
-                cancellationCheck = cancellationCheck
-            )
+            for (example in trainEncoded) {
+                cancellationCheck()
+                model.trainCompletion(
+                    promptTokenIds = example.prompt,
+                    completionTokenIds = example.completion,
+                    epochs = 1,
+                    learningRate = config.learningRate,
+                    weightDecay = config.weightDecay,
+                    cancellationCheck = cancellationCheck
+                )
+            }
         }
         cancellationCheck()
         val finalValidationLoss = meanCompletionLoss(validationEncoded)

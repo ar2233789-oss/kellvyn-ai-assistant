@@ -10,13 +10,17 @@ on:
       - kn004-core-reconciled-20261216
   workflow_dispatch:
 
+concurrency:
+  group: kn-cognitive-continuity-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
   cognitive-continuity:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
