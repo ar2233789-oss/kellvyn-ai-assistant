@@ -89,6 +89,34 @@ class KellvynMultiBlockTransformerTest {
     }
 
     @Test
+    fun oneCompletionEpochMatchesTheSinglePassOfTheReportedTrainingApi() {
+        val tokenizer = smallTokenizer()
+        val config = smallConfig(tokenizer, depth = 2)
+        val epochModel = KellvynMultiBlockTransformer.create(config)
+        val reportModel = KellvynMultiBlockTransformer.create(config)
+        val prompt = tokenizer.encode("Pergunta: responda B. Resposta:")
+        val completion = tokenizer.encode("B")
+
+        epochModel.trainCompletionEpoch(
+            promptTokenIds = prompt,
+            completionTokenIds = completion,
+            learningRate = 0.004f,
+            weightDecay = 0.0f
+        )
+        val report = reportModel.trainCompletion(
+            promptTokenIds = prompt,
+            completionTokenIds = completion,
+            epochs = 1,
+            learningRate = 0.004f,
+            weightDecay = 0.0f
+        )
+
+        assertEquals(completion.size.toLong(), epochModel.trainingSteps)
+        assertEquals(report.totalSteps, epochModel.trainingSteps)
+        assertEquals(reportModel.parameterFingerprint(), epochModel.parameterFingerprint())
+    }
+
+    @Test
     fun twoBlockTrainingReducesCompletionLossAndUpdatesBothBlocks() {
         val tokenizer = smallTokenizer()
         val model = KellvynMultiBlockTransformer.create(smallConfig(tokenizer, depth = 2))

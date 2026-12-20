@@ -236,10 +236,9 @@ internal object KellvynMultiBlockTrainingPipeline {
             cancellationCheck()
             for (example in trainEncoded) {
                 cancellationCheck()
-                model.trainCompletion(
+                model.trainCompletionEpoch(
                     promptTokenIds = example.prompt,
                     completionTokenIds = example.completion,
-                    epochs = 1,
                     learningRate = config.learningRate,
                     weightDecay = config.weightDecay,
                     cancellationCheck = cancellationCheck

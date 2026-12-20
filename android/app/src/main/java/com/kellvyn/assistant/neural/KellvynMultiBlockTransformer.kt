@@ -554,21 +554,57 @@ internal class KellvynMultiBlockTransformer private constructor(
         cancellationCheck?.invoke()
         val initialLoss = evaluateCompletionLoss(promptTokenIds, completionTokenIds)
         repeat(epochs) {
-            for (index in completionTokenIds.indices) {
-                if (index and 15 == 0) cancellationCheck?.invoke()
-                trainOne(
-                    contextFor(promptTokenIds, completionTokenIds, index),
-                    completionTokenIds[index],
-                    learningRate,
-                    weightDecay
-                )
-            }
+            trainCompletionPassValidated(
+                promptTokenIds, completionTokenIds, learningRate, weightDecay, cancellationCheck
+            )
         }
         cancellationCheck?.invoke()
         val finalLoss = evaluateCompletionLoss(promptTokenIds, completionTokenIds)
         return TrainingReport(
             initialLoss, finalLoss, completionTokenIds.size, epochs, trainingSteps
         )
+    }
+
+    /**
+     * Executes one TRAIN-example epoch without calculating per-example report losses.
+     * The corpus pipeline measures validation loss once before/after the full schedule.
+     */
+    internal fun trainCompletionEpoch(
+        promptTokenIds: IntArray,
+        completionTokenIds: IntArray,
+        learningRate: Float = 0.003f,
+        weightDecay: Float = DEFAULT_WEIGHT_DECAY,
+        cancellationCheck: (() -> Unit)? = null
+    ) {
+        validateCompletion(promptTokenIds, completionTokenIds)
+        check(hasTrainingState()) {
+            "Treinamento KN-004 indisponível: o modelo foi carregado em modo somente inferência."
+        }
+        require(completionTokenIds.size.toLong() <= MAX_TRAINING_STEPS_PER_CALL)
+        validateOptimizerArguments(learningRate, weightDecay)
+        cancellationCheck?.invoke()
+        trainCompletionPassValidated(
+            promptTokenIds, completionTokenIds, learningRate, weightDecay, cancellationCheck
+        )
+        cancellationCheck?.invoke()
+    }
+
+    private fun trainCompletionPassValidated(
+        promptTokenIds: IntArray,
+        completionTokenIds: IntArray,
+        learningRate: Float,
+        weightDecay: Float,
+        cancellationCheck: (() -> Unit)?
+    ) {
+        for (index in completionTokenIds.indices) {
+            if (index and 15 == 0) cancellationCheck?.invoke()
+            trainOne(
+                contextFor(promptTokenIds, completionTokenIds, index),
+                completionTokenIds[index],
+                learningRate,
+                weightDecay
+            )
+        }
     }
 
     internal fun checkGradients(
