@@ -40,7 +40,7 @@ internal class KellvynMultiBlockTransformer private constructor(
         val headCount: Int = 4,
         val feedForwardSize: Int = 64,
         val depth: Int = 2,
-        val seed: Long = 20261120L
+        val seed: Long = 7L
     ) {
         init {
             require(vocabularySize in 256..8192)
@@ -91,7 +91,7 @@ internal class KellvynMultiBlockTransformer private constructor(
                         4L * embedding * embedding + 4L * embedding +
                             3L * embedding * feedForward
                     )
-            val weightsMomentsAndGradients = parameterCount * 16L
+            val weightsMomentsAndGradients = parameterCount * 20L
             val attentionMaps = layers * headCount.toLong() *
                 contextLength.toLong() * contextLength.toLong() * 4L
             val activationBuffers = layers * contextLength.toLong() *
@@ -627,6 +627,64 @@ internal class KellvynMultiBlockTransformer private constructor(
                 promptTokenIds, completionTokenIds, learningRate, weightDecay, cancellationCheck
             )
         }
+        cancellationCheck?.invoke()
+    }
+
+    /**
+     * Mini-lote teacher-forcing: calcula a média dos gradientes de cada completion
+     * antes de um único update AdamW. Cada amostra mantém a loss média sobre seus
+     * próprios tokens, depois as amostras recebem peso igual no mini-lote.
+     */
+    internal fun trainCompletionSequenceBatch(
+        examples: List<Pair<IntArray, IntArray>>,
+        learningRate: Float = 0.003f,
+        weightDecay: Float = DEFAULT_WEIGHT_DECAY,
+        cancellationCheck: (() -> Unit)? = null
+    ) {
+        require(examples.size in 1..64)
+        check(hasTrainingState()) {
+            "Treinamento KN-004 indisponível: o modelo foi carregado em modo somente inferência."
+        }
+        validateOptimizerArguments(learningRate, weightDecay)
+        val accumulated = zeroParameters(config)
+        val accumulatedArrays = accumulated.arrays()
+        cancellationCheck?.invoke()
+
+        for ((promptTokenIds, completionTokenIds) in examples) {
+            cancellationCheck?.invoke()
+            validateCompletion(promptTokenIds, completionTokenIds)
+            require(
+                promptTokenIds.size.toLong() + completionTokenIds.size.toLong() - 1L <=
+                    config.contextLength.toLong()
+            ) {
+                "A amostra do mini-lote excede a janela de contexto KN-004."
+            }
+            val context = promptTokenIds + completionTokenIds.copyOfRange(
+                0, completionTokenIds.lastIndex
+            )
+            val targetPositions = IntArray(completionTokenIds.size) { index ->
+                promptTokenIds.lastIndex + index
+            }
+            val sampleGradients = computeSequenceGradients(
+                context, targetPositions, completionTokenIds
+            ).arrays()
+            require(sampleGradients.size == accumulatedArrays.size)
+            for (groupIndex in accumulatedArrays.indices) {
+                val target = accumulatedArrays[groupIndex]
+                val source = sampleGradients[groupIndex]
+                require(target.size == source.size)
+                for (parameterIndex in target.indices) {
+                    target[parameterIndex] += source[parameterIndex]
+                }
+            }
+        }
+
+        val scale = 1.0f / examples.size.toFloat()
+        for (array in accumulatedArrays) {
+            for (index in array.indices) array[index] *= scale
+        }
+        cancellationCheck?.invoke()
+        applyGradients(accumulated, learningRate, weightDecay)
         cancellationCheck?.invoke()
     }
 
