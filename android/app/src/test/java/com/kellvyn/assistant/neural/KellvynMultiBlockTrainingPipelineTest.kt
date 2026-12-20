@@ -25,6 +25,7 @@ class KellvynMultiBlockTrainingPipelineTest {
             KellvynJsonlCorpusReader.read(input, config = config)
         }
         assertEquals(768L, selection.report.validRecords)
+        assertEquals(768, selection.examples.size)
         assertTrue(
             "A auditoria do corpus integral recusou o treino: ${selection.report.reasons}",
             selection.report.readyForTraining
