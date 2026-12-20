@@ -10,10 +10,10 @@ internal data class KellvynMultiBlockTrainingConfig(
     val depth: Int = 2,
     val seed: Long = 20261120L,
     val maxMerges: Int = 64,
-    val epochsPerExample: Int = 1,
+    val epochsPerExample: Int = 50,
     val learningRate: Float = 0.003f,
     val weightDecay: Float = 0.01f,
-    val maxTotalTrainingSteps: Long = 100_000L,
+    val maxTotalTrainingSteps: Long = 1_000_000L,
     /** Hard upper bound for estimated training working set before any model weights are allocated. */
     val maxTrainingWorkingSetBytes: Long = 128L * 1024L * 1024L
 ) {
