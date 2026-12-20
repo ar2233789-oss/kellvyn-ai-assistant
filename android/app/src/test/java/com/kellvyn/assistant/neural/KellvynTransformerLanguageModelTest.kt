@@ -46,7 +46,7 @@ class KellvynTransformerLanguageModelTest {
         assertTrue(report.checkedParametersByGroup.values.all { it >= 1 })
         assertEquals(report.checkedParametersByGroup.values.sum(), report.checkedParameters)
         assertTrue("absolute gradient error was ${report.maxAbsoluteError}", report.maxAbsoluteError < 0.004)
-        assertTrue("headCount=$headCount relative gradient error was ${report.maxRelativeError}", report.maxRelativeError < 0.06)
+        assertTrue("relative gradient error was ${report.maxRelativeError}", report.maxRelativeError < 0.06)
     }
 
     @Test
@@ -76,7 +76,7 @@ class KellvynTransformerLanguageModelTest {
             assertEquals(14, report.checkedParametersByGroup.size)
             assertTrue(report.checkedParametersByGroup.values.all { it in 1..3 })
             assertTrue("absolute gradient error was ${report.maxAbsoluteError}", report.maxAbsoluteError < 0.004)
-            assertTrue("relative gradient error was ${report.maxRelativeError}", report.maxRelativeError < 0.06)
+            assertTrue("headCount=$headCount relative gradient error was ${report.maxRelativeError}", report.maxRelativeError < 0.06)
         }
     }
 
