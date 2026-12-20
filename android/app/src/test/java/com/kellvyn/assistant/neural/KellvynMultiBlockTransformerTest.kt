@@ -117,6 +117,50 @@ class KellvynMultiBlockTransformerTest {
     }
 
     @Test
+    fun causalMultiTokenLossMatchesTokenLossAndItsGradientsMatchFiniteDifferences() {
+        val tokenizer = smallTokenizer()
+        val model = KellvynMultiBlockTransformer.create(smallConfig(tokenizer, depth = 2))
+        val prompt = tokenizer.encode("Pergunta: diga B. Resposta:")
+        val completion = tokenizer.encode("B azul")
+        val context = prompt + completion.copyOfRange(0, completion.lastIndex)
+        val positions = IntArray(completion.size) { prompt.lastIndex + it }
+
+        val sequenceLoss = model.evaluateSequenceLoss(context, positions, completion)
+        val tokenLoss = model.evaluateCompletionLoss(prompt, completion)
+        assertEquals(tokenLoss, sequenceLoss, 1.0e-6)
+
+        val check = model.checkSequenceGradients(
+            contextTokenIds = context,
+            targetPositions = positions,
+            targetTokenIds = completion,
+            epsilon = 0.005,
+            maxCoordinatesPerGroup = 2
+        )
+        assertTrue(check.checkedParameters > 0)
+        assertTrue(check.maxRelativeError < 0.06, "sequence gradient error=${check.maxRelativeError}")
+    }
+
+    @Test
+    fun causalSequenceEpochUsesOneAdamStepAndImprovesItsCompletionLoss() {
+        val tokenizer = smallTokenizer()
+        val model = KellvynMultiBlockTransformer.create(smallConfig(tokenizer, depth = 2))
+        val prompt = tokenizer.encode("Pergunta: diga B. Resposta:")
+        val completion = tokenizer.encode("B")
+        val before = model.evaluateCompletionLoss(prompt, completion)
+
+        model.trainCompletionSequenceEpoch(
+            promptTokenIds = prompt,
+            completionTokenIds = completion,
+            learningRate = 0.004f,
+            weightDecay = 0.0f
+        )
+
+        val after = model.evaluateCompletionLoss(prompt, completion)
+        assertEquals(1L, model.trainingSteps)
+        assertTrue(after.isFinite() && after < before, "sequence loss did not decrease: $before -> $after")
+    }
+
+    @Test
     fun twoBlockTrainingReducesCompletionLossAndUpdatesBothBlocks() {
         val tokenizer = smallTokenizer()
         val model = KellvynMultiBlockTransformer.create(smallConfig(tokenizer, depth = 2))
