@@ -575,7 +575,14 @@ jobs:
           nodes = [n for n in root.iter("node") if n.attrib.get(attr, "").strip().casefold() == expected
                    and n.attrib.get("clickable") == "true" and n.attrib.get("enabled", "true") == "true"]
           if not nodes:
-              print(f"Missing tappable control {mode}={value}", file=sys.stderr)
+              # Android PopupMenu and DocumentsUI sometimes expose the label as a non-clickable
+              # TextView inside a clickable row (or omit the row's clickability entirely).
+              # Tap the center of the exact visible label as a safe, deterministic fallback.
+              nodes = [n for n in root.iter("node") if n.attrib.get(attr, "").strip().casefold() == expected
+                       and n.attrib.get("enabled", "true") == "true"
+                       and n.attrib.get("bounds", "").startswith("[")]
+          if not nodes:
+              print(f"Missing visible control {mode}={value}", file=sys.stderr)
               sys.exit(2)
           bounds = nodes[0].attrib.get("bounds", "").replace("][", ",").strip("[]").split(",")
           if len(bounds) != 4: sys.exit(3)
