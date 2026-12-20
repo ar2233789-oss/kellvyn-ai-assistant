@@ -28,8 +28,6 @@ internal class KellvynCentralExecutionEngine(
     private val taskCheckpoints: KellvynTaskCheckpointRepository? = null,
     private val taskBroker: KellvynTaskBroker? = null,
     private val networkReadEnabled: () -> Boolean = { false },
-    /** Loaded only by the deprecated opt-in delegation path; the central kernel leaves this null. */
-    private val specialistProfiles: KellvynSpecialistProfileRegistry? = null,
     private val traceSessionFactory: () -> KellvynAgentLabTraceSession = {
         KellvynAgentLabTraceSession.create()
     },
@@ -37,30 +35,8 @@ internal class KellvynCentralExecutionEngine(
 ) {
     private val taskPlanner = KellvynTaskPlanner()
 
-    /** Diagnostic contract: false for the KN-004 single-brain runtime. */
-    internal val legacyOrchestrationEnabled: Boolean
-        get() = orchestrator != null
-
-    /**
-     * Specialist orchestration is a legacy opt-in mode. The KN-004 central kernel forces
-     * allowDelegation=false/maxDelegations=0, so this object and its fourteen profiles are
-     * never constructed in the production single-brain path.
-     */
-    private val orchestrator: KellvynOrchestrator? =
-        if (config.allowDelegation && config.maxDelegations > 0) {
-            KellvynOrchestrator(
-                inference = inference,
-                tools = tools,
-                config = config,
-                skillRegistry = skillRegistry,
-                taskBroker = taskBroker,
-                networkReadEnabled = networkReadEnabled,
-                specialistProfiles = specialistProfiles ?: KellvynSpecialistProfileRegistry.default(),
-                resourceSnapshotProvider = resourceSnapshotProvider
-            )
-        } else {
-            null
-        }
+    /** The central runtime has no specialist/orchestrator dependency, regardless of legacy flags. */
+    internal val legacyOrchestrationEnabled: Boolean = false
 
     /** Restores only a fully validated, authenticated checkpoint chain. */
     suspend fun restoreTaskPlan(taskId: String): KellvynTaskCheckpointSnapshot? =
@@ -556,7 +532,6 @@ internal class KellvynCentralExecutionEngine(
         traceSession: KellvynAgentLabTraceSession,
         conversationHistory: List<KellvynAgentMessage>
     ): KellvynAgentResult {
-        val orchestrationSession = orchestrator?.newSession(traceSession)
         val normalizedGoal = goal.trim()
         if (normalizedGoal.isEmpty()) {
             return KellvynAgentResult.Failed("O objetivo da tarefa está vazio.", 0, 0)
@@ -756,21 +731,13 @@ internal class KellvynCentralExecutionEngine(
 
             when (decision) {
                 is KellvynModelDecision.Delegate -> {
-                    if (!config.allowDelegation || config.maxDelegations == 0) {
-                        messages += observation(
-                            source = "central-policy",
-                            success = false,
-                            content = "Delegação recusada: Kellvyn opera como uma única inteligência central. " +
-                                "Não existem agentes especialistas ativos neste modo. Reavalie o problema e " +
-                                "resolva-o usando o próprio raciocínio e as ferramentas registradas."
-                        )
-                    } else {
-                        val session = requireNotNull(orchestrationSession) {
-                            "A delegação foi habilitada sem inicializar o componente legado correspondente."
-                        }
-                        val outcome = session.dispatch(decision, step)
-                        messages += outcome.asObservation(config.maxObservationChars)
-                    }
+                    messages += observation(
+                        source = "central-policy",
+                        success = false,
+                        content = "Delegação recusada: o cérebro central executa o trabalho diretamente. " +
+                            "Não há agentes ou especialistas disponíveis. Reavalie o problema e continue " +
+                            "usando o próprio raciocínio e as ferramentas determinísticas registradas."
+                    )
                 }
 
                 is KellvynModelDecision.Plan -> {
