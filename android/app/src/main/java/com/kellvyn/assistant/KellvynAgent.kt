@@ -9,11 +9,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 /**
- * Backend-independent orchestration core for the private Kellvyn agent.
+ * Backend-independent central execution engine for the KN-004 cognitive kernel.
  *
- * This class is the agent's control loop, not a neural model. A separately selected
- * inference backend must implement KellvynInferenceEngine. Keeping this boundary
- * explicit prevents a runtime or a downloaded model from being mistaken for Kellvyn.
+ * This is deterministic control flow around the single supplied neural inference engine.
+ * It owns task state, tools, memory, planning and verification, but never creates or calls
+ * a specialist, sub-agent, or secondary intelligence.
  */
 internal class KellvynCentralExecutionEngine(
     private val inference: KellvynInferenceEngine,
