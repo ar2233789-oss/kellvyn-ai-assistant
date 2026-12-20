@@ -117,6 +117,55 @@ class KellvynMultiBlockTransformerTest {
     }
 
     @Test
+    fun teacherForcingBatchOfOneMatchesTheSingleSequenceAdamUpdate() {
+        val tokenizer = smallTokenizer()
+        val config = smallConfig(tokenizer, depth = 2)
+        val sequenceModel = KellvynMultiBlockTransformer.create(config)
+        val batchModel = KellvynMultiBlockTransformer.create(config)
+        val prompt = tokenizer.encode("Pergunta: responda B. Resposta:")
+        val completion = tokenizer.encode("B azul")
+
+        sequenceModel.trainCompletionSequenceEpoch(
+            promptTokenIds = prompt,
+            completionTokenIds = completion,
+            learningRate = 0.003f,
+            weightDecay = 0.01f
+        )
+        batchModel.trainCompletionSequenceBatch(
+            examples = listOf(prompt to completion),
+            learningRate = 0.003f,
+            weightDecay = 0.01f
+        )
+
+        assertEquals(1L, sequenceModel.trainingSteps)
+        assertEquals(sequenceModel.trainingSteps, batchModel.trainingSteps)
+        assertEquals(sequenceModel.parameterFingerprint(), batchModel.parameterFingerprint())
+    }
+
+    @Test
+    fun teacherForcingMiniBatchAveragesExamplesIntoOneOptimizerUpdate() {
+        val tokenizer = smallTokenizer()
+        val model = KellvynMultiBlockTransformer.create(smallConfig(tokenizer, depth = 2))
+        val initial = model.parameterFingerprint()
+        val firstPrompt = tokenizer.encode("Pergunta: capital do Pará. Resposta:")
+        val firstAnswer = tokenizer.encode("Belém")
+        val secondPrompt = tokenizer.encode("Pergunta: capital do Brasil. Resposta:")
+        val secondAnswer = tokenizer.encode("Brasília")
+
+        model.trainCompletionSequenceBatch(
+            examples = listOf(
+                firstPrompt to firstAnswer,
+                secondPrompt to secondAnswer
+            ),
+            learningRate = 0.003f,
+            weightDecay = 0.01f
+        )
+
+        assertEquals(1L, model.trainingSteps)
+        assertTrue(initial != model.parameterFingerprint())
+    }
+
+    @Test
     fun causalMultiTokenLossMatchesTokenLossAndItsGradientsMatchFiniteDifferences() {
         val tokenizer = smallTokenizer()
         val model = KellvynMultiBlockTransformer.create(smallConfig(tokenizer, depth = 2))

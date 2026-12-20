@@ -61,6 +61,57 @@ class KellvynMultiBlockInferenceEngineTest {
     }
 
     @Test
+    fun boundedGenerationCanReturnNaturalTextWithoutAnEosToken() {
+        val tokenizer = KellvynBpeTokenizer.train(listOf("resposta limitada"), maxMerges = 0)
+        val model = KellvynMultiBlockTransformer.create(
+            KellvynMultiBlockTransformer.Config(
+                vocabularySize = tokenizer.vocabularySize,
+                contextLength = 32,
+                embeddingSize = 8,
+                headCount = 1,
+                feedForwardSize = 12,
+                depth = 1
+            )
+        )
+        val engine = KellvynMultiBlockInferenceEngine(model, tokenizer)
+        val generated = tokenizer.encode("resposta limitada").filter {
+            it != tokenizer.endOfSequenceTokenId
+        }
+
+        assertEquals(
+            KellvynModelDecision.Final("resposta limitada"),
+            engine.decodeGeneratedTokens(generated)
+        )
+        assertEquals(96, KellvynMultiBlockInferenceEngine.Config().maxGenerationTokens)
+    }
+
+    @Test
+    fun greedySelectionAppliesReferenceTemperatureAndRepetitionPenalty() {
+        val tokenizer = KellvynBpeTokenizer.train(listOf("a b"), maxMerges = 0)
+        val model = KellvynMultiBlockTransformer.create(
+            KellvynMultiBlockTransformer.Config(
+                vocabularySize = tokenizer.vocabularySize,
+                contextLength = 32,
+                embeddingSize = 8,
+                headCount = 1,
+                feedForwardSize = 12,
+                depth = 1
+            )
+        )
+        val engine = KellvynMultiBlockInferenceEngine(model, tokenizer)
+
+        assertEquals(
+            1,
+            engine.selectToken(
+                probabilities = floatArrayOf(0.7f, 0.3f),
+                generatedCounts = intArrayOf(1, 0),
+                temperature = 0.1f,
+                repetitionPenalty = 2.0f
+            )
+        )
+    }
+
+    @Test
     fun inferencePromptMatchesTheGeneratedSeedCorpusContract() {
         val samplePrompt = "Pergunta: qual é o número 7? Resposta:"
         val tokenizer = KellvynBpeTokenizer.train(listOf(samplePrompt), maxMerges = 0)

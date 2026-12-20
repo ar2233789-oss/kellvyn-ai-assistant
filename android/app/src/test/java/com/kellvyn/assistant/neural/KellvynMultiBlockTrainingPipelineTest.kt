@@ -61,7 +61,7 @@ class KellvynMultiBlockTrainingPipelineTest {
             trained.model,
             trained.tokenizer,
             com.kellvyn.assistant.KellvynMultiBlockInferenceEngine.Config(
-                maxGenerationTokens = 64
+                maxGenerationTokens = 96
             )
         )
         val behavioral = KellvynNeuralBehaviorBenchmark.evaluate(
@@ -117,16 +117,10 @@ class KellvynMultiBlockTrainingPipelineTest {
             createdAtMillis = 1_800_000_850_001L
         )
 
-        val expectedSteps = examples
-            .filter { it.split == KellvynTrainingSplit.TRAIN }
-            .sumOf { example ->
-                val promptTokens = result.tokenizer.encode(example.prompt)
-                val completionTokens = result.tokenizer.encode(example.completion).size + 1
-                val sequenceFits = promptTokens.size.toLong() + completionTokens.toLong() - 1L <=
-                    config.contextLength.toLong()
-                (if (sequenceFits) 1L else completionTokens.toLong()) *
-                    config.epochsPerExample.toLong()
-            }
+        val trainCount = examples.count { it.split == KellvynTrainingSplit.TRAIN }
+        val expectedSteps =
+            ((trainCount + config.batchSize - 1) / config.batchSize).toLong() *
+                config.epochsPerExample.toLong()
 
         assertEquals(2, result.model.config.depth)
         assertEquals(config.depth, result.manifest.depth)
@@ -135,6 +129,9 @@ class KellvynMultiBlockTrainingPipelineTest {
         assertEquals(config.headCount, result.manifest.headCount)
         assertEquals(config.feedForwardSize, result.manifest.feedForwardSize)
         assertEquals(result.tokenizer.vocabularySize, result.manifest.vocabularySize)
+        assertEquals(config.batchSize, result.manifest.batchSize)
+        assertEquals(config.shuffleSeed, result.manifest.shuffleSeed)
+        assertEquals(config.learningRateSchedule, result.manifest.learningRateSchedule)
         assertEquals(expectedSteps, result.model.trainingSteps)
         assertEquals(expectedSteps, result.manifest.totalTrainingSteps)
         assertNotNull(result.tokenizer.endOfSequenceTokenId)
