@@ -128,8 +128,8 @@ internal object KellvynMultiBlockDecisionDecoder {
         if (normalized.startsWith("KELLVYN/1")) {
             return when (val parsed = KellvynDecisionProtocol.parse(normalized)) {
                 is KellvynDecisionProtocol.ParseResult.Accepted -> {
-                    require(parsed.decision !is KellvynModelDecision.Delegate) {
-                        "O KN central não pode delegar decisões a outras inteligências."
+                    require(parsed.decision is KellvynModelDecision.Final) {
+                        "O checkpoint semente KN-004 ainda não foi treinado para decisões de ferramenta ou plano."
                     }
                     parsed.decision
                 }
@@ -139,7 +139,7 @@ internal object KellvynMultiBlockDecisionDecoder {
             }
         }
 
-        require(!normalized.contains('\\u0000')) {
+        require(!normalized.contains('\u0000')) {
             "A resposta neural KN-004 contém byte nulo."
         }
         require(normalized.toByteArray(Charsets.UTF_8).size <= 8_000) {
