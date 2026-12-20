@@ -13,7 +13,7 @@ internal data class KellvynMultiBlockTrainingConfig(
     val epochsPerExample: Int = 50,
     val learningRate: Float = 0.003f,
     val weightDecay: Float = 0.01f,
-    val maxTotalTrainingSteps: Long = 1_000_000L,
+    val maxTotalTrainingSteps: Long = 2_000_000L,
     /** Hard upper bound for estimated training working set before any model weights are allocated. */
     val maxTrainingWorkingSetBytes: Long = 128L * 1024L * 1024L
 ) {
@@ -29,7 +29,7 @@ internal data class KellvynMultiBlockTrainingConfig(
         require(epochsPerExample in 1..10_000)
         require(learningRate.isFinite() && learningRate in 0.000001f..0.05f)
         require(weightDecay.isFinite() && weightDecay in 0.0f..0.1f)
-        require(maxTotalTrainingSteps in 1..1_000_000L)
+        require(maxTotalTrainingSteps in 1..3_000_000L)
         require(maxTrainingWorkingSetBytes in 16L * 1024L * 1024L..1024L * 1024L * 1024L)
     }
 
