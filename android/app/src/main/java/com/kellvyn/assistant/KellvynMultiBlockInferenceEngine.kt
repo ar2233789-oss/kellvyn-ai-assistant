@@ -8,8 +8,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /**
- * Strict KELLVYN/1 inference adapter for the original KN-004 multi-block model.
- * This adapter does not enable the main chat or provide a fallback model.
+ * Single-turn Q/A inference adapter for the KN-004 seed checkpoint.
+ * Natural completions become final answers; structured tool/plan actions remain disabled
+ * until the model is trained and benchmarked on those protocol decisions.
  */
 internal class KellvynMultiBlockInferenceEngine(
     private val model: KellvynMultiBlockTransformer,
