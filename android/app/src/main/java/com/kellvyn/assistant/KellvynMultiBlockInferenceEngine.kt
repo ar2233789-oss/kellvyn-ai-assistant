@@ -91,11 +91,8 @@ internal class KellvynMultiBlockInferenceEngine(
      */
     internal fun buildBoundedPrompt(
         history: List<KellvynAgentMessage>,
-        availableTools: List<KellvynToolSpec>
+        @Suppress("UNUSED_PARAMETER") availableTools: List<KellvynToolSpec>
     ): String {
-        require(availableTools.size <= config.maxToolsInPrompt) {
-            "O catálogo de ferramentas excedeu o limite do prompt KN-004."
-        }
         val latestUser = history.lastOrNull { it.role == KellvynMessageRole.USER }
             ?: throw IllegalArgumentException(
                 "A inferência KN-004 exige pelo menos uma mensagem do usuário."
