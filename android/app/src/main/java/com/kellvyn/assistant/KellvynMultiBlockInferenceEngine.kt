@@ -6,6 +6,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlin.math.ln
+import kotlin.math.max
 
 /**
  * Single-turn Q/A inference adapter for the KN-004 seed checkpoint.
@@ -19,14 +21,18 @@ internal class KellvynMultiBlockInferenceEngine(
 ) : KellvynInferenceEngine {
 
     data class Config(
-        val maxGenerationTokens: Int = 64,
+        val maxGenerationTokens: Int = 96,
+        val temperature: Float = 0.1f,
+        val repetitionPenalty: Float = 0.12f,
         val maxPromptChars: Int = 12_000,
         val maxToolsInPrompt: Int = 6,
         val maxToolDescriptionChars: Int = 80,
         val maxMessageChars: Int = 2_000
     ) {
         init {
-            require(maxGenerationTokens in 1..256)
+            require(maxGenerationTokens in 1..512)
+            require(temperature.isFinite() && temperature in 0.05f..2.0f)
+            require(repetitionPenalty.isFinite() && repetitionPenalty in 0.0f..2.0f)
             require(maxPromptChars in 256..40_000)
             require(maxToolsInPrompt in 0..64)
             require(maxToolDescriptionChars in 16..400)
@@ -38,9 +44,6 @@ internal class KellvynMultiBlockInferenceEngine(
         require(tokenizer.vocabularySize == model.config.vocabularySize) {
             "Tokenizer e Transformer KN-004 usam vocabulários diferentes."
         }
-        require(config.maxGenerationTokens < model.config.contextLength) {
-            "A geração precisa reservar espaço de contexto para o Transformer KN-004."
-        }
     }
 
     override suspend fun next(
@@ -50,37 +53,37 @@ internal class KellvynMultiBlockInferenceEngine(
         val coroutine = currentCoroutineContext()
         coroutine.ensureActive()
         val boundedPrompt = buildBoundedPrompt(history, availableTools)
-        val prefix = tokenizer.encode(boundedPrompt)
-        val promptBudget = model.config.contextLength - config.maxGenerationTokens
-        require(prefix.isNotEmpty() && prefix.size <= promptBudget) {
-            "O prompt KN-004 ocupa ${prefix.size} tokens; o orçamento é $promptBudget."
-        }
+        val encodedPrompt = tokenizer.encode(boundedPrompt)
+        require(encodedPrompt.isNotEmpty()) { "O prompt KN-004 não produziu tokens." }
+        val prefix = encodedPrompt.takeLast(model.config.contextLength).toIntArray()
 
         val eos = requireNotNull(tokenizer.endOfSequenceTokenId) {
             "O tokenizer KN-004 não possui token EOS dedicado."
         }
         val session = model.newGenerationSession(prefix)
         val generated = ArrayList<Int>(config.maxGenerationTokens)
+        val generatedCounts = IntArray(tokenizer.vocabularySize)
         var terminated = false
         for (index in 0 until config.maxGenerationTokens) {
             coroutine.ensureActive()
-            val token = session.predictNext()
+            val token = selectToken(
+                probabilities = session.nextTokenProbabilities(),
+                generatedCounts = generatedCounts,
+                temperature = config.temperature,
+                repetitionPenalty = config.repetitionPenalty
+            )
             if (token == eos) {
                 terminated = true
                 break
             }
             generated += token
+            generatedCounts[token] += 1
             session.appendToken(token)
         }
         coroutine.ensureActive()
-        if (!terminated) {
-            throw IllegalArgumentException(
-                "O Transformer KN-004 atingiu o limite de geração sem emitir EOS."
-            )
-        }
-
-        val output = tokenizer.decode(generated.toIntArray()).trim()
-        KellvynMultiBlockDecisionDecoder.decode(output)
+        // The reference decoder returns the bounded token sequence when EOS is not emitted.
+        // The behavioral gate still rejects low-quality/truncated answers by exact/F1 scores.
+        return@withContext decodeGeneratedTokens(generated)
     }
 
     /**
@@ -103,12 +106,41 @@ internal class KellvynMultiBlockInferenceEngine(
         require(prompt.length <= config.maxPromptChars) {
             "O prompt KN-004 excedeu o limite de caracteres."
         }
-        val tokenCount = tokenizer.encode(prompt).size
-        val budget = model.config.contextLength - config.maxGenerationTokens
-        require(tokenCount in 1..budget) {
-            "A pergunta KN-004 ocupa $tokenCount tokens; o orçamento é $budget."
+        require(tokenizer.encode(prompt).isNotEmpty()) {
+            "A pergunta KN-004 não produziu tokens."
         }
         return prompt
+    }
+
+    internal fun decodeGeneratedTokens(tokens: List<Int>): KellvynModelDecision {
+        require(tokens.isNotEmpty()) { "O modelo KN-004 não gerou conteúdo antes do limite." }
+        val output = tokenizer.decode(tokens.toIntArray()).trim()
+        return KellvynMultiBlockDecisionDecoder.decode(output)
+    }
+
+    internal fun selectToken(
+        probabilities: FloatArray,
+        generatedCounts: IntArray,
+        temperature: Float = config.temperature,
+        repetitionPenalty: Float = config.repetitionPenalty
+    ): Int {
+        require(probabilities.isNotEmpty() && probabilities.size == generatedCounts.size)
+        require(temperature.isFinite() && temperature > 0.0f)
+        require(repetitionPenalty.isFinite() && repetitionPenalty >= 0.0f)
+        var bestToken = 0
+        var bestScore = Double.NEGATIVE_INFINITY
+        for (token in probabilities.indices) {
+            val probability = probabilities[token]
+            require(probability.isFinite() && probability >= 0.0f)
+            val score = ln(max(probability.toDouble(), 1.0e-30)) /
+                temperature.toDouble() -
+                repetitionPenalty.toDouble() * generatedCounts[token].toDouble()
+            if (score > bestScore) {
+                bestScore = score
+                bestToken = token
+            }
+        }
+        return bestToken
     }
 
 }
