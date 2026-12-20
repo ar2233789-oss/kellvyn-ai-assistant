@@ -7,9 +7,9 @@ package com.kellvyn.assistant
  * It deliberately disables specialist delegation: the neural model remains the only
  * decision-making intelligence, while registered tools are deterministic executors.
  *
- * The legacy KellvynAgent class is retained internally during migration so existing
- * checkpoint, tool-policy and verification code remains compatible. No specialist is
- * constructed by this kernel.
+ * The central execution engine owns the task lifecycle directly. Compatibility aliases
+ * remain only for older integrations outside this kernel; this kernel does not depend
+ * on the legacy class name.
  */
 internal class KellvynCognitiveKernel(
     inference: KellvynInferenceEngine,
@@ -35,7 +35,7 @@ internal class KellvynCognitiveKernel(
         systemInstruction = config.systemInstruction + "\n\n" + CENTRAL_ONLY_INSTRUCTION
     )
 
-    private val executionLoop = KellvynAgent(
+    private val executionLoop = KellvynCentralExecutionEngine(
         inference = inference,
         tools = tools,
         authorization = authorization,
