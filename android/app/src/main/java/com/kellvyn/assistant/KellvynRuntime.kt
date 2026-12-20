@@ -601,7 +601,7 @@ internal class KellvynRuntime(context: Context) {
     fun approveProjectFileDeletion(projectId: String, path: String): String =
         projectWriteApprovalGate.approveDelete(projectId, path)
 
-    /** Builds the local workspace tool catalogue. Specialist delegation filters this to READ_ONLY. */
+    /** Builds the shared local tool catalogue for the single central decision loop. */
     fun createProjectWorkspaceToolRegistry(
         activeProjectId: String? = null
     ): KellvynToolRegistry {

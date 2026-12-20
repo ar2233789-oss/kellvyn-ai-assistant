@@ -729,7 +729,11 @@ public class MainActivity extends Activity {
                         transcript.add("S|" + summary);
                     }
                     activeReplyBubble = null;
-                    engineLabel = brain.hasModel() ? "KN-004 APROVADO" : "KN-004 NÃO APROVADO";
+                    engineLabel = summary.contains("KN-004 APROVADO E CONECTADO AO CHAT")
+                            ? "KN-004 APROVADO"
+                            : summary.contains("CHECKPOINT APROVADO, MAS O CHAT NÃO INICIALIZOU")
+                            ? "KN-004 APROVADO — CHAT PENDENTE"
+                            : "KN-004 NÃO APROVADO";
                     saveTranscript();
                     updateStatus();
                 });
