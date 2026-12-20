@@ -3,9 +3,10 @@ package com.kellvyn.assistant
 /**
  * The single central decision loop for Kellvyn.
  *
- * Tools, memory, planning and verification are capabilities owned by this kernel.
- * No specialist coordinator is constructed or reachable from this execution path: the
- * supplied neural model is the only decision-making intelligence and tools are executors.
+ * Tool, memory, planning and verification modules remain kernel-owned capabilities.
+ * No specialist coordinator is reachable from this execution path. The current seed model
+ * is qualified only for direct final answers; tool/plan protocol decisions are rejected until
+ * matching training examples and held-out tests are added.
  *
  * The central execution engine owns the task lifecycle directly. Compatibility aliases
  * remain only for older integrations outside this kernel; this kernel does not depend
