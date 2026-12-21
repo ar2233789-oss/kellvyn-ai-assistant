@@ -62,7 +62,6 @@ public class MainActivity extends Activity {
     private static final int PICK_FILE = 1001;
     private static final int SPEECH = 1002;
     private static final int SAVE_TEXT = 1003;
-    private static final int PICK_TRAINING_CORPUS = 1004;
     private static final Pattern GENERATED_PROJECT_FILE = Pattern.compile(
             "(?m)^Arquivo:\\s*([^\\r\\n]+)\\s*\\r?\\n\\s*(?:\\x60){3}[^\\r\\n]*\\r?\\n(.*?)\\r?\\n(?:\\x60){3}",
             Pattern.DOTALL);
@@ -85,7 +84,6 @@ public class MainActivity extends Activity {
     private String pendingDownloadText = "";
     private LocalBrain brain;
     private boolean waitingForReply = false;
-    private boolean waitingForTraining = false;
     private String engineLabel = "INFERÊNCIA PRÓPRIA PENDENTE";
     private int accent = EMERALD;
 
@@ -527,10 +525,6 @@ public class MainActivity extends Activity {
     }
 
     private void sendMessage() {
-        if (waitingForTraining) {
-            toast("O treinamento KN-004 está em andamento. Aguarde a auditoria e os dois gates.");
-            return;
-        }
         if (waitingForReply) {
             toast("A Kellvyn ainda está respondendo. Aguarde a resposta atual.");
             return;
@@ -633,7 +627,6 @@ public class MainActivity extends Activity {
     private void showPlusMenu(View anchor) {
         PopupMenu popup = new PopupMenu(this, anchor);
         popup.getMenu().add("Imagem ou arquivo");
-        popup.getMenu().add("Treinar cérebro local (JSONL)");
         popup.getMenu().add("Plugins");
         android.view.MenuItem webAccess = popup.getMenu().add("Acesso à Web");
         webAccess.setCheckable(true);
@@ -641,7 +634,6 @@ public class MainActivity extends Activity {
         popup.setOnMenuItemClickListener(item -> {
             String label = item.getTitle().toString();
             if (label.startsWith("Imagem")) pickFile();
-            else if (label.equals("Treinar cérebro local (JSONL)")) pickTrainingCorpus();
             else if (label.equals("Plugins")) showPlugins();
             else toggleWebAccess();
             return true;
@@ -658,117 +650,22 @@ public class MainActivity extends Activity {
         catch (ActivityNotFoundException e) { toast("Nenhum seletor de arquivos disponível."); }
     }
 
-    /** Opens a caller-selected JSONL corpus; no network source or external model is involved. */
-    private void pickTrainingCorpus() {
-        if (waitingForTraining) {
-            toast("O treinamento KN-004 já está em andamento.");
-            return;
-        }
-        if (waitingForReply) {
-            toast("Aguarde a resposta atual terminar antes de iniciar o treinamento.");
-            return;
-        }
-        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("*/*");
-        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
-                "application/jsonl", "application/x-ndjson", "application/json", "text/plain"
-        });
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-        try { startActivityForResult(intent, PICK_TRAINING_CORPUS); }
-        catch (ActivityNotFoundException e) { toast("Nenhum seletor de arquivos disponível para o corpus."); }
-    }
-
-    private String displayNameForUri(Uri uri) {
-        String name = uri.getLastPathSegment();
-        try (android.database.Cursor c = getContentResolver().query(uri, null, null, null, null)) {
-            if (c != null && c.moveToFirst()) {
-                int index = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
-                if (index >= 0) name = c.getString(index);
-            }
-        } catch (Exception ignored) {}
-        return name == null ? "corpus.jsonl" : name;
-    }
-
-    private void startKn004Training(Uri uri, String displayName) {
-        if (waitingForTraining || waitingForReply) {
-            toast("Finalize a operação atual antes de iniciar o treinamento.");
-            return;
-        }
-        if (displayName == null || !displayName.toLowerCase(Locale.ROOT).endsWith(".jsonl")) {
-            toast("Selecione um arquivo .jsonl do contrato KN-004.");
-            return;
-        }
-        try {
-            getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        } catch (SecurityException ignored) {
-            // Temporary picker grants are sufficient for the immediate local training run.
-        }
-        waitingForTraining = true;
-        String request = "Treinar cérebro local KN-004 com " + displayName;
-        transcript.add("U|" + request);
-        addMessageView(true, request);
-        String initial = "KN-004: abrindo e auditando o corpus local antes do treinamento...";
-        transcript.add("S|" + initial);
-        activeReplyBubble = addMessageView(false, initial);
-        saveTranscript();
-        brain.trainOwnMultiBlockModelFromUri(uri, new LocalBrain.TrainingListener() {
-            @Override public void onStatus(String message) {
-                runOnUiThread(() -> {
-                    if (activeReplyBubble != null) activeReplyBubble.setText(message);
-                });
-            }
-
-            @Override public void onComplete(String summary) {
-                runOnUiThread(() -> {
-                    waitingForTraining = false;
-                    if (activeReplyBubble != null) activeReplyBubble.setText(summary);
-                    if (!transcript.isEmpty() && transcript.get(transcript.size() - 1).startsWith("S|")) {
-                        transcript.set(transcript.size() - 1, "S|" + summary);
-                    } else {
-                        transcript.add("S|" + summary);
-                    }
-                    activeReplyBubble = null;
-                    engineLabel = summary.contains("KN-004 APROVADO E CONECTADO AO CHAT")
-                            ? "KN-004 APROVADO"
-                            : summary.contains("CHECKPOINT APROVADO, MAS O CHAT NÃO INICIALIZOU")
-                            ? "KN-004 APROVADO — CHAT PENDENTE"
-                            : "KN-004 NÃO APROVADO";
-                    saveTranscript();
-                    updateStatus();
-                });
-            }
-
-            @Override public void onError(String message) {
-                runOnUiThread(() -> {
-                    waitingForTraining = false;
-                    String failure = "Treinamento KN-004 interrompido: " + message;
-                    if (activeReplyBubble != null) activeReplyBubble.setText(failure);
-                    if (!transcript.isEmpty() && transcript.get(transcript.size() - 1).startsWith("S|")) {
-                        transcript.set(transcript.size() - 1, "S|" + failure);
-                    } else {
-                        transcript.add("S|" + failure);
-                    }
-                    activeReplyBubble = null;
-                    saveTranscript();
-                    updateStatus();
-                });
-            }
-        });
-    }
-
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (resultCode != RESULT_OK || data == null) return;
         if (requestCode == PICK_FILE && data.getData() != null) {
             Uri uri = data.getData();
-            String name = displayNameForUri(uri);
-            selectedAttachment = name;
+            String name = uri.getLastPathSegment();
+            try (android.database.Cursor c = getContentResolver().query(uri, null, null, null, null)) {
+                if (c != null && c.moveToFirst()) {
+                    int ix = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                    if (ix >= 0) name = c.getString(ix);
+                }
+            } catch (Exception ignored) {}
+            selectedAttachment = name == null ? "arquivo selecionado" : name;
             selectedAttachmentUri = uri;
             toast("Anexo selecionado: " + selectedAttachment + ". O conteúdo será preparado pelo motor local ao enviar.");
             composer.requestFocus();
-        } else if (requestCode == PICK_TRAINING_CORPUS && data.getData() != null) {
-            startKn004Training(data.getData(), displayNameForUri(data.getData()));
         } else if (requestCode == SAVE_TEXT && data.getData() != null) {
             try (OutputStream output = getContentResolver().openOutputStream(data.getData())) {
                 if (output == null) throw new java.io.IOException("Não foi possível abrir o arquivo de destino.");
@@ -2221,22 +2118,8 @@ public class MainActivity extends Activity {
             }
         }
 
-        void start() { if (!running) { running = true; h.removeCallbacks(frame); h.post(frame); } }
+        void start() { if (!running) { running = true; h.post(frame); } }
         void stop() { running = false; h.removeCallbacks(frame); }
-
-        @Override protected void onSizeChanged(
-                int width, int height, int oldWidth, int oldHeight) {
-            super.onSizeChanged(width, height, oldWidth, oldHeight);
-            if (width <= 0 || height <= 0) return;
-            // onResume can run before the first layout pass. If the first invalidate then
-            // reaches onDraw with zero dimensions, restart the frame loop after real sizing.
-            initialized = false;
-            if (running && !activeEffects.isEmpty()) {
-                h.removeCallbacks(frame);
-                h.post(frame);
-            }
-        }
-
         @Override protected void onDraw(Canvas c) {
             super.onDraw(c);
             if (getWidth() == 0 || getHeight() == 0) return;
