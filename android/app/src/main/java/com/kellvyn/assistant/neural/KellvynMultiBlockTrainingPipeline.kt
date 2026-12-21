@@ -2,7 +2,15 @@ package com.kellvyn.assistant.neural
 
 import java.security.MessageDigest
 import java.util.Random
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.ln
+
+/**
+ * Learning-rate policy for KN-004 supervised training. CONSTANT keeps the historical behaviour.
+ * WARMUP_COSINE ramps linearly to the peak rate and then decays along a half cosine to a floor.
+ */
+internal enum class KellvynLearningRateSchedule { CONSTANT, WARMUP_COSINE }
 
 internal data class KellvynMultiBlockTrainingConfig(
     val contextLength: Int = 256,
@@ -17,7 +25,12 @@ internal data class KellvynMultiBlockTrainingConfig(
     val weightDecay: Float = 0.01f,
     val maxTotalTrainingSteps: Long = 100_000L,
     /** Hard upper bound for estimated training working set before any model weights are allocated. */
-    val maxTrainingWorkingSetBytes: Long = 128L * 1024L * 1024L
+    val maxTrainingWorkingSetBytes: Long = 128L * 1024L * 1024L,
+    val learningRateSchedule: KellvynLearningRateSchedule = KellvynLearningRateSchedule.CONSTANT,
+    /** Fraction of optimizer steps spent ramping up (WARMUP_COSINE only). */
+    val warmupFraction: Float = 0.05f,
+    /** Floor of the cosine decay as a fraction of [learningRate] (WARMUP_COSINE only). */
+    val finalLearningRateFraction: Float = 0.10f
 ) {
     init {
         require(contextLength in 1..2048)
@@ -33,6 +46,8 @@ internal data class KellvynMultiBlockTrainingConfig(
         require(weightDecay.isFinite() && weightDecay in 0.0f..0.1f)
         require(maxTotalTrainingSteps in 1..1_000_000L)
         require(maxTrainingWorkingSetBytes in 16L * 1024L * 1024L..1024L * 1024L * 1024L)
+        require(warmupFraction.isFinite() && warmupFraction in 0.0f..0.5f)
+        require(finalLearningRateFraction.isFinite() && finalLearningRateFraction in 0.0f..1.0f)
     }
 
     companion object {
@@ -55,6 +70,20 @@ internal data class KellvynMultiBlockTrainingConfig(
                 weightDecay = 0.01f,
                 maxTotalTrainingSteps = 100_000L,
                 maxTrainingWorkingSetBytes = 128L * 1024L * 1024L
+            )
+
+        /**
+         * Profile measured in tools/kn-lab (numpy simulator) on the 768-example seed corpus:
+         * the default model with a warmup+cosine schedule reaches ~94% exact match on TEST in 6
+         * epochs while staying under the 100k target-token budget (about 92k).
+         * It is a starting point for that corpus only; it does not prove general competence.
+         */
+        fun seedCorpusProfile(): KellvynMultiBlockTrainingConfig =
+            KellvynMultiBlockTrainingConfig(
+                maxMerges = 384,
+                epochsPerExample = 6,
+                learningRate = 0.006f,
+                learningRateSchedule = KellvynLearningRateSchedule.WARMUP_COSINE
             )
     }
 }
@@ -112,6 +141,35 @@ internal object KellvynMultiBlockTrainingPipeline {
     private const val MAX_TOTAL_BYTES = 500_000L
     private const val MAX_STEPS_PER_EXAMPLE = 50_000L
     private const val MAX_TOKENIZED_EXAMPLE = 100_000L
+    private const val MIN_LEARNING_RATE = 0.000001f
+
+    /**
+     * Learning rate for the zero-based optimizer [step] out of [totalSteps].
+     * CONSTANT returns the configured rate. WARMUP_COSINE ramps linearly over
+     * `warmupFraction * totalSteps` steps, then follows a half cosine down to
+     * `finalLearningRateFraction * learningRate`. The result stays within
+     * [MIN_LEARNING_RATE, learningRate].
+     */
+    internal fun scheduledLearningRate(
+        config: KellvynMultiBlockTrainingConfig,
+        step: Long,
+        totalSteps: Long
+    ): Float {
+        require(step >= 0L) { "O passo do otimizador não pode ser negativo." }
+        require(totalSteps >= 1L) { "O total de passos precisa ser positivo." }
+        val base = config.learningRate
+        if (config.learningRateSchedule == KellvynLearningRateSchedule.CONSTANT) return base
+        val warmupSteps = maxOf(1L, (config.warmupFraction.toDouble() * totalSteps.toDouble()).toLong())
+        val rate: Double = if (step < warmupSteps) {
+            base.toDouble() * (step + 1L).toDouble() / warmupSteps.toDouble()
+        } else {
+            val progress = ((step - warmupSteps).toDouble() /
+                maxOf(1L, totalSteps - warmupSteps).toDouble()).coerceIn(0.0, 1.0)
+            val floor = config.finalLearningRateFraction.toDouble()
+            base.toDouble() * (floor + (1.0 - floor) * 0.5 * (1.0 + cos(PI * progress)))
+        }
+        return rate.toFloat().coerceIn(MIN_LEARNING_RATE, base)
+    }
 
     fun train(
         examples: List<KellvynInstructionTrainingExample>,
@@ -232,6 +290,10 @@ internal object KellvynMultiBlockTrainingPipeline {
         }
 
         val initialValidationLoss = meanCompletionLoss(validationEncoded)
+        // One optimizer step per example per epoch (teacher-forced window), so the schedule
+        // is counted in examples, not in target tokens.
+        val totalOptimizerSteps = trainEncoded.size.toLong() * config.epochsPerExample.toLong()
+        var optimizerStep = 0L
         repeat(config.epochsPerExample) { epoch ->
             cancellationCheck()
             // Deterministic epoch-level shuffle improves sample mixing without making
@@ -243,10 +305,11 @@ internal object KellvynMultiBlockTrainingPipeline {
                     promptTokenIds = example.prompt,
                     completionTokenIds = example.completion,
                     epochs = 1,
-                    learningRate = config.learningRate,
+                    learningRate = scheduledLearningRate(config, optimizerStep, totalOptimizerSteps),
                     weightDecay = config.weightDecay,
                     cancellationCheck = cancellationCheck
                 )
+                optimizerStep += 1L
             }
         }
         cancellationCheck()
