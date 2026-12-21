@@ -1037,6 +1037,27 @@ internal class KellvynRuntime(context: Context) {
             listener.onError("A mensagem está vazia.")
             return
         }
+        if (KellvynLocalTrainingRequest.isExplicit(prompt)) {
+            if (attachmentUri == null || !KellvynLocalTrainingRequest.isJsonlFile(attachmentName)) {
+                listener.onError(
+                    "Para treinar o KN-004, anexe um arquivo .jsonl em + → Imagem ou arquivo " +
+                        "e envie novamente com o comando 'Treinar cérebro local'."
+                )
+                return
+            }
+            trainOwnMultiBlockModelFromUri(
+                uri = attachmentUri,
+                listener = object : TrainingListener {
+                    override fun onStatus(message: String) = listener.onStatus(message)
+
+                    override fun onComplete(summary: String) =
+                        listener.onComplete(summary, "KN-004 • treinamento local")
+
+                    override fun onError(message: String) = listener.onError(message)
+                }
+            )
+            return
+        }
         if (activeTrainingJob?.isActive == true) {
             listener.onError("O treinamento local KN-004 está em andamento; o chat será liberado após a validação.")
             return
