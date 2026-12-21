@@ -13,6 +13,7 @@ class KellvynLocalTrainingRequestTest {
 
         assertFalse(KellvynLocalTrainingRequest.isExplicit("Explique este arquivo JSONL"))
         assertFalse(KellvynLocalTrainingRequest.isExplicit("Quero treinar meu vocabulário"))
+        assertFalse(KellvynLocalTrainingRequest.isExplicit("Não quero treinar cérebro local"))
         assertFalse(KellvynLocalTrainingRequest.isExplicit("Oi, tudo bem?"))
     }
 

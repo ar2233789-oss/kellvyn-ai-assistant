@@ -24,6 +24,7 @@ import com.kellvyn.assistant.neural.KellvynMultiBlockTransformer
 import com.kellvyn.assistant.neural.KellvynRestoredMultiBlockBundle
 import com.kellvyn.assistant.workspace.ProjectWorkspaceStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -481,7 +482,7 @@ internal class KellvynRuntime(context: Context) {
                 val summary = try {
                     trainOwnMultiBlockModelFromJsonl(input)
                 } finally {
-                    withContext(Dispatchers.IO) { input.close() }
+                    withContext(NonCancellable + Dispatchers.IO) { input.close() }
                 }
                 listener.onComplete(summary)
             } catch (cancelled: CancellationException) {

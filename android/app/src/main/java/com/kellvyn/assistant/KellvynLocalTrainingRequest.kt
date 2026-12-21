@@ -12,18 +12,16 @@ internal object KellvynLocalTrainingRequest {
             .replace(Regex("\\s+"), " ")
             .trim()
 
-        return normalized.contains("treinar cerebro local") ||
-            Regex("\\btreinar\\s+kn[- ]?004\\b").containsMatchIn(normalized) ||
-            (
-                normalized.contains("iniciar treinamento") &&
-                    Regex("\\bkn[- ]?004\\b").containsMatchIn(normalized)
-                )
+        val command = Regex(
+            "^(?:por favor[,]?\\s*)?(?:pode\\s+)?(?:treinar|treine|iniciar treinamento(?:\\s+do)?)\\s+(?:o\\s+)?(?:cerebro local|kn[- ]?004)\\b"
+        )
+        return command.containsMatchIn(normalized)
     }
 
     fun isJsonlFile(displayName: String?): Boolean {
         val safeName = displayName
             ?.substringAfterLast('/')
-            ?.substringAfterLast('\\\\')
+            ?.substringAfterLast('\\')
             ?.trim()
             ?: return false
         return safeName.endsWith(".jsonl", ignoreCase = true)
