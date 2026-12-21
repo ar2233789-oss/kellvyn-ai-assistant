@@ -25,6 +25,12 @@ android {
     }
 }
 
+tasks.withType(Test).configureEach {
+    testLogging {
+        showStandardStreams = true
+    }
+}
+
 dependencies {
     testImplementation 'junit:junit:4.13.2'
     androidTestImplementation 'androidx.test:runner:1.6.2'

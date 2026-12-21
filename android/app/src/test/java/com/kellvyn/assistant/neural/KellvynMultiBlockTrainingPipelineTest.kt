@@ -98,6 +98,22 @@ class KellvynMultiBlockTrainingPipelineTest {
             }
             (decision as? com.kellvyn.assistant.KellvynModelDecision.Final)?.text ?: ""
         }
+        println(
+            "KN004_FULL_CORPUS_METRICS " +
+                "records=${selection.report.validRecords}; " +
+                "train=${selection.report.selectedTrain}; " +
+                "validation=${selection.report.selectedValidation}; " +
+                "test=${selection.report.selectedTest}; " +
+                "steps=${trained.model.trainingSteps}; " +
+                "initialValidationLoss=${trained.manifest.initialValidationLoss}; " +
+                "finalValidationLoss=${trained.manifest.finalValidationLoss}; " +
+                "heldOutTestLoss=${trained.manifest.heldOutTestLoss}; " +
+                "relativeValidationImprovement=${numeric.relativeValidationImprovement}; " +
+                "generalizationGap=${numeric.generalizationGap}; " +
+                "exactMatchRate=${behavioral.exactMatchRate}; " +
+                "meanTokenF1=${behavioral.meanTokenF1}; " +
+                "fingerprint=${behavioral.modelFingerprint}"
+        )
         assertTrue(
             "Gate comportamental KN-004 falhou: ${behavioral.reasons}; " +
                 "exact=${behavioral.exactMatchRate}; F1=${behavioral.meanTokenF1}; " +
