@@ -13,8 +13,10 @@ class KellvynJsonlCorpusReaderTest {
     fun streamsFullSourceAndSelectsDeterministicTrainValidationAndTestPartitions() {
         val source = (0 until 300).joinToString("\n", postfix = "\n") { jsonRecord(it) }
         val bytes = source.toByteArray(Charsets.UTF_8)
+        val config = KellvynMultiBlockTrainingConfig()
         val first = KellvynJsonlCorpusReader.read(
             ByteArrayInputStream(bytes),
+            config = config,
             maxExamples = 300,
             minimumTrainExamples = 100,
             minimumValidationExamples = 20,
@@ -23,6 +25,7 @@ class KellvynJsonlCorpusReaderTest {
         val second = KellvynJsonlCorpusReader.read(
             ByteArrayInputStream(source.lineSequence().toList().asReversed().joinToString("\n", postfix = "\n")
                 .toByteArray(Charsets.UTF_8)),
+            config = config,
             maxExamples = 300,
             minimumTrainExamples = 100,
             minimumValidationExamples = 20,
@@ -31,7 +34,7 @@ class KellvynJsonlCorpusReaderTest {
 
         assertTrue(first.report.readyForTraining)
         assertEquals("sha256-normalized-prompt-80-10-10-v1", first.report.splitPolicyVersion)
-        assertEquals(20261120L, first.report.samplingSeed)
+        assertEquals(config.seed, first.report.samplingSeed)
         assertEquals(300, first.report.maximumSelectedExamples)
         assertEquals(480_000L, first.report.maximumRetainedUtf8Bytes)
         assertEquals(512L * 1024L * 1024L, first.report.maximumSourceUtf8Bytes)
@@ -44,7 +47,7 @@ class KellvynJsonlCorpusReaderTest {
         assertEquals(4, first.report.configuredHeadCount)
         assertEquals(192, first.report.configuredMaxMerges)
         assertEquals(50, first.report.configuredEpochsPerExample)
-        assertEquals(7L, first.report.configuredSeed)
+        assertEquals(config.seed, first.report.configuredSeed)
         assertEquals(0.003f, first.report.configuredLearningRate, 0.0f)
         assertEquals(0.01f, first.report.configuredWeightDecay, 0.0f)
         assertEquals(3_000_000L, first.report.configuredMaxTrainingSteps)

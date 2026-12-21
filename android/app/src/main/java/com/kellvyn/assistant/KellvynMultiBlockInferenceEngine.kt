@@ -125,14 +125,16 @@ internal class KellvynMultiBlockInferenceEngine(
         require(probabilities.isNotEmpty() && probabilities.size == generatedCounts.size)
         require(temperature.isFinite() && temperature > 0.0f)
         require(repetitionPenalty.isFinite() && repetitionPenalty >= 0.0f)
+        require(generatedCounts.all { it >= 0 })
         var bestToken = 0
         var bestScore = Double.NEGATIVE_INFINITY
         for (token in probabilities.indices) {
             val probability = probabilities[token]
             require(probability.isFinite() && probability >= 0.0f)
-            val score = ln(max(probability.toDouble(), 1.0e-30)) /
-                temperature.toDouble() -
-                repetitionPenalty.toDouble() * generatedCounts[token].toDouble()
+            val adjustedLogProbability =
+                ln(max(probability.toDouble(), 1.0e-30)) -
+                    repetitionPenalty.toDouble() * generatedCounts[token].toDouble()
+            val score = adjustedLogProbability / temperature.toDouble()
             if (score > bestScore) {
                 bestScore = score
                 bestToken = token

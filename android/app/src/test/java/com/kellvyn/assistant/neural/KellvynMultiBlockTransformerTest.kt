@@ -145,12 +145,19 @@ class KellvynMultiBlockTransformerTest {
     @Test
     fun teacherForcingMiniBatchAveragesExamplesIntoOneOptimizerUpdate() {
         val tokenizer = smallTokenizer()
-        val model = KellvynMultiBlockTransformer.create(smallConfig(tokenizer, depth = 2))
-        val initial = model.parameterFingerprint()
         val firstPrompt = tokenizer.encode("Pergunta: capital do Pará. Resposta:")
         val firstAnswer = tokenizer.encode("Belém")
         val secondPrompt = tokenizer.encode("Pergunta: capital do Brasil. Resposta:")
         val secondAnswer = tokenizer.encode("Brasília")
+        val requiredContextLength = maxOf(
+            firstPrompt.size + firstAnswer.size - 1,
+            secondPrompt.size + secondAnswer.size - 1
+        )
+        val config = smallConfig(tokenizer, depth = 2).copy(
+            contextLength = maxOf(64, requiredContextLength)
+        )
+        val model = KellvynMultiBlockTransformer.create(config)
+        val initial = model.parameterFingerprint()
 
         model.trainCompletionSequenceBatch(
             examples = listOf(

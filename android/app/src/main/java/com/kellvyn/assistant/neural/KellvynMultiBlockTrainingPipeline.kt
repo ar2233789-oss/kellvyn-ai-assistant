@@ -363,8 +363,10 @@ internal object KellvynMultiBlockTrainingPipeline {
         if (step < warmupSteps) {
             return config.learningRate * ((step + 1L).toFloat() / warmupSteps.toFloat())
         }
-        val decaySteps = max(1L, totalSteps - warmupSteps)
-        val progress = ((step - warmupSteps).toDouble() / decaySteps.toDouble())
+        // There are (totalSteps - warmupSteps) decay updates, hence one fewer
+        // interval between the first full-rate point and the final floor point.
+        val decayIntervals = max(1L, totalSteps - warmupSteps - 1L)
+        val progress = ((step - warmupSteps).toDouble() / decayIntervals.toDouble())
             .coerceIn(0.0, 1.0)
         val cosineFactor = 0.1 + 0.9 * 0.5 * (1.0 + cos(PI * progress))
         return (config.learningRate.toDouble() * cosineFactor).toFloat()
