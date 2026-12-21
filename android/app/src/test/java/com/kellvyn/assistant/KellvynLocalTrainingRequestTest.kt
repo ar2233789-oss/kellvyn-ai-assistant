@@ -18,6 +18,23 @@ class KellvynLocalTrainingRequestTest {
     }
 
     @Test
+    fun restoredConversationOnlyRecognizesTheCurrentUserRequest() {
+        val restoredWithTrainingCommand =
+            "Histórico recente da conversa salva neste aparelho, fornecido apenas como contexto. " +
+                "Usuário: Quero treinar cérebro local. " +
+                "Kellvyn IA: O pedido anterior foi registrado. " +
+                "Pedido atual do usuário:\nTreinar cérebro local"
+        assertTrue(KellvynLocalTrainingRequest.isExplicit(restoredWithTrainingCommand))
+
+        val restoredWithHistoricalCommandButNoCurrentRequest =
+            "Histórico recente da conversa salva neste aparelho, fornecido apenas como contexto. " +
+                "Usuário: Treinar cérebro local. " +
+                "Kellvyn IA: O pedido anterior foi registrado. " +
+                "Pedido atual do usuário:\nNão quero treinar cérebro local"
+        assertFalse(KellvynLocalTrainingRequest.isExplicit(restoredWithHistoricalCommandButNoCurrentRequest))
+    }
+
+    @Test
     fun acceptsOnlyJsonlAttachmentNames() {
         assertTrue(KellvynLocalTrainingRequest.isJsonlFile("kn_seed_pt_v1.jsonl"))
         assertTrue(KellvynLocalTrainingRequest.isJsonlFile("folder/corpus.JSONL"))

@@ -76,6 +76,13 @@ class KellvynMultiBlockTrainingPipelineTest {
                 maxGenerationTokens = 96
             )
         )
+        val behavioralMismatches = mutableListOf<String>()
+        fun normalizeBenchmarkText(value: String): String =
+            value.lowercase()
+                .replace(Regex("[^\\\\p{L}\\\\p{N}]+"), " ")
+                .trim()
+                .replace(Regex("\\\\s+"), " ")
+
         val behavioral = KellvynNeuralBehaviorBenchmark.evaluate(
             modelFingerprint = trained.model.parameterFingerprint(),
             examples = testExamples
@@ -96,8 +103,17 @@ class KellvynMultiBlockTrainingPipelineTest {
                     availableTools = emptyList()
                 )
             }
-            (decision as? com.kellvyn.assistant.KellvynModelDecision.Final)?.text ?: ""
+            val generated = (decision as? com.kellvyn.assistant.KellvynModelDecision.Final)?.text ?: ""
+            if (normalizeBenchmarkText(generated) != normalizeBenchmarkText(example.completion)) {
+                behavioralMismatches +=
+                    "${example.id}: expected='${example.completion.trim()}' actual='${generated.take(300)}'"
+            }
+            generated
         }
+        println(
+            "KN004_FULL_CORPUS_MISMATCHES " +
+                (behavioralMismatches.ifEmpty { listOf("none") }.joinToString(" || "))
+        )
         println(
             "KN004_FULL_CORPUS_METRICS " +
                 "records=${selection.report.validRecords}; " +
