@@ -15,6 +15,13 @@ Esta pasta contém experimentos reprodutíveis para preparar e avaliar o pipelin
    `python3 tools/kn-lab/sim_tf.py --corpus corpus/kn_seed_pt_v1.jsonl`
 5. Só depois reproduza a configuração aprovada no Kotlin e execute os gates do aplicativo.
 
+## Particionamento sem vazamento de paráfrases
+
+- O gerador v2 preserva o contrato JSONL de sete campos e codifica a família de frase no `id`: `kn004v2_<intenção>_<frase>_<variação>`.
+- Prefixos e sufixos da mesma frase-base são sempre atribuídos à mesma partição; nenhuma variação da família aparece simultaneamente em TRAIN e TEST.
+- A política v2 deriva o hash da família e usa a seed `7`, igual à configuração Kotlin padrão. O simulador Python usa a mesma regra.
+- IDs sem esse formato continuam aceitos e usam o hash do prompt normalizado, para compatibilidade com corpora externos.
+
 ## Limites importantes
 
 - Os simuladores NumPy são auxiliares de investigação, não substitutos do treinamento Kotlin.

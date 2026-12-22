@@ -276,7 +276,7 @@ internal object KellvynJsonlCorpusReader {
                     id = id,
                     prompt = prompt,
                     completion = completion,
-                    split = splitFor(prompt, samplingSeed),
+                    split = splitFor(id, prompt, samplingSeed),
                     provenance = provenance
                 )
             } catch (_: IllegalArgumentException) {
@@ -548,8 +548,28 @@ internal object KellvynJsonlCorpusReader {
         }
     }
 
-    private fun splitFor(prompt: String, seed: Long): KellvynTrainingSplit {
-        val hash = sha256("$seed\u0000${normalizePrompt(prompt)}")
+    private fun splitFor(
+        id: String,
+        prompt: String,
+        seed: Long
+    ): KellvynTrainingSplit {
+        // v2 corpus IDs encode the source phrasing family:
+        // kn004v2_<intent>_<phrase-index>_<variant-index>.
+        // Prefix/suffix paraphrases from the same base wording must never leak
+        // between TRAIN, VALIDATION and TEST.
+        val idParts = id.split('_')
+        val isVersionTwoFamilyId =
+            idParts.size >= 4 &&
+                idParts[0] == "kn004v2" &&
+                idParts[idParts.lastIndex - 1].matches(Regex("\\d{2}")) &&
+                idParts.last().matches(Regex("\\d{2}"))
+        val familyKey = if (isVersionTwoFamilyId) {
+            id.substringBeforeLast('_')
+        } else {
+            // Keep compatibility with owner-supplied corpora and older test fixtures.
+            normalizePrompt(prompt)
+        }
+        val hash = sha256("$seed\u0000$familyKey")
         val shard = hash.substring(0, 8).toLong(16) % 100L
         return when {
             shard < 80L -> KellvynTrainingSplit.TRAIN
@@ -614,7 +634,7 @@ internal object KellvynJsonlCorpusReader {
     }
 
     private const val MAX_LICENSE_SUMMARY_ENTRIES = 32
-    private const val SPLIT_POLICY_VERSION = "sha256-normalized-prompt-80-10-10-v1"
+    private const val SPLIT_POLICY_VERSION = "sha256-kn004v2-phrase-family-80-10-10-v2"
     private const val MAX_JSONL_LINE_CHARS = 500_000
     private const val MAX_EXAMPLE_BYTES = 65_536
     private const val BASE_VOCABULARY_SIZE = 256

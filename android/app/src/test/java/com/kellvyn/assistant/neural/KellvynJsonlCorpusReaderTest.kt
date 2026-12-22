@@ -33,7 +33,7 @@ class KellvynJsonlCorpusReaderTest {
         )
 
         assertTrue(first.report.readyForTraining)
-        assertEquals("sha256-normalized-prompt-80-10-10-v1", first.report.splitPolicyVersion)
+        assertEquals("sha256-kn004v2-phrase-family-80-10-10-v2", first.report.splitPolicyVersion)
         assertEquals(config.seed, first.report.samplingSeed)
         assertEquals(300, first.report.maximumSelectedExamples)
         assertEquals(480_000L, first.report.maximumRetainedUtf8Bytes)
@@ -75,6 +75,38 @@ class KellvynJsonlCorpusReaderTest {
             first.report.sourceSha256
         )
         assertNotNull(first.examples.firstOrNull { it.split == KellvynTrainingSplit.TEST })
+    }
+
+    @Test
+    fun keepsAllVariantsFromOnePhraseFamilyInsideOnePartition() {
+        val records = (0 until 40).flatMap { familyIndex ->
+            (0 until 3).map { variantIndex ->
+                val familyId = "kn004v2_family_${familyIndex.toString().padStart(2, '0')}"
+                jsonRecord(
+                    index = familyIndex * 3 + variantIndex,
+                    prompt = "Pergunta: família $familyIndex, variação $variantIndex. Resposta:",
+                    recordId = "$familyId_${variantIndex.toString().padStart(2, '0')}"
+                )
+            }
+        }
+        val result = KellvynJsonlCorpusReader.read(
+            ByteArrayInputStream(records.joinToString("\\n", postfix = "\\n")
+                .toByteArray(Charsets.UTF_8)),
+            config = KellvynMultiBlockTrainingConfig(),
+            maxExamples = 120,
+            minimumTrainExamples = 1,
+            minimumValidationExamples = 1,
+            minimumTestExamples = 1
+        )
+
+        assertTrue(result.report.readyForTraining)
+        assertTrue(result.report.selectedTrain > 0)
+        assertTrue(result.report.selectedValidation > 0)
+        assertTrue(result.report.selectedTest > 0)
+        val selectedFamilies = result.examples.groupBy { it.id.substringBeforeLast('_') }
+        assertTrue(selectedFamilies.values.all { family ->
+            family.map { it.split }.distinct().size == 1
+        })
     }
 
     @Test
@@ -492,10 +524,11 @@ class KellvynJsonlCorpusReaderTest {
         completion: String = "A resposta para o número $index é $index.",
         prompt: String = "Pergunta: diga o número $index.",
         permission: String = "OWNER_CREATED",
-        licenseId: String = "owner-created"
+        licenseId: String = "owner-created",
+        recordId: String? = null
     ): String {
         val fields = linkedMapOf(
-            "id" to "ptbr-sample-$index",
+            "id" to (recordId ?: "ptbr-sample-$index"),
             "prompt" to prompt,
             "completion" to completion,
             "permission" to permission,

@@ -114,34 +114,60 @@ PREFIXES = ["", "oi ", "olá ", "me diz ", "uma pergunta ", "então ", "ei kellv
 SUFFIXES = ["", " por favor", " agora", " hoje"]
 
 def normalize(s):
-    return re.sub(r"[\W_]+", " ", s.lower()).strip()
+    return re.sub(r"[\\W_]+", " ", s.lower()).strip()
 
 def build(per_intent=16):
     rows, seen = [], set()
-    for idx, (iid, phrasings, answer) in enumerate(INTENTS):
-        combos = [(p, c, s) for c in phrasings for p in PREFIXES for s in SUFFIXES]
-        # ordem determinística, espalhando frases-base: ordena por hash estável
-        combos.sort(key=lambda t: hashlib.sha256(f"{iid}|{t}".encode()).hexdigest())
+    for iid, phrasings, answer in INTENTS:
+        families = []
+        for phrase_index, base_phrase in enumerate(phrasings):
+            variants = [(prefix, suffix) for prefix in PREFIXES for suffix in SUFFIXES]
+            variants.sort(
+                key=lambda pair: hashlib.sha256(
+                    f"{iid}|{phrase_index:02d}|{pair}".encode()
+                ).hexdigest()
+            )
+            families.append((phrase_index, base_phrase, variants))
+
+        cursors = [0] * len(families)
+        family_variant_indexes = [0] * len(families)
         taken = 0
-        for p, c, s in combos:
-            text = f"{p}{c}{s}".strip()
-            prompt = f"Pergunta: {text} Resposta:"
-            key = normalize(prompt)
-            if key in seen:
-                continue
-            seen.add(key)
-            rows.append({
-                "id": f"{iid}-{taken:02d}",
-                "prompt": prompt,
-                "completion": " " + answer,
-                "permission": "OWNER_CREATED",
-                "licenseId": "owner-created",
-                "sourceReference": "tools/kn-lab/gen_corpus.py v1",
-                "rightsEvidence": "Texto original escrito para o projeto Kellvyn a pedido do proprietário; sem material de terceiros.",
-            })
-            taken += 1
-            if taken >= per_intent:
-                break
+        while taken < per_intent:
+            progressed = False
+            for family_position, (phrase_index, base_phrase, variants) in enumerate(families):
+                while cursors[family_position] < len(variants):
+                    variant_index_in_order = cursors[family_position]
+                    cursors[family_position] += 1
+                    prefix, suffix = variants[variant_index_in_order]
+                    text = f"{prefix}{base_phrase}{suffix}".strip()
+                    prompt = f"Pergunta: {text} Resposta:"
+                    key = normalize(prompt)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+
+                    variant_id = family_variant_indexes[family_position]
+                    family_variant_indexes[family_position] += 1
+                    rows.append({
+                        "id": (
+                            f"kn004v2_{iid}_{phrase_index:02d}_{variant_id:02d}"
+                        ),
+                        "prompt": prompt,
+                        "completion": " " + answer,
+                        "permission": "OWNER_CREATED",
+                        "licenseId": "owner-created",
+                        "sourceReference": "tools/kn-lab/gen_corpus.py v2",
+                        "rightsEvidence": "Texto original escrito para o projeto Kellvyn a pedido do proprietário; sem material de terceiros.",
+                    })
+                    taken += 1
+                    progressed = True
+                    break
+                if taken >= per_intent:
+                    break
+            if not progressed:
+                raise RuntimeError(
+                    f"Não foi possível gerar {per_intent} exemplos para a intenção {iid}."
+                )
     return rows
 
 if __name__ == "__main__":
@@ -150,5 +176,5 @@ if __name__ == "__main__":
     rows = build()
     with out.open("w", encoding="utf-8") as f:
         for r in rows:
-            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+            f.write(json.dumps(r, ensure_ascii=False) + "\\n")
     print(f"{len(rows)} exemplos, {len(INTENTS)} intenções -> {out} ({out.stat().st_size} bytes)")
