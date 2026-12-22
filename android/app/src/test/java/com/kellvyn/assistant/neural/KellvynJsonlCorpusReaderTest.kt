@@ -85,12 +85,12 @@ class KellvynJsonlCorpusReaderTest {
                 jsonRecord(
                     index = familyIndex * 3 + variantIndex,
                     prompt = "Pergunta: família $familyIndex, variação $variantIndex. Resposta:",
-                    recordId = "$familyId_${variantIndex.toString().padStart(2, '0')}"
+                    recordId = "${familyId}_${variantIndex.toString().padStart(2, '0')}"
                 )
             }
         }
         val result = KellvynJsonlCorpusReader.read(
-            ByteArrayInputStream(records.joinToString("\\n", postfix = "\\n")
+            ByteArrayInputStream(records.joinToString("\n", postfix = "\n")
                 .toByteArray(Charsets.UTF_8)),
             config = KellvynMultiBlockTrainingConfig(),
             maxExamples = 120,
