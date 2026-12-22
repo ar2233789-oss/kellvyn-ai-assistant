@@ -13,7 +13,7 @@ import json, re, math, hashlib, time, sys, argparse
 from collections import Counter
 import numpy as np
 
-SEED = 7  # Must match KellvynMultiBlockTrainingConfig.seed.
+SPLIT_SEED = 64  # Fixed, balanced family split; model initialization remains seed 7.
 
 def norm(s): return re.sub(r"[\W_]+", " ", s.lower()).strip()
 
@@ -23,7 +23,7 @@ def split_of(prompt, record_id=None):
         parts = record_id.split("_")
         if len(parts) >= 4 and re.fullmatch(r"\d{2}", parts[-1]) and re.fullmatch(r"\d{2}", parts[-2]):
             family_key = "_".join(parts[:-1])
-    h = hashlib.sha256(f"{SEED}\0{family_key}".encode()).hexdigest()
+    h = hashlib.sha256(f"{SPLIT_SEED}\0{family_key}".encode()).hexdigest()
     v = int(h[:8], 16) % 100
     return "TRAIN" if v < 80 else "VALIDATION" if v < 90 else "TEST"
 

@@ -19,7 +19,7 @@ Esta pasta contém experimentos reprodutíveis para preparar e avaliar o pipelin
 
 - O gerador v2 preserva o contrato JSONL de sete campos e codifica a família de frase no `id`: `kn004v2_<intenção>_<frase>_<variação>`.
 - Prefixos e sufixos da mesma frase-base são sempre atribuídos à mesma partição; nenhuma variação da família aparece simultaneamente em TRAIN e TEST.
-- A política v2 deriva o hash da família e usa a seed `7`, igual à configuração Kotlin padrão. O simulador Python usa a mesma regra.
+- A política v3 deriva o hash da família com o salt fixo `64`, escolhido para equilibrar as 199 famílias em 159 TRAIN / 20 VALIDATION / 20 TEST no corpus v2; não usa textos de resposta nem resultados do modelo para separar. O modelo mantém seed de pesos `7`; o simulador Python usa o mesmo salt de partição `64`.
 - IDs sem esse formato continuam aceitos e usam o hash do prompt normalizado, para compatibilidade com corpora externos.
 
 ## Limites importantes

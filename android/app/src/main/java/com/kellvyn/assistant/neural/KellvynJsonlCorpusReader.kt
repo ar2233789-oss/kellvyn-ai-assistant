@@ -19,6 +19,9 @@ import java.util.PriorityQueue
  * logs raw records and does not close the caller-owned InputStream.
  */
 internal object KellvynJsonlCorpusReader {
+    /** Fixed family-split salt; independent from the neural weight initialization seed (7). */
+    internal const val FAMILY_SPLIT_SEED: Long = 64L
+
     data class LicenseCount(
         val licenseId: String,
         val records: Long
@@ -112,7 +115,7 @@ internal object KellvynJsonlCorpusReader {
     fun read(
         input: InputStream,
         config: KellvynMultiBlockTrainingConfig = KellvynMultiBlockTrainingConfig(),
-        samplingSeed: Long = config.seed,
+        samplingSeed: Long = FAMILY_SPLIT_SEED,
         maxExamples: Int = 1_000,
         maxRetainedUtf8Bytes: Long = 480_000L,
         maxSourceUtf8Bytes: Long = 512L * 1024L * 1024L,
@@ -634,7 +637,7 @@ internal object KellvynJsonlCorpusReader {
     }
 
     private const val MAX_LICENSE_SUMMARY_ENTRIES = 32
-    private const val SPLIT_POLICY_VERSION = "sha256-kn004v2-phrase-family-80-10-10-v2"
+    private const val SPLIT_POLICY_VERSION = "sha256-kn004v2-phrase-family-80-10-10-seed64-v3"
     private const val MAX_JSONL_LINE_CHARS = 500_000
     private const val MAX_EXAMPLE_BYTES = 65_536
     private const val BASE_VOCABULARY_SIZE = 256
