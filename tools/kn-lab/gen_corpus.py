@@ -114,7 +114,7 @@ PREFIXES = ["", "oi ", "olá ", "me diz ", "uma pergunta ", "então ", "ei kellv
 SUFFIXES = ["", " por favor", " agora", " hoje"]
 
 def normalize(s):
-    return re.sub(r"[\\W_]+", " ", s.lower()).strip()
+    return re.sub(r"[\W_]+", " ", s.lower()).strip()
 
 def build(per_intent=16):
     rows, seen = [], set()
@@ -176,5 +176,5 @@ if __name__ == "__main__":
     rows = build()
     with out.open("w", encoding="utf-8") as f:
         for r in rows:
-            f.write(json.dumps(r, ensure_ascii=False) + "\\n")
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
     print(f"{len(rows)} exemplos, {len(INTENTS)} intenções -> {out} ({out.stat().st_size} bytes)")
