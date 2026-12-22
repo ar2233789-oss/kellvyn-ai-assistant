@@ -18,6 +18,6 @@ Formato: **o quê**, **por quê**, **status**. Decisões marcadas como *pendente
 
 **D8. O simulador em Python é só bancada de experimento.** Não entra no app, não substitui os testes em Kotlin e não é prova de comportamento no aparelho. *Decidido.*
 
-**D9. O treino em Kotlin precisa de lote e agenda de taxa, e o orçamento de passos deve contar passos do otimizador.** Medido no simulador: um passo por exemplo com taxa constante dá 39% em 20 épocas; lote 8 com aquecimento e queda dá 95% no mesmo número de épocas. O orçamento atual (100 mil, contado em tokens) só comporta ~5 épocas. *Proposto (T3b); falta implementar e medir em Kotlin.*
+**D9. O treino em Kotlin usa taxa de aprendizado com aquecimento e queda em cosseno.** Medido no simulador: com a taxa constante, um passo por exemplo dá 39% de acerto exato em 20 épocas; com aquecimento e queda, 93,9% em 6 épocas (384 merges, lr 0,006), dentro do orçamento atual de 100 mil tokens-alvo. O lote é secundário e o teto de passos **não precisa mudar**. Implementado em `work/kn-lr-schedule-20261219` como opção (`CONSTANT` continua o padrão, então nada existente muda). *Falta compilar e medir em Kotlin.*
 
 **D10. Executor externo "Capy" (PRs #40 e #41) para recuperar o trabalho de engenharia por GitHub Actions.** Não entra no runtime do KN, mas é um serviço externo de agente de IA, o que pode contrariar "sem agentes de terceiros". Exige segredo e autorização de app externo. *Pendente: decisão do Kellvyn (T7).*
