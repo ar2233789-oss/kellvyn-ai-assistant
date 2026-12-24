@@ -2,6 +2,9 @@ package com.kellvyn.assistant
 
 import com.kellvyn.assistant.neural.KellvynBpeTokenizer
 import com.kellvyn.assistant.neural.KellvynMultiBlockTransformer
+import com.kellvyn.assistant.neural.KellvynSamplingConfig
+import com.kellvyn.assistant.neural.KellvynTokenSampler
+import java.util.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -86,7 +89,7 @@ class KellvynMultiBlockInferenceEngineTest {
     }
 
     @Test
-    fun greedySelectionAppliesReferenceTemperatureAndRepetitionPenalty() {
+    fun greedySelectionMatchesSharedSamplerTemperatureAndRepetitionOrder() {
         val tokenizer = KellvynBpeTokenizer.train(listOf("a b"), maxMerges = 0)
         val model = KellvynMultiBlockTransformer.create(
             KellvynMultiBlockTransformer.Config(
@@ -99,12 +102,27 @@ class KellvynMultiBlockInferenceEngineTest {
             )
         )
         val engine = KellvynMultiBlockInferenceEngine(model, tokenizer)
+        val probabilities = floatArrayOf(0.7f, 0.3f)
+        val generatedCounts = intArrayOf(1, 0)
+        val recentTokens = listOf(0)
+        val expected = KellvynTokenSampler.sample(
+            probabilities = probabilities,
+            recentTokens = recentTokens,
+            config = KellvynSamplingConfig(
+                temperature = 0.1f,
+                topK = 1,
+                topP = 1.0f,
+                repetitionPenalty = 2.0f
+            ),
+            random = Random(0L)
+        )
 
+        assertEquals(0, expected)
         assertEquals(
-            1,
+            expected,
             engine.selectToken(
-                probabilities = floatArrayOf(0.7f, 0.3f),
-                generatedCounts = intArrayOf(1, 0),
+                probabilities = probabilities,
+                generatedCounts = generatedCounts,
                 temperature = 0.1f,
                 repetitionPenalty = 2.0f
             )

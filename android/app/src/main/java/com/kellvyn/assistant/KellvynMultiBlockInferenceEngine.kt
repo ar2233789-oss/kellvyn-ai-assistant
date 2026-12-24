@@ -131,10 +131,12 @@ internal class KellvynMultiBlockInferenceEngine(
         for (token in probabilities.indices) {
             val probability = probabilities[token]
             require(probability.isFinite() && probability >= 0.0f)
-            val adjustedLogProbability =
-                ln(max(probability.toDouble(), 1.0e-30)) -
+            // Keep repetition scaling identical to KellvynTokenSampler: temperature applies
+            // to the model log-probability, not to the repetition penalty. Applying the penalty
+            // before division over-penalized repeats by 1/temperature (10x at temperature 0.1).
+            val score =
+                ln(max(probability.toDouble(), 1.0e-30)) / temperature.toDouble() -
                     repetitionPenalty.toDouble() * generatedCounts[token].toDouble()
-            val score = adjustedLogProbability / temperature.toDouble()
             if (score > bestScore) {
                 bestScore = score
                 bestToken = token
