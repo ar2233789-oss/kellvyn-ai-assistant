@@ -132,7 +132,15 @@ class KellvynNeuralTrainingControllerTest {
         val source = (0 until 10).joinToString("\n", postfix = "\n") { jsonlRecord(it) }
         val result = KellvynNeuralTrainingController(store).trainAndInstallFromJsonl(
             input = ByteArrayInputStream(source.toByteArray(Charsets.UTF_8)),
-            expectedAudit = auditJsonl(source, smallTrainingConfig(), maxExamples = 50, minimumTrainExamples = 10, minimumValidationExamples = 5, minimumTestExamples = 5),
+            expectedAudit = auditJsonl(
+                source,
+                smallTrainingConfig(),
+                maxExamples = 50,
+                minimumTrainExamples = 10,
+                minimumValidationExamples = 5,
+                minimumTestExamples = 5,
+                samplingSeed = KellvynJsonlCorpusReader.FAMILY_SPLIT_SEED
+            ),
             config = smallTrainingConfig(),
             samplingSeed = KellvynJsonlCorpusReader.FAMILY_SPLIT_SEED,
             maxExamples = 50,
@@ -264,6 +272,7 @@ class KellvynNeuralTrainingControllerTest {
             minimumTrainExamples = 10,
             minimumValidationExamples = 1,
             minimumTestExamples = 1,
+            samplingSeed = KellvynJsonlCorpusReader.FAMILY_SPLIT_SEED,
             createdAtMillis = 1_800_000_940_000L
         )
 
