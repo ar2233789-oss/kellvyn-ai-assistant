@@ -33,7 +33,7 @@ class KellvynJsonlCorpusReaderTest {
         )
 
         assertTrue(first.report.readyForTraining)
-        assertEquals("sha256-kn004v3-intent-stratified-heldout-family-seed64-v4", first.report.splitPolicyVersion)
+        assertEquals("sha256-kn004v4-intent-two-test-one-validation-seed64-v5", first.report.splitPolicyVersion)
         assertEquals(KellvynJsonlCorpusReader.FAMILY_SPLIT_SEED, first.report.samplingSeed)
         assertEquals(300, first.report.maximumSelectedExamples)
         assertEquals(480_000L, first.report.maximumRetainedUtf8Bytes)
@@ -124,12 +124,12 @@ class KellvynJsonlCorpusReaderTest {
 
 
     @Test
-    fun stratifiesEveryIntentAndKeepsOneRepresentativePerHeldOutFamily() {
+    fun v4StratifiesEveryIntentAndHoldsOutTwoTestFamiliesPerIntent() {
         val records = (0 until 8).flatMap { intentIndex ->
-            (0 until 5).flatMap { familyIndex ->
+            (0 until 10).flatMap { familyIndex ->
                 (0 until 4).map { variantIndex ->
-                    val recordId = "kn004v3_intent" + intentIndex +
-                        "_05_" + familyIndex.toString().padStart(2, '0') +
+                    val recordId = "kn004v4_intent" + intentIndex +
+                        "_10_" + familyIndex.toString().padStart(2, '0') +
                         "_" + variantIndex.toString().padStart(2, '0')
                     jsonRecord(
                         index = intentIndex * 100 + familyIndex * 4 + variantIndex,
@@ -141,41 +141,32 @@ class KellvynJsonlCorpusReaderTest {
             }
         }
         val result = KellvynJsonlCorpusReader.read(
-            ByteArrayInputStream(records.joinToString("\n", postfix = "\n")
+            ByteArrayInputStream(records.joinToString("\\n", postfix = "\\n")
                 .toByteArray(Charsets.UTF_8)),
             config = KellvynMultiBlockTrainingConfig(),
-            maxExamples = 120,
+            maxExamples = 160,
             minimumTrainExamples = 1,
             minimumValidationExamples = 1,
             minimumTestExamples = 1
         )
 
         assertTrue(result.report.readyForTraining)
-        assertEquals(160L, result.report.validRecords)
-        assertEquals(96, result.report.selectedTrain)
+        assertEquals(320L, result.report.validRecords)
+        assertEquals(128, result.report.selectedTrain)
         assertEquals(8, result.report.selectedValidation)
-        assertEquals(8, result.report.selectedTest)
+        assertEquals(16, result.report.selectedTest)
 
         val byIntent = result.examples.groupBy { it.id.split('_')[1] }
         assertEquals(8, byIntent.size)
         byIntent.values.forEach { examples ->
-            assertEquals(
-                setOf(
-                    KellvynTrainingSplit.TRAIN,
-                    KellvynTrainingSplit.VALIDATION,
-                    KellvynTrainingSplit.TEST
-                ),
-                examples.map { it.split }.toSet()
-            )
+            assertTrue(examples.any { it.split == KellvynTrainingSplit.TRAIN })
+            assertEquals(1, examples.count { it.split == KellvynTrainingSplit.VALIDATION })
+            assertEquals(2, examples.count { it.split == KellvynTrainingSplit.TEST })
         }
         val heldOutFamilies = result.examples
             .filter { it.split != KellvynTrainingSplit.TRAIN }
             .groupBy { it.id.substringBeforeLast('_') }
         assertTrue(heldOutFamilies.values.all { it.size == 1 })
-        val trainFamilies = result.examples
-            .filter { it.split == KellvynTrainingSplit.TRAIN }
-            .groupBy { it.id.substringBeforeLast('_') }
-        assertTrue(trainFamilies.values.all { it.size == 4 })
     }
 
     @Test

@@ -15,14 +15,14 @@ Esta pasta contém experimentos reprodutíveis para preparar e avaliar o pipelin
    `python3 tools/kn-lab/sim_tf.py --corpus corpus/kn_seed_pt_v1.jsonl`
 5. Só depois reproduza a configuração aprovada no Kotlin e execute os gates do aplicativo.
 
-## Particionamento v3 estratificado sem vazamento de paráfrases
+## Particionamento v4 estratificado sem vazamento de paráfrases
 
-- O gerador v3 preserva o contrato JSONL de sete campos, contém 48 intenções, 243 famílias de frase e 1.200 exemplos originais. O ID codifica intenção, total de famílias, família-base e variação: `kn004v3_<intenção>_<total>_<família>_<variação>`.
-- Cada intenção reserva deterministicamente uma família para VALIDATION e uma para TEST; as demais ficam em TRAIN. Assim, as 48 intenções aparecem nos três conjuntos e nenhuma paráfrase de família treinada aparece na avaliação.
-- VALIDATION e TEST retêm uma única variante determinística por família; TRAIN mantém todas as variantes. Isso evita inflar avaliação com prefixos/sufixos quase idênticos.
-- O salt de partição é `64`; o modelo inicializa pesos com seed `7` e embaralha exemplos com `java.util.Random(11)`. O simulador Python reproduz ordenação, amostragem, `Collections.shuffle` e agenda warmup-cosine do aplicativo.
-- IDs v2 e corpora externos sem esse formato continuam compatíveis com a divisão determinística anterior.
-
+- O gerador v4 mantém o contrato JSONL de sete campos e cria 48 intenções, 480 famílias originais e 1.440 exemplos. Cada ID codifica intenção, número de famílias, família-base e variante: `kn004v4_<intenção>_<total>_<família>_<variação>`.
+- Por intenção, duas famílias inteiras ficam em TEST, uma em VALIDATION e sete em TRAIN. VALIDATION e TEST retêm uma única variante determinística por família; o conjunto TEST tem 96 perguntas independentes, duas por intenção.
+- As variações de uma família nunca atravessam partições. As 48 intenções são representadas nos três conjuntos, e os dados de avaliação não atualizam pesos nem tokenizer.
+- O salt de partição é `64`; a inicialização neural mantém seed `7` e o embaralhamento usa `java.util.Random(11)`. O simulador reproduz a seleção Kotlin, `Collections.shuffle`, agenda warmup-cosine e a penalidade de repetição do sampler.
+- IDs v2 e v3 e corpora externos continuam compatíveis com suas políticas anteriores.
+ 
 ## Limites importantes
 
 - Os simuladores NumPy são auxiliares de investigação, não substitutos do treinamento Kotlin.

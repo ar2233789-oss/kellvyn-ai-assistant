@@ -72,10 +72,13 @@ jobs:
       - name: Evaluate longer higher-capacity profile
         run: python3 tools/kn-lab/sim_tf.py --corpus tools/kn-lab/kn_seed_pt_v1.jsonl --d 64 --f 128 --layers 4 --merges 192 --epochs 60 --batch 8 --lr 0.003
 
+      - name: Evaluate wider original neural profile
+        run: python3 tools/kn-lab/sim_tf.py --corpus tools/kn-lab/kn_seed_pt_v1.jsonl --d 96 --f 256 --layers 4 --merges 192 --epochs 40 --batch 8 --lr 0.003
+
       - name: Publish deterministic KN-004 seed corpus for device training
         uses: actions/upload-artifact@v4
         with:
-          name: kn004-seed-corpus-pt-v1
+          name: kn004-seed-corpus-pt-v4
           path: |
             tools/kn-lab/kn_seed_pt_v1.jsonl
             tools/kn-lab/kn_seed_pt_v1.sha256

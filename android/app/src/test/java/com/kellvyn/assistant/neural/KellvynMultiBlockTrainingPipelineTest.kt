@@ -36,9 +36,9 @@ class KellvynMultiBlockTrainingPipelineTest {
         val selection = FileInputStream(corpus).use { input ->
             KellvynJsonlCorpusReader.read(input, config = config)
         }
-        assertEquals(1_200L, selection.report.validRecords)
+        assertEquals(1_440L, selection.report.validRecords)
         assertTrue(
-            "A amostra precisa cobrir as 48 intenções: " +
+            "A amostra precisa cobrir as 48 intenções e manter 96 casos TEST: " +
                 "selecionados=${selection.examples.size}, " +
                 "train=${selection.report.selectedTrain}, " +
                 "valid=${selection.report.selectedValidation}, " +
@@ -46,11 +46,11 @@ class KellvynMultiBlockTrainingPipelineTest {
                 "budget=${selection.report.trainingTargetTokenUpperBound}/" +
                 "${config.maxTotalTrainingSteps / config.epochsPerExample}, " +
                 "reasons=${selection.report.reasons}",
-            selection.examples.size in 700..900
+            selection.examples.size in 900..1_000
         )
-        assertTrue(selection.report.selectedTrain >= 650)
+        assertTrue(selection.report.selectedTrain >= 700)
         assertEquals(48, selection.report.selectedValidation)
-        assertEquals(48, selection.report.selectedTest)
+        assertEquals(96, selection.report.selectedTest)
         fun intentOf(id: String): String {
             val parts = id.split('_')
             return parts.subList(1, parts.size - 3).joinToString("_")
@@ -64,9 +64,9 @@ class KellvynMultiBlockTrainingPipelineTest {
             assertTrue(selection.examples.any {
                 intentOf(it.id) == intent && it.split == KellvynTrainingSplit.VALIDATION
             })
-            assertTrue(selection.examples.any {
+            assertTrue(selection.examples.count {
                 intentOf(it.id) == intent && it.split == KellvynTrainingSplit.TEST
-            })
+            } == 2)
         }
         assertTrue(
             "A auditoria do corpus integral recusou o treino: ${selection.report.reasons}",

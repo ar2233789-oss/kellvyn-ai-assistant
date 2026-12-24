@@ -13,8 +13,8 @@ import java.util.PriorityQueue
  * Input contract: one JSON object per line with exactly these string fields:
  * id, prompt, completion, permission, licenseId, sourceReference, rightsEvidence.
  * The source does not choose TRAIN/VALIDATION/TEST. Versioned corpus IDs encode phrase families.
- * The v3 policy holds out one family per intent for VALIDATION and one for TEST; the rest is TRAIN.
- * A held-out family contributes one deterministic representative record to its partition.
+ * The v4 policy holds out two families per intent for TEST and one for VALIDATION; the rest is TRAIN.
+ * Every held-out family contributes one deterministic representative record to its partition.
  *
  * The reader scans the whole file but retains only a bounded, deterministic sample. It never
  * logs raw records and does not close the caller-owned InputStream.
@@ -579,6 +579,29 @@ internal object KellvynJsonlCorpusReader {
         seed: Long
     ): KellvynTrainingSplit {
         val idParts = id.split('_')
+        val isVersionFourFamilyId =
+            idParts.size >= 5 &&
+                idParts[0] == "kn004v4" &&
+                idParts[idParts.lastIndex - 2].matches(Regex("\\d{2}")) &&
+                idParts[idParts.lastIndex - 1].matches(Regex("\\d{2}")) &&
+                idParts.last().matches(Regex("\\d{2}"))
+        if (isVersionFourFamilyId) {
+            val familyCount = idParts[idParts.lastIndex - 2].toInt()
+            val familyIndex = idParts[idParts.lastIndex - 1].toInt()
+            val intent = idParts.subList(1, idParts.lastIndex - 2).joinToString("_")
+            if (familyCount >= 4 && familyIndex in 0 until familyCount && intent.isNotBlank()) {
+                val familyOrder = (0 until familyCount).sortedBy { familyIndexCandidate ->
+                    sha256("$seed\\u0000$intent\\u0000" + familyIndexCandidate.toString().padStart(2, '0'))
+                }
+                val familyRank = familyOrder.indexOf(familyIndex)
+                return when {
+                    familyRank < 2 -> KellvynTrainingSplit.TEST
+                    familyRank == 2 -> KellvynTrainingSplit.VALIDATION
+                    else -> KellvynTrainingSplit.TRAIN
+                }
+            }
+        }
+
         val isVersionThreeFamilyId =
             idParts.size >= 5 &&
                 idParts[0] == "kn004v3" &&
@@ -591,7 +614,7 @@ internal object KellvynJsonlCorpusReader {
             val intent = idParts.subList(1, idParts.lastIndex - 2).joinToString("_")
             if (familyCount >= 3 && familyIndex in 0 until familyCount && intent.isNotBlank()) {
                 val familyOrder = (0 until familyCount).sortedBy { familyIndexCandidate ->
-                    sha256("$seed\u0000$intent\u0000" + familyIndexCandidate.toString().padStart(2, '0'))
+                    sha256("$seed\\u0000$intent\\u0000" + familyIndexCandidate.toString().padStart(2, '0'))
                 }
                 val familyRank = familyOrder.indexOf(familyIndex)
                 val heldOutFamilies = maxOf(1, familyCount / 10)
@@ -614,7 +637,7 @@ internal object KellvynJsonlCorpusReader {
         } else {
             normalizePrompt(prompt)
         }
-        val hash = sha256("$seed\u0000$familyKey")
+        val hash = sha256("$seed\\u0000$familyKey")
         val shard = hash.substring(0, 8).toLong(16) % 100L
         return when {
             shard < 80L -> KellvynTrainingSplit.TRAIN
@@ -626,7 +649,7 @@ internal object KellvynJsonlCorpusReader {
     private fun phraseFamilyKey(id: String, prompt: String): String {
         val parts = id.split('_')
         val versioned = parts.size >= 4 &&
-            parts[0] in setOf("kn004v2", "kn004v3") &&
+            parts[0] in setOf("kn004v2", "kn004v3", "kn004v4") &&
             parts[parts.lastIndex - 1].matches(Regex("\\d{2}")) &&
             parts.last().matches(Regex("\\d{2}"))
         return if (versioned) id.substringBeforeLast('_') else normalizePrompt(prompt)
@@ -688,7 +711,7 @@ internal object KellvynJsonlCorpusReader {
     }
 
     private const val MAX_LICENSE_SUMMARY_ENTRIES = 32
-    private const val SPLIT_POLICY_VERSION = "sha256-kn004v3-intent-stratified-heldout-family-seed64-v4"
+    private const val SPLIT_POLICY_VERSION = "sha256-kn004v4-intent-two-test-one-validation-seed64-v5"
     private const val MAX_JSONL_LINE_CHARS = 500_000
     private const val MAX_EXAMPLE_BYTES = 65_536
     private const val BASE_VOCABULARY_SIZE = 256

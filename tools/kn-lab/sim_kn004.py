@@ -20,7 +20,7 @@ def norm(s): return re.sub(r"[\W_]+", " ", s.lower()).strip()
 def family_key(prompt, record_id=None):
     if record_id:
         parts = record_id.split("_")
-        if parts[0] in ("kn004v2", "kn004v3") and len(parts) >= 4 and re.fullmatch(r"\d{2}", parts[-1]) and re.fullmatch(r"\d{2}", parts[-2]):
+        if parts[0] in ("kn004v2", "kn004v3", "kn004v4") and len(parts) >= 4 and re.fullmatch(r"\d{2}", parts[-1]) and re.fullmatch(r"\d{2}", parts[-2]):
             return "_".join(parts[:-1])
     return norm(prompt)
 
@@ -28,6 +28,30 @@ def family_key(prompt, record_id=None):
 def split_of(prompt, record_id=None):
     if record_id:
         parts = record_id.split("_")
+        is_v4 = (
+            parts[0] == "kn004v4" and len(parts) >= 5 and
+            re.fullmatch(r"\d{2}", parts[-3]) and
+            re.fullmatch(r"\d{2}", parts[-2]) and
+            re.fullmatch(r"\d{2}", parts[-1])
+        )
+        if is_v4:
+            family_count = int(parts[-3])
+            family_index = int(parts[-2])
+            intent = "_".join(parts[1:-3])
+            if family_count >= 4 and 0 <= family_index < family_count and intent:
+                order = sorted(
+                    range(family_count),
+                    key=lambda item: hashlib.sha256(
+                        f"{SPLIT_SEED}\0{intent}\0{item:02d}".encode()
+                    ).hexdigest()
+                )
+                rank = order.index(family_index)
+                if rank < 2:
+                    return "TEST"
+                if rank == 2:
+                    return "VALIDATION"
+                return "TRAIN"
+
         is_v3 = (
             parts[0] == "kn004v3" and len(parts) >= 5 and
             re.fullmatch(r"\d{2}", parts[-3]) and
