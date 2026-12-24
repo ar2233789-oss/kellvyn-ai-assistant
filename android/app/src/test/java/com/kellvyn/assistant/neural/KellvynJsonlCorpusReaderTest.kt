@@ -141,7 +141,7 @@ class KellvynJsonlCorpusReaderTest {
             }
         }
         val result = KellvynJsonlCorpusReader.read(
-            ByteArrayInputStream(records.joinToString("\\n", postfix = "\\n")
+            ByteArrayInputStream(records.joinToString("\n", postfix = "\n")
                 .toByteArray(Charsets.UTF_8)),
             config = KellvynMultiBlockTrainingConfig(),
             maxExamples = 160,
