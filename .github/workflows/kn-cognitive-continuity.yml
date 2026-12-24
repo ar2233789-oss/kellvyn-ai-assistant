@@ -73,6 +73,10 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Run targeted JSONL training-controller regression first
+        working-directory: android
+        run: gradle -Pandroid.useAndroidX=true :app:testDebugUnitTest --tests "com.kellvyn.assistant.neural.KellvynNeuralTrainingControllerTest" --no-daemon --stacktrace
+
       - name: Compile all Kotlin sources and run unit tests
         working-directory: android
         run: gradle -Pandroid.useAndroidX=true :app:testDebugUnitTest --no-daemon --stacktrace
