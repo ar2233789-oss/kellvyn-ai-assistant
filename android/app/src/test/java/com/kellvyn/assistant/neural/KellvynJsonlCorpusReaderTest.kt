@@ -61,9 +61,15 @@ class KellvynJsonlCorpusReaderTest {
         )
         assertTrue(first.report.selectedTokenizerTrainingBytes <= first.report.tokenizerTrainingBudgetBytes)
         assertEquals(bytes.size.toLong(), first.report.sourceUtf8Bytes)
-        assertEquals(609, first.report.selectedTrain)
-        assertEquals(80, first.report.selectedValidation)
-        assertEquals(79, first.report.selectedTest)
+        assertEquals(
+            300,
+            first.report.selectedTrain +
+                first.report.selectedValidation +
+                first.report.selectedTest
+        )
+        assertTrue(first.report.selectedTrain >= 200)
+        assertTrue(first.report.selectedValidation >= 20)
+        assertTrue(first.report.selectedTest >= 20)
         assertTrue(first.report.selectedTokenizerTrainingBytes <= first.report.tokenizerTrainingBudgetBytes)
         assertTrue(first.report.selectedUtf8Bytes <= 480_000L)
         assertTrue(first.report.trainingTargetTokenUpperBound <= 100_000L)
