@@ -14,6 +14,7 @@ from collections import Counter
 import numpy as np
 
 SPLIT_SEED = 64  # Fixed, balanced family split; model initialization remains seed 7.
+MODEL_SEED = 7  # Sample ordering/model initialization is independent of the split salt.
 
 def norm(s): return re.sub(r"[\W_]+", " ", s.lower()).strip()
 
@@ -161,7 +162,7 @@ def grad_check():
 def load(path):
     rows = [json.loads(l) for l in open(path, encoding="utf-8")]
     for r in rows: r["split"] = split_of(r["prompt"], r.get("id"))
-    rank = lambda r: hashlib.sha256(f"{SEED}\0{r['id']}".encode()).hexdigest()
+    rank = lambda r: hashlib.sha256(f"{MODEL_SEED}\0{r['id']}".encode()).hexdigest()
     return sorted(rows, key=rank)
 
 def examples_tokens(rows, tok, ctx):
