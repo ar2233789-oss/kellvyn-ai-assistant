@@ -150,7 +150,14 @@ class KellvynJsonlCorpusReaderTest {
             minimumTestExamples = 1
         )
 
-        assertTrue(result.report.readyForTraining)
+        assertTrue(
+            "v4 fixture not ready: " + result.report.reasons.joinToString(" ") +
+                "; valid=${result.report.validRecords}, " +
+                "train=${result.report.selectedTrain}, " +
+                "validation=${result.report.selectedValidation}, " +
+                "test=${result.report.selectedTest}",
+            result.report.readyForTraining
+        )
         assertEquals(320L, result.report.validRecords)
         assertEquals(128, result.report.selectedTrain)
         assertEquals(8, result.report.selectedValidation)

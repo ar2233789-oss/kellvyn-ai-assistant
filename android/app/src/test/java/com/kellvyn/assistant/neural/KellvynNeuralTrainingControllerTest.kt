@@ -258,14 +258,23 @@ class KellvynNeuralTrainingControllerTest {
             createdAtMillis = 1_800_000_940_000L
         )
 
-        assertTrue(result.audit.readyForTraining)
-        assertTrue(result.audit.selectedTrain >= 10)
-        assertTrue(result.audit.selectedValidation >= 1)
-        assertTrue(result.audit.selectedTest >= 1)
-        assertNotNull(result.training)
+        assertTrue(
+            "Preflight not ready: " + result.audit.reasons.joinToString(" ") +
+                "; train=${result.audit.selectedTrain}, " +
+                "validation=${result.audit.selectedValidation}, test=${result.audit.selectedTest}",
+            result.audit.readyForTraining
+        )
+        assertTrue("Insufficient selected TRAIN examples: ${result.audit.selectedTrain}", result.audit.selectedTrain >= 10)
+        assertTrue("Missing selected VALIDATION examples: ${result.audit.selectedValidation}", result.audit.selectedValidation >= 1)
+        assertTrue("Missing selected TEST examples: ${result.audit.selectedTest}", result.audit.selectedTest >= 1)
+        assertNotNull("Training phase returned no outcome after a ready preflight.", result.training)
         // The intentionally small context is rejected by the numeric gate; no checkpoint is installed.
-        assertFalse(result.training!!.installed)
-        assertFalse(store.exists())
+        assertFalse(
+            "The small-context candidate should be rejected: " +
+                result.training!!.qualityGate.reasons.joinToString(" "),
+            result.training!!.installed
+        )
+        assertFalse("A rejected checkpoint must not reach persistent storage.", store.exists())
     }
 
     private fun smallTrainingConfig() = KellvynMultiBlockTrainingConfig(
