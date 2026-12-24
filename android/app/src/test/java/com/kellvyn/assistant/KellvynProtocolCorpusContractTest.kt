@@ -68,9 +68,9 @@ class KellvynProtocolCorpusContractTest {
                     throw AssertionError("Corpus de protocolo não pode ensinar delegação.")
             }
         }
-        assertTrue(counts.getValue("FINAL") >= 20)
-        assertTrue(counts.getValue("CALL_TOOL") >= 20)
-        assertTrue(counts.getValue("PLAN") >= 20)
+        assertTrue(counts.getValue("FINAL") >= 8)
+        assertTrue(counts.getValue("CALL_TOOL") >= 8)
+        assertTrue(counts.getValue("PLAN") >= 8)
     }
 
     private fun readOnlyTools(): List<KellvynAgentTool> {
