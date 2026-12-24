@@ -145,9 +145,24 @@ def evaluate(m, tok, rows, ctx=256):
     return em / len(rows), f1s / len(rows)
 
 def run_tf(path, d, f, L, merges, epochs, lr, batch, ctx=256):
-    rows = load(path)
+    rows = load(path, epochs=epochs, merges=merges)
     tr = [r for r in rows if r["split"] == "TRAIN"]; va = [r for r in rows if r["split"] == "VALIDATION"]; te = [r for r in rows if r["split"] == "TEST"]
     print(f"TF d={d} f={f} L={L} merges={merges} epochs={epochs} batch={batch} lr={lr} | treino={len(tr)} val={len(va)} teste={len(te)}", flush=True)
+    if any(row.get("id", "").startswith("kn004v4_") for row in rows):
+        def intent_of(row):
+            parts = row["id"].split("_")
+            return "_".join(parts[1:-3])
+        for name, partition in (("TRAIN", tr), ("VALIDATION", va), ("TEST", te)):
+            represented = {intent_of(row) for row in partition}
+            if len(represented) != 48:
+                raise AssertionError(
+                    f"Kotlin selector parity: {name} represents {len(represented)} of 48 intents"
+                )
+        if not (700 <= len(tr) <= 800 and len(va) == 48 and len(te) == 96):
+            raise AssertionError(
+                f"Kotlin selector parity failed: expected TRAIN 700..800, VALIDATION 48, TEST 96; "
+                f"got {len(tr)}/{len(va)}/{len(te)}"
+            )
     t0 = time.time()
     m, tok, v0 = fit(tr, d, f, L, merges, epochs, lr, batch, ctx=ctx, log=True, validation=va)
     Xva, Xte = examples_tokens(va, tok, ctx), examples_tokens(te, tok, ctx)

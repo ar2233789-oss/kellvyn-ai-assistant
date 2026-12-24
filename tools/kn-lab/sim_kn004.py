@@ -213,36 +213,119 @@ def grad_check():
     return worst
 
 # ---------------- Dados, treino, portões ----------------
-def load(path):
+def load(path, epochs=40, merges=192, max_examples=1_000, max_retained_utf8_bytes=480_000):
+    """Mirror KellvynJsonlCorpusReader: ranked candidates, quotas and resource budgets."""
+    if epochs < 1 or merges < 0 or max_examples < 3 or max_retained_utf8_bytes < 6:
+        raise ValueError("epochs, merges, max_examples or byte budget are invalid")
     rows = [json.loads(line) for line in open(path, encoding="utf-8")]
     for row in rows:
         row["split"] = split_of(row["prompt"], row.get("id"))
 
-    def rank(row):
+    def candidate_rank(row):
         content_hash = hashlib.sha256(
             (row["prompt"] + "\0" + row["completion"]).encode()
         ).hexdigest()
+        row["_content_hash"] = content_hash
         return hashlib.sha256(
             f"{SPLIT_SEED}\0{row['id']}\0{content_hash}".encode()
         ).hexdigest()
 
-    ordered = sorted(rows, key=rank)
-    selected = []
-    heldout_families = set()
+    ordered = sorted(rows, key=candidate_rank)
+    train_quota = max_examples * 80 // 100
+    validation_quota = max_examples * 10 // 100
+    test_quota = max_examples - train_quota - validation_quota
+
+    validation_bytes = max_retained_utf8_bytes // 6
+    test_bytes = max_retained_utf8_bytes // 6
+    train_bytes = max_retained_utf8_bytes - validation_bytes - test_bytes
+    train_target_budget = 3_000_000 // epochs
+    tokenizer_training_budget = (40_000_000 // merges) if merges > 0 else (1 << 62)
+    max_tokenizer_input_bytes = min(
+        65_536,
+        (40_000_000 // merges) if merges > 0 else 65_536
+    )
+    max_steps_per_example = 50_000 // epochs
+
+    specs = {
+        "TRAIN": (train_quota, train_bytes, train_target_budget, tokenizer_training_budget, False),
+        "VALIDATION": (validation_quota, validation_bytes, 1 << 62, 1 << 62, True),
+        "TEST": (test_quota, test_bytes, 1 << 62, 1 << 62, True),
+    }
+    selected = {name: [] for name in specs}
+    usage = {name: [0, 0, 0] for name in specs}
+    heldout_families = {name: set() for name in ("VALIDATION", "TEST")}
     heldout_test_prompts = set()
+
     for row in ordered:
-        if row["split"] in ("VALIDATION", "TEST"):
-            key = family_key(row["prompt"], row.get("id"))
-            if key in heldout_families:
+        split = row["split"]
+        if split not in specs:
+            continue
+        quota, byte_budget, target_budget, tokenizer_budget, unique_by_family = specs[split]
+
+        family = family_key(row["prompt"], row.get("id"))
+        prompt_hash = norm(row["prompt"])
+        if unique_by_family:
+            if family in heldout_families[split]:
                 continue
-            heldout_families.add(key)
-            if row["split"] == "TEST":
-                prompt_key = norm(row["prompt"])
-                if prompt_key in heldout_test_prompts:
-                    continue
-                heldout_test_prompts.add(prompt_key)
-        selected.append(row)
-    return selected
+            if split == "TEST" and prompt_hash in heldout_test_prompts:
+                continue
+
+        prompt_bytes = len(row["prompt"].encode("utf-8"))
+        completion_bytes = len(row["completion"].encode("utf-8"))
+        if prompt_bytes > max_tokenizer_input_bytes or completion_bytes > max_tokenizer_input_bytes:
+            continue
+        if completion_bytes + 1 > max_steps_per_example:
+            continue
+
+        retained_bytes = sum(
+            len(str(row[field]).encode("utf-8"))
+            for field in (
+                "id", "prompt", "completion", "permission", "licenseId",
+                "sourceReference", "rightsEvidence"
+            )
+        )
+        target_bytes = completion_bytes + 1 if split == "TRAIN" else 0
+        tokenizer_bytes = prompt_bytes + completion_bytes if split == "TRAIN" else 0
+        if (retained_bytes > byte_budget or target_bytes > target_budget or
+                tokenizer_bytes > tokenizer_budget):
+            continue
+
+        used = usage[split]
+        if (len(selected[split]) >= quota or
+                used[0] + retained_bytes > byte_budget or
+                used[1] + target_bytes > target_budget or
+                used[2] + tokenizer_bytes > tokenizer_budget):
+            # Rows are ranked ascending; the current row is lower priority than all retained rows.
+            continue
+
+        selected[split].append(row)
+        used[0] += retained_bytes
+        used[1] += target_bytes
+        used[2] += tokenizer_bytes
+        if unique_by_family:
+            heldout_families[split].add(family)
+            if split == "TEST":
+                heldout_test_prompts.add(prompt_hash)
+
+    flattened = [row for name in specs for row in selected[name]]
+    flattened.sort(key=candidate_rank)
+    unique = []
+    seen_ids = set()
+    seen_content = set()
+    seen_test_prompts = set()
+    for row in flattened:
+        if row["id"] in seen_ids or row["_content_hash"] in seen_content:
+            continue
+        if row["split"] == "TEST":
+            prompt_hash = norm(row["prompt"])
+            if prompt_hash in seen_test_prompts:
+                continue
+            seen_test_prompts.add(prompt_hash)
+        seen_ids.add(row["id"])
+        seen_content.add(row["_content_hash"])
+        row.pop("_content_hash", None)
+        unique.append(row)
+    return unique
 
 
 def examples_tokens(rows, tok, ctx):
@@ -281,7 +364,7 @@ def f1(a, b):
 
 def run(path, d, f, L, merges, epochs, lr, ctx=256, log=True):
     """Treino ATUAL do app: um passo AdamW por token-alvo, na ordem dos exemplos."""
-    rows = load(path)
+    rows = load(path, epochs=epochs, merges=merges)
     tr = [r for r in rows if r["split"] == "TRAIN"]; va = [r for r in rows if r["split"] == "VALIDATION"]; te = [r for r in rows if r["split"] == "TEST"]
     tok = BPE.train([r["prompt"] for r in tr] + [r["completion"] for r in tr], merges)
     model = KN(tok.vocab, d=d, H=4, f=f, L=L)

@@ -20,7 +20,7 @@ Esta pasta contém experimentos reprodutíveis para preparar e avaliar o pipelin
 - O gerador v4 mantém o contrato JSONL de sete campos e cria 48 intenções, 480 famílias originais e 1.440 exemplos. Cada ID codifica intenção, número de famílias, família-base e variante: `kn004v4_<intenção>_<total>_<família>_<variação>`.
 - Por intenção, duas famílias inteiras ficam em TEST, uma em VALIDATION e sete em TRAIN. VALIDATION e TEST retêm uma única variante determinística por família; o conjunto TEST tem 96 perguntas independentes, duas por intenção.
 - As variações de uma família nunca atravessam partições. As 48 intenções são representadas nos três conjuntos, e os dados de avaliação não atualizam pesos nem tokenizer.
-- O salt de partição é `64`; a inicialização neural mantém seed `7` e o embaralhamento usa `java.util.Random(11)`. O simulador reproduz a seleção Kotlin, `Collections.shuffle`, agenda warmup-cosine e a penalidade de repetição do sampler.
+- O salt de partição é `64`; a inicialização neural mantém seed `7` e o embaralhamento usa `java.util.Random(11)`. O simulador reproduz a seleção Kotlin, inclusive quotas 80/10/10, limite de 1.000 exemplos, 480.000 bytes, orçamento de passos e orçamento BPE por `epochs`/`merges`, além de `Collections.shuffle`, agenda warmup-cosine e penalidade de repetição.
 - IDs v2 e v3 e corpora externos continuam compatíveis com suas políticas anteriores.
  
 ## Limites importantes
