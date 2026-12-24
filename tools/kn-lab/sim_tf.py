@@ -11,36 +11,6 @@ import math, time, sys, argparse
 import numpy as np
 from sim_kn004 import *
 
-class JavaRandom:
-    """java.util.Random 48-bit LCG, compatible with Collections.shuffle."""
-    MULTIPLIER = 0x5DEECE66D
-    ADDEND = 0xB
-    MASK = (1 << 48) - 1
-
-    def __init__(self, seed):
-        self.state = (int(seed) ^ self.MULTIPLIER) & self.MASK
-
-    def next(self, bits):
-        self.state = (self.state * self.MULTIPLIER + self.ADDEND) & self.MASK
-        return self.state >> (48 - bits)
-
-    def next_int(self, bound):
-        if bound <= 0:
-            raise ValueError("bound must be positive")
-        if (bound & -bound) == bound:
-            return (bound * self.next(31)) >> 31
-        while True:
-            bits = self.next(31)
-            value = bits % bound
-            if bits - value + (bound - 1) < (1 << 31):
-                return value
-
-    def shuffle(self, values):
-        for index in range(len(values), 1, -1):
-            swap = self.next_int(index)
-            values[index - 1], values[swap] = values[swap], values[index - 1]
-
-
 def scheduled_learning_rate(learning_rate, step, total_steps):
     warmup_steps = max(1, math.ceil(total_steps * 0.05))
     if step < warmup_steps:
@@ -103,6 +73,7 @@ def tf_check():
     m2 = KNTF(V=20, d=8, H=2, f=12, L=2, seed=3); per = []
     for i in range(npmt, len(ids)):
         l, _ = m2.loss_grad(ids[:i], ids[i]); per.append(l)
+    kotlin_initialization_check()
     shuffled = list(range(10))
     JavaRandom(11).shuffle(shuffled)
     assert shuffled == [1, 5, 4, 0, 6, 7, 9, 3, 2, 8]

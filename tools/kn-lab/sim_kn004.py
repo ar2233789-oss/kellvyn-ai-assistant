@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Simulador em Python/numpy do treino do KN-004 (aproximação fiel da lógica do Kotlin).
+"""Simulador em Python/numpy do treino KN-004 com RNG e ordem de inicialização Kotlin; atualizações NumPy ainda são aproximadas.
 
 Reproduz: BPE com fallback de bytes + EOS, Transformer pré-LayerNorm com atenção causal, RoPE, SwiGLU,
 perda só nos tokens da resposta, UM passo AdamW por token-alvo (batch 1), clipping 1.0, e os portões
 (numérico + comportamental: acerto exato e F1 em TEST, decodificação gulosa). Serve para saber, em
 segundos, se um corpus/configuração tem chance de passar antes de treinar no celular.
-Não é bit a bit idêntico ao Kotlin (inicialização e detalhes de empate podem diferir).
+Não é bit a bit idêntico ao Kotlin: os pesos iniciais são iguais após arredondamento Float32, mas as atualizações NumPy em precisão dupla ainda diferem da aritmética Float32 do app.
 
 Checagem da retropropagação: python3 sim_kn004.py --check
 """
@@ -16,6 +16,72 @@ import numpy as np
 SPLIT_SEED = 64  # Fixed intent-stratified family holdout salt.
 
 def norm(s): return re.sub(r"[\W_]+", " ", s.lower()).strip()
+
+
+class JavaRandom:
+    """java.util.Random compatible 48-bit LCG (nextInt and nextDouble)."""
+    MULTIPLIER = 0x5DEECE66D
+    ADDEND = 0xB
+    MASK = (1 << 48) - 1
+
+    def __init__(self, seed):
+        self.state = (int(seed) ^ self.MULTIPLIER) & self.MASK
+
+    def next(self, bits):
+        self.state = (self.state * self.MULTIPLIER + self.ADDEND) & self.MASK
+        return self.state >> (48 - bits)
+
+    def next_int(self, bound):
+        if bound <= 0:
+            raise ValueError("bound must be positive")
+        if (bound & -bound) == bound:
+            return (bound * self.next(31)) >> 31
+        while True:
+            bits = self.next(31)
+            value = bits % bound
+            if bits - value + (bound - 1) < (1 << 31):
+                return value
+
+    def next_double(self):
+        # Same 26+27-bit construction used by java.util.Random.nextDouble().
+        return ((self.next(26) << 27) + self.next(27)) / float(1 << 53)
+
+    def shuffle(self, values):
+        for index in range(len(values), 1, -1):
+            swap = self.next_int(index)
+            values[index - 1], values[swap] = values[swap], values[index - 1]
+
+
+def kotlin_float_array(size, random, limit):
+    """Mirror FloatArray(size) { ((nextDouble()*2-1)*limit).toFloat() }."""
+    rounded_limit = float(np.float32(limit))
+    values = (
+        np.float32((random.next_double() * 2.0 - 1.0) * rounded_limit)
+        for _ in range(size)
+    )
+    # Keep Float32-rounded Kotlin values in float64 arrays for stable NumPy gradients.
+    return np.fromiter(values, dtype=np.float32, count=size).astype(np.float64)
+
+
+def kotlin_initialization_check():
+    model = KN(V=8, d=8, H=2, f=12, L=1, seed=7)
+    expected = np.array([
+        0.2825474739074707,
+        0.3051691949367523,
+        -0.18578191101551056,
+        0.48656314611434937,
+        0.2549639046192169,
+        -0.18136662244796753,
+        -0.46450158953666687,
+        0.4285542666912079,
+    ], dtype=np.float64)
+    actual = model.P["E"][0]
+    if not np.array_equal(actual, expected):
+        raise AssertionError(
+            "KN-004 initial embeddings differ from java.util.Random(7): "
+            f"actual={actual.tolist()} expected={expected.tolist()}"
+        )
+
 
 def family_key(prompt, record_id=None):
     if record_id:
@@ -123,14 +189,26 @@ class BPE:
 class KN:
     def __init__(self, V, d=32, H=4, f=64, L=2, seed=7):
         self.V, self.d, self.H, self.f, self.L, self.hd = V, d, H, f, L, d // H
-        r = np.random.default_rng(seed)
-        xav = lambda i, o: r.uniform(-1, 1, (i, o)) * math.sqrt(6 / (i + o))
-        P = {"E": r.uniform(-1, 1, (V, d)) * math.sqrt(3 / d)}
+        r = JavaRandom(seed)
+
+        def random_array(size, limit):
+            return kotlin_float_array(size, r, limit).reshape(-1)
+
+        def xavier(input_size, output_size):
+            limit = math.sqrt(6.0 / (input_size + output_size))
+            return random_array(input_size * output_size, limit).reshape(input_size, output_size)
+
+        P = {"E": random_array(V * d, math.sqrt(3.0 / d)).reshape(V, d)}
         for l in range(L):
-            for n in ("q", "k", "v", "o"): P[f"W{n}{l}"] = xav(d, d)
-            P[f"g1{l}"] = np.ones(d); P[f"b1{l}"] = np.zeros(d); P[f"g2{l}"] = np.ones(d); P[f"b2{l}"] = np.zeros(d)
-            P[f"Wg{l}"] = xav(d, f); P[f"Wu{l}"] = xav(d, f); P[f"Wd{l}"] = xav(f, d)
-        P["Wout"] = xav(d, V); P["bout"] = np.zeros(V)
+            for n in ("q", "k", "v", "o"):
+                P[f"W{n}{l}"] = xavier(d, d)
+            P[f"g1{l}"] = np.ones(d); P[f"b1{l}"] = np.zeros(d)
+            P[f"g2{l}"] = np.ones(d); P[f"b2{l}"] = np.zeros(d)
+            P[f"Wg{l}"] = xavier(d, f)
+            P[f"Wu{l}"] = xavier(d, f)
+            P[f"Wd{l}"] = xavier(f, d)
+        P["Wout"] = xavier(d, V)
+        P["bout"] = np.zeros(V)
         self.P = P
         self.m = {k: np.zeros_like(v) for k, v in P.items()}; self.v = {k: np.zeros_like(v) for k, v in P.items()}; self.t = 0
         hd = self.hd; self.inv = 10000.0 ** (-2.0 * np.arange(hd // 2) / hd)
@@ -204,6 +282,7 @@ class KN:
 
 def grad_check():
     m = KN(V=20, d=8, H=2, f=12, L=2, seed=3); ids = [1, 5, 7, 2, 9]; tgt = 4
+    kotlin_initialization_check()
     loss, G = m.loss_grad(ids, tgt); worst = 0
     rng = np.random.default_rng(0)
     for k in m.P:
