@@ -620,7 +620,7 @@ class KellvynJsonlCorpusReaderTest {
         val hex = text.toByteArray(Charsets.UTF_8).joinToString("") {
             "%02X".format(it.toInt() and 0xff)
         }
-        return listOf("KELLVYN/1", "FINAL", "TEXT\\t" + hex, "END").joinToString("\\n")
+        return listOf("KELLVYN/1", "FINAL", "TEXT\t" + hex, "END").joinToString("\n")
     }
 
     private fun jsonRecord(
