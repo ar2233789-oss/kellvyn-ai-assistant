@@ -29,7 +29,7 @@ class KellvynProtocolCorpusContractTest {
             )
         }
         val report = selection.report
-        assertEquals(480L, report.validRecords)
+        assertEquals("Leitor recusou registros: " + report, 480L, report.validRecords)
         assertEquals(0L, report.malformedRecords)
         assertEquals(0L, report.sensitiveRecords)
         assertFalse(report.needsManualReview)
