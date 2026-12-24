@@ -586,6 +586,43 @@ class KellvynJsonlCorpusReaderTest {
         }
     }
 
+    @Test
+    fun scansDecodedProtocolPayloadsAndStillRejectsEncodedSecrets() {
+        val safeAnswer = "Registro a falha, preservo o estado anterior e só tento outra abordagem quando for segura."
+        val safeWire = protocolFinal(safeAnswer)
+        assertTrue(
+            "The hex representation intentionally resembles a phone number.",
+            KellvynTrainingInputGuard.containsSensitiveMaterial(safeWire)
+        )
+        val safeResult = KellvynJsonlCorpusReader.read(
+            ByteArrayInputStream(jsonRecord(901, completion = safeWire).toByteArray(Charsets.UTF_8)),
+            maxExamples = 30,
+            minimumTrainExamples = 1,
+            minimumValidationExamples = 1,
+            minimumTestExamples = 1
+        )
+        assertEquals(1L, safeResult.report.validRecords)
+        assertEquals(0L, safeResult.report.sensitiveRecords)
+
+        val encodedSecret = protocolFinal("api_key = \"example_secret_value_123\"")
+        val secretResult = KellvynJsonlCorpusReader.read(
+            ByteArrayInputStream(jsonRecord(902, completion = encodedSecret).toByteArray(Charsets.UTF_8)),
+            maxExamples = 30,
+            minimumTrainExamples = 1,
+            minimumValidationExamples = 1,
+            minimumTestExamples = 1
+        )
+        assertEquals(0L, secretResult.report.validRecords)
+        assertEquals(1L, secretResult.report.sensitiveRecords)
+    }
+
+    private fun protocolFinal(text: String): String {
+        val hex = text.toByteArray(Charsets.UTF_8).joinToString("") {
+            "%02X".format(it.toInt() and 0xff)
+        }
+        return listOf("KELLVYN/1", "FINAL", "TEXT\\t" + hex, "END").joinToString("\\n")
+    }
+
     private fun jsonRecord(
         index: Int,
         completion: String = "A resposta para o número $index é $index.",
