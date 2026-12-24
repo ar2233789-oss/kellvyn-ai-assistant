@@ -5,6 +5,9 @@ import java.io.InputStreamReader
 import java.io.PushbackReader
 import java.security.DigestInputStream
 import java.security.MessageDigest
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
+import java.nio.charset.StandardCharsets
 import java.util.PriorityQueue
 
 /**
@@ -249,8 +252,11 @@ internal object KellvynJsonlCorpusReader {
                 val sourceReference = fields.getValue("sourceReference")
                 val rightsEvidence = fields.getValue("rightsEvidence")
 
+                val completionForSensitivityScan =
+                    decodeProtocolCompletionForSensitivityScan(completion) ?: completion
                 val allText = listOf(
-                    id, prompt, completion, permission.name, licenseId, sourceReference, rightsEvidence
+                    id, prompt, completionForSensitivityScan, permission.name,
+                    licenseId, sourceReference, rightsEvidence
                 )
                 if (allText.any { KellvynTrainingInputGuard.containsSensitiveMaterial(it) }) {
                     sensitiveRecords++
@@ -571,6 +577,60 @@ internal object KellvynJsonlCorpusReader {
                 )
             }
         }
+    }
+
+    /**
+     * KELLVYN/1 payloads encode user-visible text as hex. Scan decoded meaning rather than
+     * the hex alphabet: a byte sequence may coincidentally resemble a Brazilian phone number.
+     * Every payload field is still decoded with strict UTF-8, so encoded secrets/PII remain
+     * visible to the same conservative guard. Malformed envelopes fall back to the raw scan.
+     */
+    private fun decodeProtocolCompletionForSensitivityScan(completion: String): String? {
+        val normalized = completion.replace("\r\n", "\n")
+        val lines = normalized.split('\n')
+        if (lines.size < 4 || lines.first() != "KELLVYN/1" || lines.last() != "END") {
+            return null
+        }
+
+        val decoded = StringBuilder(completion.length)
+        var decodedPayloadFields = 0
+        for (lineIndex in lines.indices) {
+            val line = lines[lineIndex]
+            val fields = line.split('\t')
+            for (fieldIndex in fields.indices) {
+                val field = fields[fieldIndex]
+                val isPayloadField = lineIndex in 2 until lines.lastIndex &&
+                    fieldIndex > 0 &&
+                    field.length >= 2 &&
+                    field.length % 2 == 0 &&
+                    field.all { character ->
+                        character in '0'..'9' || character in 'a'..'f' || character in 'A'..'F'
+                    }
+
+                if (isPayloadField) {
+                    val bytes = ByteArray(field.length / 2)
+                    for (byteIndex in bytes.indices) {
+                        val start = byteIndex * 2
+                        bytes[byteIndex] = field.substring(start, start + 2).toInt(16).toByte()
+                    }
+                    val decodedField = try {
+                        StandardCharsets.UTF_8.newDecoder()
+                            .onMalformedInput(CodingErrorAction.REPORT)
+                            .onUnmappableCharacter(CodingErrorAction.REPORT)
+                            .decode(ByteBuffer.wrap(bytes))
+                            .toString()
+                    } catch (_: Exception) {
+                        return null
+                    }
+                    decoded.append(decodedField)
+                    decodedPayloadFields++
+                } else {
+                    decoded.append(field)
+                }
+                decoded.append('\n')
+            }
+        }
+        return decoded.toString().takeIf { decodedPayloadFields > 0 }
     }
 
     private fun splitFor(
