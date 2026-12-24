@@ -134,6 +134,7 @@ class KellvynNeuralTrainingControllerTest {
             input = ByteArrayInputStream(source.toByteArray(Charsets.UTF_8)),
             expectedAudit = auditJsonl(source, smallTrainingConfig(), maxExamples = 50, minimumTrainExamples = 10, minimumValidationExamples = 5, minimumTestExamples = 5),
             config = smallTrainingConfig(),
+            samplingSeed = KellvynJsonlCorpusReader.FAMILY_SPLIT_SEED,
             maxExamples = 50,
             minimumTrainExamples = 10,
             minimumValidationExamples = 5,
@@ -249,7 +250,15 @@ class KellvynNeuralTrainingControllerTest {
         val source = (0 until 30).joinToString("\n", postfix = "\n") { jsonlRecord(it) }
         val result = KellvynNeuralTrainingController(store).trainAndInstallFromJsonl(
             input = ByteArrayInputStream(source.toByteArray(Charsets.UTF_8)),
-            expectedAudit = auditJsonl(source, smallTrainingConfig(), maxExamples = 50, minimumTrainExamples = 10, minimumValidationExamples = 1, minimumTestExamples = 1),
+            expectedAudit = auditJsonl(
+                source,
+                smallTrainingConfig(),
+                maxExamples = 50,
+                minimumTrainExamples = 10,
+                minimumValidationExamples = 1,
+                minimumTestExamples = 1,
+                samplingSeed = KellvynJsonlCorpusReader.FAMILY_SPLIT_SEED
+            ),
             config = smallTrainingConfig(),
             maxExamples = 50,
             minimumTrainExamples = 10,
@@ -296,10 +305,12 @@ class KellvynNeuralTrainingControllerTest {
         maxExamples: Int,
         minimumTrainExamples: Int,
         minimumValidationExamples: Int,
-        minimumTestExamples: Int
+        minimumTestExamples: Int,
+        samplingSeed: Long = config.seed
     ) = KellvynNeuralTrainingController(store).auditJsonl(
         input = ByteArrayInputStream(source.toByteArray(Charsets.UTF_8)),
         config = config,
+        samplingSeed = samplingSeed,
         maxExamples = maxExamples,
         minimumTrainExamples = minimumTrainExamples,
         minimumValidationExamples = minimumValidationExamples,
