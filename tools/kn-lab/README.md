@@ -32,3 +32,14 @@ Esta pasta contém experimentos reprodutíveis para preparar e avaliar o pipelin
 - O corpus deve conter conteúdo autorizado, original ou licenciado, com proveniência auditável.
 - Não coloque segredos, tokens, dados pessoais ou conversas privadas no corpus.
 - Esta pasta não cria agentes, provedores, modelos externos ou qualquer dependência para o cérebro central.
+
+
+## Corpus experimental de protocolo KELLVYN/1
+
+- `gen_protocol_corpus.py` gera separadamente 480 exemplos sintéticos: 48 intenções, com 160 saídas `FINAL`, 160 `CALL_TOOL` e 160 `PLAN`.
+- O catálogo limita as chamadas a cinco ferramentas locais `READ_ONLY`: busca de símbolos, busca de referências, contorno de arquivo e consultas de fila/tarefa. Os argumentos respeitam os nomes e formatos dos contratos do registro de ferramentas.
+- Os planos usam apenas etapas de leitura, dependências explícitas, pré-condições e critérios verificáveis. Nenhum exemplo `DELEGATE` é gerado.
+- Os IDs mantêm o formato de famílias v4; as dez paráfrases de cada intenção permanecem na mesma família lógica para o particionamento do leitor Kotlin.
+- CI valida determinismo/JSONL/hex no Python e passa os exemplos pelo leitor JSONL, parser KELLVYN/1, schemas de ferramentas e planner Kotlin.
+- **Não está ligado ao runtime nem liberado para o treinamento ativo.** O adapter atual continua sendo pergunta/resposta de uma mensagem e não inclui catálogo de capacidades no prompt. A ativação exige adapter protocol-aware, seleção de ferramentas contextual, benchmark TEST independente e gate de promoção com fingerprint.
+- O corpus é uma base de contrato e não uma prova de competência do modelo. Mesmo que o parser aceite os registros, só um treinamento Kotlin real e um benchmark comportamental aprovado podem qualificar os pesos.
