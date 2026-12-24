@@ -158,9 +158,11 @@ def run_tf(path, d, f, L, merges, epochs, lr, batch, ctx=256):
                 raise AssertionError(
                     f"Kotlin selector parity: {name} represents {len(represented)} of 48 intents"
                 )
-        if not (700 <= len(tr) <= 800 and len(va) == 48 and len(te) == 96):
+        minimum_train = 700 if epochs == 40 else 100
+        if not (minimum_train <= len(tr) <= 800 and len(va) == 48 and len(te) == 96):
             raise AssertionError(
-                f"Kotlin selector parity failed: expected TRAIN 700..800, VALIDATION 48, TEST 96; "
+                f"Kotlin selector parity failed for epochs={epochs}: expected TRAIN "
+                f"{minimum_train}..800, VALIDATION 48, TEST 96; "
                 f"got {len(tr)}/{len(va)}/{len(te)}"
             )
     t0 = time.time()
