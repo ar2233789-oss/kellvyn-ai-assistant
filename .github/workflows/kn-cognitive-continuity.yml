@@ -57,6 +57,15 @@ jobs:
           sha256sum tools/kn-lab/kn_seed_pt_v1.jsonl > tools/kn-lab/kn_seed_pt_v1.sha256
           echo "KN004_CORPUS_PATH=$GITHUB_WORKSPACE/tools/kn-lab/kn_seed_pt_v1.jsonl" >> "$GITHUB_ENV"
 
+      - name: Generate and verify experimental KELLVYN protocol corpus
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/kn-lab/gen_protocol_corpus.py tools/kn-lab/kn_protocol_seed_v1.jsonl
+          sha256sum tools/kn-lab/kn_protocol_seed_v1.jsonl > tools/kn-lab/kn_protocol_seed_v1.sha256
+          python3 -m unittest discover -s tools/kn-lab -p 'test_protocol_corpus.py' -v
+          echo "KN004_PROTOCOL_CORPUS_PATH=$GITHUB_WORKSPACE/tools/kn-lab/kn_protocol_seed_v1.jsonl" >> "$GITHUB_ENV"
+
       - name: Install NumPy for deterministic model experiments
         run: python3 -m pip install --quiet numpy
 
@@ -73,9 +82,23 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Publish experimental KELLVYN protocol corpus
+        uses: actions/upload-artifact@v4
+        with:
+          name: kn004-protocol-corpus-v1
+          path: |
+            tools/kn-lab/kn_protocol_seed_v1.jsonl
+            tools/kn-lab/kn_protocol_seed_v1.sha256
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Run targeted JSONL training-controller regression first
         working-directory: android
         run: gradle -Pandroid.useAndroidX=true :app:testDebugUnitTest --tests "com.kellvyn.assistant.neural.KellvynNeuralTrainingControllerTest" --no-daemon --stacktrace
+
+      - name: Validate experimental protocol corpus with Kotlin parser and planner
+        working-directory: android
+        run: gradle -Pandroid.useAndroidX=true :app:testDebugUnitTest --tests "com.kellvyn.assistant.KellvynProtocolCorpusContractTest" --no-daemon --stacktrace
 
       - name: Compile all Kotlin sources and run unit tests
         working-directory: android
