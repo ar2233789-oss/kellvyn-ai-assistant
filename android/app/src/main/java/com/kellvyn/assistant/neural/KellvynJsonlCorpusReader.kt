@@ -12,8 +12,9 @@ import java.util.PriorityQueue
  *
  * Input contract: one JSON object per line with exactly these string fields:
  * id, prompt, completion, permission, licenseId, sourceReference, rightsEvidence.
- * The source does not choose TRAIN/VALIDATION/TEST; the split is assigned deterministically
- * from the normalized prompt so duplicate prompts cannot be separated across partitions.
+ * The source does not choose TRAIN/VALIDATION/TEST. Versioned corpus IDs encode phrase families.
+ * The v3 policy holds out one family per intent for VALIDATION and one for TEST; the rest is TRAIN.
+ * A held-out family contributes one deterministic representative record to its partition.
  *
  * The reader scans the whole file but retains only a bounded, deterministic sample. It never
  * logs raw records and does not close the caller-owned InputStream.
@@ -85,6 +86,7 @@ internal object KellvynJsonlCorpusReader {
 
     private data class Candidate(
         val rank: String,
+        val familyKey: String,
         val promptHash: String,
         val contentHash: String,
         val retainedBytes: Long,
@@ -103,10 +105,12 @@ internal object KellvynJsonlCorpusReader {
         val byteBudget: Long,
         val targetBudget: Long = Long.MAX_VALUE,
         val tokenizerTrainingBudget: Long = Long.MAX_VALUE,
+        val uniqueByFamily: Boolean = false,
         val queue: PriorityQueue<Candidate> = PriorityQueue(
             16,
             Comparator { left, right -> right.rank.compareTo(left.rank) }
         ),
+        val familyCandidates: MutableMap<String, Candidate> = linkedMapOf(),
         var retainedBytes: Long = 0L,
         var targetTokens: Long = 0L,
         var tokenizerTrainingBytes: Long = 0L
@@ -181,11 +185,13 @@ internal object KellvynJsonlCorpusReader {
             ),
             KellvynTrainingSplit.VALIDATION to Bucket(
                 quota = validationQuota,
-                byteBudget = validationBytes
+                byteBudget = validationBytes,
+                uniqueByFamily = true
             ),
             KellvynTrainingSplit.TEST to Bucket(
                 quota = testQuota,
-                byteBudget = testBytes
+                byteBudget = testBytes,
+                uniqueByFamily = true
             )
         )
 
@@ -329,6 +335,7 @@ internal object KellvynJsonlCorpusReader {
             val rank = sha256("$samplingSeed\u0000${record.id}\u0000$contentHash")
             val candidate = Candidate(
                 rank = rank,
+                familyKey = phraseFamilyKey(record.id, record.prompt),
                 promptHash = promptHash,
                 contentHash = contentHash,
                 retainedBytes = retainedBytes,
@@ -477,6 +484,18 @@ internal object KellvynJsonlCorpusReader {
             candidate.tokenizerTrainingBytes > bucket.tokenizerTrainingBudget
         ) return
 
+        if (bucket.uniqueByFamily) {
+            val previous = bucket.familyCandidates[candidate.familyKey]
+            if (previous != null && previous.rank <= candidate.rank) return
+            if (previous != null) {
+                bucket.queue.remove(previous)
+                bucket.retainedBytes -= previous.retainedBytes
+                bucket.targetTokens -= previous.targetTokenUpperBound
+                bucket.tokenizerTrainingBytes -= previous.tokenizerTrainingBytes
+            }
+            bucket.familyCandidates[candidate.familyKey] = candidate
+        }
+
         bucket.queue += candidate
         bucket.retainedBytes += candidate.retainedBytes
         bucket.targetTokens += candidate.targetTokenUpperBound
@@ -489,6 +508,9 @@ internal object KellvynJsonlCorpusReader {
             bucket.tokenizerTrainingBytes > bucket.tokenizerTrainingBudget
         ) {
             val removed = bucket.queue.remove()
+            if (bucket.uniqueByFamily && bucket.familyCandidates[removed.familyKey] == removed) {
+                bucket.familyCandidates.remove(removed.familyKey)
+            }
             bucket.retainedBytes -= removed.retainedBytes
             bucket.targetTokens -= removed.targetTokenUpperBound
             bucket.tokenizerTrainingBytes -= removed.tokenizerTrainingBytes
@@ -556,11 +578,32 @@ internal object KellvynJsonlCorpusReader {
         prompt: String,
         seed: Long
     ): KellvynTrainingSplit {
-        // v2 corpus IDs encode the source phrasing family:
-        // kn004v2_<intent>_<phrase-index>_<variant-index>.
-        // Prefix/suffix paraphrases from the same base wording must never leak
-        // between TRAIN, VALIDATION and TEST.
         val idParts = id.split('_')
+        val isVersionThreeFamilyId =
+            idParts.size >= 5 &&
+                idParts[0] == "kn004v3" &&
+                idParts[idParts.lastIndex - 2].matches(Regex("\\d{2}")) &&
+                idParts[idParts.lastIndex - 1].matches(Regex("\\d{2}")) &&
+                idParts.last().matches(Regex("\\d{2}"))
+        if (isVersionThreeFamilyId) {
+            val familyCount = idParts[idParts.lastIndex - 2].toInt()
+            val familyIndex = idParts[idParts.lastIndex - 1].toInt()
+            val intent = idParts.subList(1, idParts.lastIndex - 2).joinToString("_")
+            if (familyCount >= 3 && familyIndex in 0 until familyCount && intent.isNotBlank()) {
+                val familyOrder = (0 until familyCount).sortedBy { familyIndexCandidate ->
+                    sha256("$seed\u0000$intent\u0000" + familyIndexCandidate.toString().padStart(2, '0'))
+                }
+                val familyRank = familyOrder.indexOf(familyIndex)
+                val heldOutFamilies = maxOf(1, familyCount / 10)
+                return when {
+                    familyRank < heldOutFamilies -> KellvynTrainingSplit.TEST
+                    familyRank < 2 * heldOutFamilies -> KellvynTrainingSplit.VALIDATION
+                    else -> KellvynTrainingSplit.TRAIN
+                }
+            }
+        }
+
+        // v2 IDs and owner-provided corpora remain supported.
         val isVersionTwoFamilyId =
             idParts.size >= 4 &&
                 idParts[0] == "kn004v2" &&
@@ -569,7 +612,6 @@ internal object KellvynJsonlCorpusReader {
         val familyKey = if (isVersionTwoFamilyId) {
             id.substringBeforeLast('_')
         } else {
-            // Keep compatibility with owner-supplied corpora and older test fixtures.
             normalizePrompt(prompt)
         }
         val hash = sha256("$seed\u0000$familyKey")
@@ -579,6 +621,15 @@ internal object KellvynJsonlCorpusReader {
             shard < 90L -> KellvynTrainingSplit.VALIDATION
             else -> KellvynTrainingSplit.TEST
         }
+    }
+
+    private fun phraseFamilyKey(id: String, prompt: String): String {
+        val parts = id.split('_')
+        val versioned = parts.size >= 4 &&
+            parts[0] in setOf("kn004v2", "kn004v3") &&
+            parts[parts.lastIndex - 1].matches(Regex("\\d{2}")) &&
+            parts.last().matches(Regex("\\d{2}"))
+        return if (versioned) id.substringBeforeLast('_') else normalizePrompt(prompt)
     }
 
     private fun normalizePrompt(value: String): String =
@@ -637,7 +688,7 @@ internal object KellvynJsonlCorpusReader {
     }
 
     private const val MAX_LICENSE_SUMMARY_ENTRIES = 32
-    private const val SPLIT_POLICY_VERSION = "sha256-kn004v2-phrase-family-80-10-10-seed64-v3"
+    private const val SPLIT_POLICY_VERSION = "sha256-kn004v3-intent-stratified-heldout-family-seed64-v4"
     private const val MAX_JSONL_LINE_CHARS = 500_000
     private const val MAX_EXAMPLE_BYTES = 65_536
     private const val BASE_VOCABULARY_SIZE = 256

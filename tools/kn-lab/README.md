@@ -15,12 +15,13 @@ Esta pasta contém experimentos reprodutíveis para preparar e avaliar o pipelin
    `python3 tools/kn-lab/sim_tf.py --corpus corpus/kn_seed_pt_v1.jsonl`
 5. Só depois reproduza a configuração aprovada no Kotlin e execute os gates do aplicativo.
 
-## Particionamento sem vazamento de paráfrases
+## Particionamento v3 estratificado sem vazamento de paráfrases
 
-- O gerador v2 preserva o contrato JSONL de sete campos e codifica a família de frase no `id`: `kn004v2_<intenção>_<frase>_<variação>`.
-- Prefixos e sufixos da mesma frase-base são sempre atribuídos à mesma partição; nenhuma variação da família aparece simultaneamente em TRAIN e TEST.
-- A política v3 deriva o hash da família com o salt fixo `64`, escolhido para equilibrar as 199 famílias em 159 TRAIN / 20 VALIDATION / 20 TEST no corpus v2; não usa textos de resposta nem resultados do modelo para separar. O modelo mantém seed de pesos `7`; o simulador Python usa o mesmo salt de partição `64`.
-- IDs sem esse formato continuam aceitos e usam o hash do prompt normalizado, para compatibilidade com corpora externos.
+- O gerador v3 preserva o contrato JSONL de sete campos, contém 48 intenções, 243 famílias de frase e 1.200 exemplos originais. O ID codifica intenção, total de famílias, família-base e variação: `kn004v3_<intenção>_<total>_<família>_<variação>`.
+- Cada intenção reserva deterministicamente uma família para VALIDATION e uma para TEST; as demais ficam em TRAIN. Assim, as 48 intenções aparecem nos três conjuntos e nenhuma paráfrase de família treinada aparece na avaliação.
+- VALIDATION e TEST retêm uma única variante determinística por família; TRAIN mantém todas as variantes. Isso evita inflar avaliação com prefixos/sufixos quase idênticos.
+- O salt de partição é `64`; o modelo inicializa pesos com seed `7` e embaralha exemplos com `java.util.Random(11)`. O simulador Python reproduz ordenação, amostragem, `Collections.shuffle` e agenda warmup-cosine do aplicativo.
+- IDs v2 e corpora externos sem esse formato continuam compatíveis com a divisão determinística anterior.
 
 ## Limites importantes
 

@@ -36,9 +36,9 @@ class KellvynMultiBlockTrainingPipelineTest {
         val selection = FileInputStream(corpus).use { input ->
             KellvynJsonlCorpusReader.read(input, config = config)
         }
-        assertEquals(768L, selection.report.validRecords)
-        assertEquals(
-            "O seletor precisa preservar os 768 exemplos autorizados; " +
+        assertEquals(1_200L, selection.report.validRecords)
+        assertTrue(
+            "A amostra precisa cobrir as 48 intenções: " +
                 "selecionados=${selection.examples.size}, " +
                 "train=${selection.report.selectedTrain}, " +
                 "valid=${selection.report.selectedValidation}, " +
@@ -46,9 +46,28 @@ class KellvynMultiBlockTrainingPipelineTest {
                 "budget=${selection.report.trainingTargetTokenUpperBound}/" +
                 "${config.maxTotalTrainingSteps / config.epochsPerExample}, " +
                 "reasons=${selection.report.reasons}",
-            768,
-            selection.examples.size
+            selection.examples.size in 700..900
         )
+        assertTrue(selection.report.selectedTrain >= 650)
+        assertEquals(48, selection.report.selectedValidation)
+        assertEquals(48, selection.report.selectedTest)
+        fun intentOf(id: String): String {
+            val parts = id.split('_')
+            return parts.subList(1, parts.size - 3).joinToString("_")
+        }
+        val intents = selection.examples.map { intentOf(it.id) }.toSet()
+        assertEquals(48, intents.size)
+        intents.forEach { intent ->
+            assertTrue(selection.examples.any {
+                intentOf(it.id) == intent && it.split == KellvynTrainingSplit.TRAIN
+            })
+            assertTrue(selection.examples.any {
+                intentOf(it.id) == intent && it.split == KellvynTrainingSplit.VALIDATION
+            })
+            assertTrue(selection.examples.any {
+                intentOf(it.id) == intent && it.split == KellvynTrainingSplit.TEST
+            })
+        }
         assertTrue(
             "A auditoria do corpus integral recusou o treino: ${selection.report.reasons}",
             selection.report.readyForTraining

@@ -10,13 +10,13 @@ import kotlin.math.max
 
 internal data class KellvynMultiBlockTrainingConfig(
     val contextLength: Int = 256,
-    val embeddingSize: Int = 32,
+    val embeddingSize: Int = 64,
     val headCount: Int = 4,
-    val feedForwardSize: Int = 64,
-    val depth: Int = 2,
+    val feedForwardSize: Int = 128,
+    val depth: Int = 4,
     val seed: Long = 7L,
     val maxMerges: Int = 192,
-    val epochsPerExample: Int = 50,
+    val epochsPerExample: Int = 40,
     val learningRate: Float = 0.003f,
     val weightDecay: Float = 0.01f,
     val maxTotalTrainingSteps: Long = 3_000_000L,

@@ -13,20 +13,50 @@ import json, re, math, hashlib, time, sys, argparse
 from collections import Counter
 import numpy as np
 
-SPLIT_SEED = 64  # Fixed, balanced family split; model initialization remains seed 7.
-MODEL_SEED = 7  # Sample ordering/model initialization is independent of the split salt.
+SPLIT_SEED = 64  # Fixed intent-stratified family holdout salt.
 
 def norm(s): return re.sub(r"[\W_]+", " ", s.lower()).strip()
 
-def split_of(prompt, record_id=None):
-    family_key = norm(prompt)
-    if record_id and record_id.startswith("kn004v2_"):
+def family_key(prompt, record_id=None):
+    if record_id:
         parts = record_id.split("_")
-        if len(parts) >= 4 and re.fullmatch(r"\d{2}", parts[-1]) and re.fullmatch(r"\d{2}", parts[-2]):
-            family_key = "_".join(parts[:-1])
-    h = hashlib.sha256(f"{SPLIT_SEED}\0{family_key}".encode()).hexdigest()
-    v = int(h[:8], 16) % 100
-    return "TRAIN" if v < 80 else "VALIDATION" if v < 90 else "TEST"
+        if parts[0] in ("kn004v2", "kn004v3") and len(parts) >= 4 and re.fullmatch(r"\d{2}", parts[-1]) and re.fullmatch(r"\d{2}", parts[-2]):
+            return "_".join(parts[:-1])
+    return norm(prompt)
+
+
+def split_of(prompt, record_id=None):
+    if record_id:
+        parts = record_id.split("_")
+        is_v3 = (
+            parts[0] == "kn004v3" and len(parts) >= 5 and
+            re.fullmatch(r"\d{2}", parts[-3]) and
+            re.fullmatch(r"\d{2}", parts[-2]) and
+            re.fullmatch(r"\d{2}", parts[-1])
+        )
+        if is_v3:
+            family_count = int(parts[-3])
+            family_index = int(parts[-2])
+            intent = "_".join(parts[1:-3])
+            if family_count >= 3 and 0 <= family_index < family_count and intent:
+                order = sorted(
+                    range(family_count),
+                    key=lambda item: hashlib.sha256(
+                        f"{SPLIT_SEED}\0{intent}\0{item:02d}".encode()
+                    ).hexdigest()
+                )
+                rank = order.index(family_index)
+                held_out = max(1, family_count // 10)
+                if rank < held_out:
+                    return "TEST"
+                if rank < 2 * held_out:
+                    return "VALIDATION"
+                return "TRAIN"
+    key = family_key(prompt, record_id)
+    digest = hashlib.sha256(f"{SPLIT_SEED}\0{key}".encode()).hexdigest()
+    shard = int(digest[:8], 16) % 100
+    return "TRAIN" if shard < 80 else "VALIDATION" if shard < 90 else "TEST"
+
 
 # ---------------- BPE ----------------
 class BPE:
@@ -160,10 +190,36 @@ def grad_check():
 
 # ---------------- Dados, treino, portões ----------------
 def load(path):
-    rows = [json.loads(l) for l in open(path, encoding="utf-8")]
-    for r in rows: r["split"] = split_of(r["prompt"], r.get("id"))
-    rank = lambda r: hashlib.sha256(f"{MODEL_SEED}\0{r['id']}".encode()).hexdigest()
-    return sorted(rows, key=rank)
+    rows = [json.loads(line) for line in open(path, encoding="utf-8")]
+    for row in rows:
+        row["split"] = split_of(row["prompt"], row.get("id"))
+
+    def rank(row):
+        content_hash = hashlib.sha256(
+            (row["prompt"] + "\0" + row["completion"]).encode()
+        ).hexdigest()
+        return hashlib.sha256(
+            f"{SPLIT_SEED}\0{row['id']}\0{content_hash}".encode()
+        ).hexdigest()
+
+    ordered = sorted(rows, key=rank)
+    selected = []
+    heldout_families = set()
+    heldout_test_prompts = set()
+    for row in ordered:
+        if row["split"] in ("VALIDATION", "TEST"):
+            key = family_key(row["prompt"], row.get("id"))
+            if key in heldout_families:
+                continue
+            heldout_families.add(key)
+            if row["split"] == "TEST":
+                prompt_key = norm(row["prompt"])
+                if prompt_key in heldout_test_prompts:
+                    continue
+                heldout_test_prompts.add(prompt_key)
+        selected.append(row)
+    return selected
+
 
 def examples_tokens(rows, tok, ctx):
     out = []

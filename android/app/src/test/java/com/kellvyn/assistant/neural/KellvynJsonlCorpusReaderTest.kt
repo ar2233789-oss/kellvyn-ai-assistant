@@ -33,7 +33,7 @@ class KellvynJsonlCorpusReaderTest {
         )
 
         assertTrue(first.report.readyForTraining)
-        assertEquals("sha256-kn004v2-phrase-family-80-10-10-seed64-v3", first.report.splitPolicyVersion)
+        assertEquals("sha256-kn004v3-intent-stratified-heldout-family-seed64-v4", first.report.splitPolicyVersion)
         assertEquals(KellvynJsonlCorpusReader.FAMILY_SPLIT_SEED, first.report.samplingSeed)
         assertEquals(300, first.report.maximumSelectedExamples)
         assertEquals(480_000L, first.report.maximumRetainedUtf8Bytes)
@@ -43,7 +43,10 @@ class KellvynJsonlCorpusReaderTest {
         assertEquals(20, first.report.minimumValidationExamples)
         assertEquals(20, first.report.minimumTestExamples)
         assertEquals(256, first.report.configuredContextLength)
-        assertEquals(32, first.report.configuredEmbeddingSize)
+        assertEquals(64, first.report.configuredEmbeddingSize)
+        assertEquals(128, first.report.configuredFeedForwardSize)
+        assertEquals(4, first.report.configuredDepth)
+        assertEquals(40, first.report.configuredEpochsPerExample)
         assertEquals(4, first.report.configuredHeadCount)
         assertEquals(192, first.report.configuredMaxMerges)
         assertEquals(50, first.report.configuredEpochsPerExample)
@@ -118,6 +121,62 @@ class KellvynJsonlCorpusReaderTest {
         assertTrue(selectedFamilies.values.all { family ->
             family.map { it.split }.distinct().size == 1
         })
+    }
+
+
+    @Test
+    fun stratifiesEveryIntentAndKeepsOneRepresentativePerHeldOutFamily() {
+        val records = (0 until 8).flatMap { intentIndex ->
+            (0 until 5).flatMap { familyIndex ->
+                (0 until 4).map { variantIndex ->
+                    val recordId = "kn004v3_intent" + intentIndex +
+                        "_05_" + familyIndex.toString().padStart(2, '0') +
+                        "_" + variantIndex.toString().padStart(2, '0')
+                    jsonRecord(
+                        index = intentIndex * 100 + familyIndex * 4 + variantIndex,
+                        prompt = "Pergunta: intenção " + intentIndex +
+                            " família " + familyIndex + " variação " + variantIndex + ". Resposta:",
+                        recordId = recordId
+                    )
+                }
+            }
+        }
+        val result = KellvynJsonlCorpusReader.read(
+            ByteArrayInputStream(records.joinToString("\n", postfix = "\n")
+                .toByteArray(Charsets.UTF_8)),
+            config = KellvynMultiBlockTrainingConfig(),
+            maxExamples = 120,
+            minimumTrainExamples = 1,
+            minimumValidationExamples = 1,
+            minimumTestExamples = 1
+        )
+
+        assertTrue(result.report.readyForTraining)
+        assertEquals(160L, result.report.validRecords)
+        assertEquals(96, result.report.selectedTrain)
+        assertEquals(8, result.report.selectedValidation)
+        assertEquals(8, result.report.selectedTest)
+
+        val byIntent = result.examples.groupBy { it.id.split('_')[1] }
+        assertEquals(8, byIntent.size)
+        byIntent.values.forEach { examples ->
+            assertEquals(
+                setOf(
+                    KellvynTrainingSplit.TRAIN,
+                    KellvynTrainingSplit.VALIDATION,
+                    KellvynTrainingSplit.TEST
+                ),
+                examples.map { it.split }.toSet()
+            )
+        }
+        val heldOutFamilies = result.examples
+            .filter { it.split != KellvynTrainingSplit.TRAIN }
+            .groupBy { it.id.substringBeforeLast('_') }
+        assertTrue(heldOutFamilies.values.all { it.size == 1 })
+        val trainFamilies = result.examples
+            .filter { it.split == KellvynTrainingSplit.TRAIN }
+            .groupBy { it.id.substringBeforeLast('_') }
+        assertTrue(trainFamilies.values.all { it.size == 4 })
     }
 
     @Test

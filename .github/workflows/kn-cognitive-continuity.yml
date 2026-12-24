@@ -67,7 +67,10 @@ jobs:
         run: python3 tools/kn-lab/sim_tf.py --corpus tools/kn-lab/kn_seed_pt_v1.jsonl --d 32 --f 64 --layers 2 --merges 192 --epochs 50 --batch 8 --lr 0.003
 
       - name: Evaluate higher-capacity mobile neural profile
-        run: python3 tools/kn-lab/sim_tf.py --corpus tools/kn-lab/kn_seed_pt_v1.jsonl --d 64 --f 128 --layers 4 --merges 192 --epochs 50 --batch 8 --lr 0.003
+        run: python3 tools/kn-lab/sim_tf.py --corpus tools/kn-lab/kn_seed_pt_v1.jsonl --d 64 --f 128 --layers 4 --merges 192 --epochs 40 --batch 8 --lr 0.003
+
+      - name: Evaluate longer higher-capacity profile
+        run: python3 tools/kn-lab/sim_tf.py --corpus tools/kn-lab/kn_seed_pt_v1.jsonl --d 64 --f 128 --layers 4 --merges 192 --epochs 60 --batch 8 --lr 0.003
 
       - name: Publish deterministic KN-004 seed corpus for device training
         uses: actions/upload-artifact@v4
