@@ -49,7 +49,6 @@ class KellvynJsonlCorpusReaderTest {
         assertEquals(40, first.report.configuredEpochsPerExample)
         assertEquals(4, first.report.configuredHeadCount)
         assertEquals(192, first.report.configuredMaxMerges)
-        assertEquals(50, first.report.configuredEpochsPerExample)
         assertEquals(config.seed, first.report.configuredSeed)
         assertEquals(0.003f, first.report.configuredLearningRate, 0.0f)
         assertEquals(0.01f, first.report.configuredWeightDecay, 0.0f)

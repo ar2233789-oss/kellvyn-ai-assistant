@@ -342,8 +342,10 @@ class KellvynMultiBlockTrainingPipelineTest {
     @Test
     fun configurationIsDepthAware() {
         val mobileTraining = KellvynMultiBlockTrainingConfig()
-        assertEquals(2, mobileTraining.depth)
-        assertEquals(50, mobileTraining.epochsPerExample)
+        assertEquals(4, mobileTraining.depth)
+        assertEquals(40, mobileTraining.epochsPerExample)
+        assertEquals(64, mobileTraining.embeddingSize)
+        assertEquals(128, mobileTraining.feedForwardSize)
         assertEquals(3_000_000L, mobileTraining.maxTotalTrainingSteps)
         assertEquals(4, KellvynMultiBlockTrainingConfig(depth = 4).depth)
         assertEquals(8, KellvynMultiBlockTrainingConfig(depth = 8).depth)
