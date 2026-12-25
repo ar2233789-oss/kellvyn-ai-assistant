@@ -182,6 +182,76 @@ class KellvynCharacterIntentHeadTest {
         assertTrue(error?.message?.contains("somente exemplos TRAIN") == true)
     }
 
+
+    @Test
+    fun approvedHeadCheckpointRoundTripsAndRejectsCorruptedBytes() {
+        val provenance = KellvynTrainingProvenance(
+            permission = KellvynTrainingPermission.OWNER_CREATED,
+            licenseId = "owner-created",
+            sourceReference = "unit-test://kn004-intent-checkpoint",
+            rightsEvidence = "Amostras sintéticas criadas localmente para teste do checkpoint."
+        )
+        val train = listOf(
+            instruction("red-1", "Pergunta: qual é a cor do morango maduro? Resposta:", "Vermelho.", provenance),
+            instruction("red-2", "Pergunta: diga a cor de um tomate. Resposta:", "Vermelho.", provenance),
+            instruction("red-3", "Pergunta: escolha vermelho entre vermelho e azul. Resposta:", "Vermelho.", provenance),
+            instruction("blue-1", "Pergunta: qual é a cor do céu limpo? Resposta:", "Azul.", provenance),
+            instruction("blue-2", "Pergunta: diga a cor do oceano. Resposta:", "Azul.", provenance),
+            instruction("blue-3", "Pergunta: escolha azul entre azul e vermelho. Resposta:", "Azul.", provenance)
+        )
+        val trained = KellvynCharacterIntentHead.train(train)
+        assertTrue(trained.predictApproved("qual é a cor do morango maduro?") == null)
+
+        val calibrated = trained.withBehaviorApproval(
+            calibration = KellvynCharacterIntentHead.Calibration(
+                minimumMargin = 0.0,
+                acceptedExamples = 5,
+                validationCoverage = 5.0 / 6.0,
+                validationAcceptedAccuracy = 0.90
+            ),
+            testExactAccuracy = 0.68
+        )
+        assertTrue(calibrated.approvedForRouting)
+
+        val bytes = ByteArrayOutputStream().use { output ->
+            calibrated.writeCheckpoint(output)
+            output.toByteArray()
+        }
+        val restored = KellvynCharacterIntentHead.readCheckpoint(ByteArrayInputStream(bytes))
+
+        assertTrue(restored.approvedForRouting)
+        assertEquals(calibrated.fingerprint, restored.fingerprint)
+        assertEquals(calibrated.trainingFingerprint, restored.trainingFingerprint)
+        assertEquals(5, restored.validationAcceptedExamples)
+        assertEquals(5.0 / 6.0, restored.validationCoverage, 0.000001)
+        assertEquals(0.90, restored.validationAcceptedAccuracy, 0.000001)
+        assertEquals(0.68, restored.heldOutTestExactAccuracy, 0.000001)
+        assertTrue(restored.predictApproved("qual é a cor do morango maduro?") != null)
+
+        val corrupted = bytes.copyOf()
+        corrupted[corrupted.lastIndex / 2] = (corrupted[corrupted.lastIndex / 2].toInt() xor 0x01).toByte()
+        val error = try {
+            KellvynCharacterIntentHead.readCheckpoint(ByteArrayInputStream(corrupted))
+            null
+        } catch (expected: IllegalArgumentException) {
+            expected
+        }
+        assertTrue(error?.message?.contains("integridade") == true)
+    }
+
+    private fun instruction(
+        id: String,
+        prompt: String,
+        completion: String,
+        provenance: KellvynTrainingProvenance
+    ) = KellvynInstructionTrainingExample(
+        id = "kn004_intent_$id",
+        prompt = prompt,
+        completion = completion,
+        split = KellvynTrainingSplit.TRAIN,
+        provenance = provenance
+    )
+
     private fun tokenF1(actual: String, expected: String): Double {
         val predicted = actual.split(' ').filter { it.isNotBlank() }
         val reference = expected.split(' ').filter { it.isNotBlank() }
