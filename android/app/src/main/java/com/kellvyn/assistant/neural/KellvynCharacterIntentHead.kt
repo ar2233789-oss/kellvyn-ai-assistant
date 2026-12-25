@@ -23,8 +23,12 @@ internal class KellvynCharacterIntentHead private constructor(
     private val idf: FloatArray,
     private val classes: List<AnswerClass>,
     private val weights: Array<FloatArray>,
+    private val minNgram: Int,
+    private val maxNgram: Int,
     val fingerprint: String
 ) {
+    private val featureIndices: Map<String, Int> =
+        vocabulary.withIndex().associate { it.value to it.index }
     internal data class Prediction(
         val answer: String,
         val margin: Double,
@@ -71,7 +75,7 @@ internal class KellvynCharacterIntentHead private constructor(
     /** Margin is the top score minus the runner-up; low margins can be routed to the Transformer. */
     fun predict(question: String): Prediction {
         require(question.isNotBlank())
-        val vector = encodeFeatures(question, vocabularyIndex(), idf, Config())
+        val vector = encodeFeatures(question)
         val scores = DoubleArray(classes.size)
         for (classIndex in classes.indices) {
             val row = weights[classIndex]
@@ -103,23 +107,15 @@ internal class KellvynCharacterIntentHead private constructor(
         )
     }
 
-    private fun vocabularyIndex(): Map<String, Int> =
-        vocabulary.withIndex().associate { it.value to it.index }
-
-    private fun encodeFeatures(
-        text: String,
-        indices: Map<String, Int>,
-        inverseDocumentFrequency: FloatArray,
-        config: Config
-    ): SparseVector {
-        val counts = characterNgramCounts(text, config.minNgram, config.maxNgram)
+    private fun encodeFeatures(text: String): SparseVector {
+        val counts = characterNgramCounts(text, minNgram, maxNgram)
         val featureIndices = ArrayList<Int>(counts.size)
         val featureValues = ArrayList<Double>(counts.size)
         var squaredNorm = 0.0
         for ((ngram, count) in counts) {
-            val featureIndex = indices[ngram] ?: continue
+            val featureIndex = featureIndices[ngram] ?: continue
             val termFrequency = 1.0 + ln(count.toDouble())
-            val value = termFrequency * inverseDocumentFrequency[featureIndex].toDouble()
+            val value = termFrequency * idf[featureIndex].toDouble()
             if (value == 0.0) continue
             featureIndices += featureIndex
             featureValues += value
@@ -222,6 +218,7 @@ internal class KellvynCharacterIntentHead private constructor(
                     vectors = vectors,
                     labels = labels,
                     classIndex = classIndex,
+                    featureCount = vocabulary.size,
                     config = config,
                     cancellationCheck = cancellationCheck
                 )
@@ -239,6 +236,8 @@ internal class KellvynCharacterIntentHead private constructor(
                 idf = idf,
                 classes = answersByNormalized,
                 weights = storedWeights,
+                minNgram = config.minNgram,
+                maxNgram = config.maxNgram,
                 fingerprint = fingerprint
             )
         }
@@ -247,11 +246,11 @@ internal class KellvynCharacterIntentHead private constructor(
             vectors: List<SparseVector>,
             labels: IntArray,
             classIndex: Int,
+            featureCount: Int,
             config: Config,
             cancellationCheck: () -> Unit
         ): DoubleArray {
-            val featureCount = vectors.first().indices.maxOrNull()?.plus(1)
-                ?: throw IllegalArgumentException("O cabeçalho recebeu vetores vazios.")
+            require(featureCount > 0 && vectors.all { it.indices.isNotEmpty() })
             val documentCount = vectors.size
             val regularizer = 1.0 / (2.0 * config.regularizationC)
             val weights = DoubleArray(featureCount + 1)
