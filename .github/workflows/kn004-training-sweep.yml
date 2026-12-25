@@ -1,4 +1,4 @@
-name: KN-004 parallel training sweep
+name: KN-004 parallel validation-only training sweep
 
 on:
   push:
@@ -63,7 +63,7 @@ jobs:
           python3 tools/kn-lab/gen_corpus.py tools/kn-lab/kn_seed_pt_v1.jsonl
           sha256sum tools/kn-lab/kn_seed_pt_v1.jsonl
 
-      - name: Train and evaluate profile on held-out TEST
+      - name: Train and rank profile using VALIDATION only
         shell: bash
         run: |
           set -euo pipefail
@@ -75,13 +75,14 @@ jobs:
             --epochs "${{ matrix.epochs }}" \
             --lr "${{ matrix.lr }}" \
             --batch "${{ matrix.batch }}" \
-            --merges 192 | tee "kn004-${{ matrix.name }}.log"
+            --merges 192 \
+            --selection-only | tee "kn004-${{ matrix.name }}.log"
 
       - name: Publish exploratory metrics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: "kn004-sweep-${{ matrix.name }}"
+          name: "kn004-validation-sweep-${{ matrix.name }}"
           path: kn004-${{ matrix.name }}.log
           if-no-files-found: warn
           retention-days: 14
