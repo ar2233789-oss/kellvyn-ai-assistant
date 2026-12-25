@@ -192,28 +192,31 @@ class KellvynCharacterIntentHeadTest {
         }
         val smokePath = System.getenv("KN004_INTENT_HEAD_SMOKE_PATH")
         if (!smokePath.isNullOrBlank()) {
+            fun toAndroidInput(value: String): String =
+                Normalizer.normalize(
+                    value.lowercase(Locale.ROOT),
+                    Normalizer.Form.NFKD
+                )
+                    .replace(Regex("[\\p{M}]"), "")
+                    .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+                    .trim()
+                    .replace(Regex("\\s+"), " ")
             val smokeExample = validation.firstOrNull { example ->
-                val question = example.prompt
+                val rawQuestion = example.prompt
                     .removePrefix("Pergunta: ")
                     .removeSuffix(" Resposta:")
-                val prediction = approvedHead.predictApproved(question)
+                val androidQuestion = toAndroidInput(rawQuestion)
+                val prediction = approvedHead.predictApproved(androidQuestion)
                 prediction != null &&
                     KellvynCharacterIntentHead.answersMatch(
                         prediction.answer,
                         example.completion
                     )
-            } ?: error("Não existe exemplo VALIDATION aceito para o teste funcional do runtime.")
+            } ?: error("Não existe exemplo VALIDATION aceito após a normalização do Android.")
             val rawQuestion = smokeExample.prompt
                 .removePrefix("Pergunta: ")
                 .removeSuffix(" Resposta:")
-            val smokeQuestion = Normalizer.normalize(
-                rawQuestion.lowercase(Locale.ROOT),
-                Normalizer.Form.NFKD
-            )
-                .replace(Regex("[\\p{M}]"), "")
-                .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
-                .trim()
-                .replace(Regex("\\s+"), " ")
+            val smokeQuestion = toAndroidInput(rawQuestion)
             val smokeFile = File(smokePath)
             smokeFile.parentFile?.mkdirs()
             smokeFile.writeText(smokeQuestion + "\n" + smokeExample.completion.trim() + "\n")
