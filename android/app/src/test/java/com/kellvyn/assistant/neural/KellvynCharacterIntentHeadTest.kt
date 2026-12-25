@@ -6,6 +6,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.util.Locale
 
 class KellvynCharacterIntentHeadTest {
@@ -145,6 +146,47 @@ class KellvynCharacterIntentHeadTest {
                 "exact=$exactMatchRate; F1=$meanTokenF1; fingerprint=${head.fingerprint}",
             exactMatchRate >= 0.68
         )
+        val approvedCalibration = head.calibrate(validation)
+        assertTrue(
+            "A calibração VALIDATION não atingiu 90% com pelo menos cinco aceitos: " +
+                "accepted=${approvedCalibration.acceptedExamples}; " +
+                "accuracy=${approvedCalibration.validationAcceptedAccuracy}",
+            approvedCalibration.isUsable
+        )
+        assertEquals(calibratedMargin, approvedCalibration.minimumMargin, 1.0e-12)
+        assertEquals(
+            calibratedValidationAccepted.size,
+            approvedCalibration.acceptedExamples
+        )
+        assertEquals(
+            calibratedValidationAccuracy,
+            approvedCalibration.validationAcceptedAccuracy,
+            1.0e-12
+        )
+        val approvedHead = head.withBehaviorApproval(
+            calibration = approvedCalibration,
+            testExactAccuracy = exactMatchRate
+        )
+        val outputPath = System.getenv("KN004_INTENT_HEAD_OUTPUT_PATH")
+        if (!outputPath.isNullOrBlank()) {
+            val outputFile = File(outputPath)
+            outputFile.parentFile?.mkdirs()
+            FileOutputStream(outputFile).use { output ->
+                approvedHead.writeCheckpoint(output)
+            }
+            check(outputFile.isFile && outputFile.length() > 0L) {
+                "O checkpoint aprovado do cabeçalho KN-004 não foi gerado."
+            }
+            println(
+                "KN004_INTENT_HEAD_CHECKPOINT " +
+                    "path=$outputPath; bytes=${outputFile.length()}; " +
+                    "fingerprint=${approvedHead.fingerprint}; " +
+                    "trainingFingerprint=${approvedHead.trainingFingerprint}; " +
+                    "testExact=$exactMatchRate; " +
+                    "validationAccepted=${approvedCalibration.acceptedExamples}; " +
+                    "validationAcceptedAccuracy=${approvedCalibration.validationAcceptedAccuracy}"
+            )
+        }
     }
 
     @Test
