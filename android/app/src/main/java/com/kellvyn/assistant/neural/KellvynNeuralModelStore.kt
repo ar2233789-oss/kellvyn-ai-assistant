@@ -189,6 +189,88 @@ internal class KellvynNeuralModelStore(
         // The next save removes this older backup only after its new temporary bundle is durable.
     }
 
+    /** Persists the calibrated, corpus-bound KN-004 intent head independently of AdamW state. */
+    fun saveCharacterIntentHead(head: KellvynCharacterIntentHead) = synchronized(lock) {
+        require(head.approvedForRouting) {
+            "O cabeçalho de intenção não passou pela calibração e pelo gate TEST."
+        }
+        val root = requireNotNull(prepareRoot())
+        val target = checkedChild(root, INTENT_HEAD_FILE)
+        val temporary = checkedChild(root, INTENT_HEAD_TEMP_FILE)
+        val backup = checkedChild(root, INTENT_HEAD_BACKUP_FILE)
+        if (temporary.exists() && !temporary.delete()) {
+            error("Não foi possível remover o cabeçalho temporário anterior.")
+        }
+        FileOutputStream(temporary).use { output ->
+            head.writeCheckpoint(output)
+            output.fd.sync()
+        }
+        check(temporary.isFile && temporary.length() in 1..MAX_INTENT_HEAD_BYTES.toLong()) {
+            "O cabeçalho KN-004 ficou vazio ou excedeu o limite."
+        }
+        if (backup.exists() && !backup.delete()) {
+            temporary.delete()
+            error("Não foi possível preparar o backup do cabeçalho KN-004.")
+        }
+        if (target.exists() && !target.renameTo(backup)) {
+            temporary.delete()
+            error("Não foi possível preservar o cabeçalho KN-004 anterior.")
+        }
+        if (!temporary.renameTo(target)) {
+            if (backup.exists()) backup.renameTo(target)
+            temporary.delete()
+            error("Não foi possível confirmar o cabeçalho KN-004.")
+        }
+    }
+
+    /** Loads a checksummed calibrated head; a damaged target falls back to its verified backup. */
+    fun loadCharacterIntentHead(): KellvynCharacterIntentHead? = synchronized(lock) {
+        val root = prepareRoot(create = false) ?: return@synchronized null
+        val target = checkedChild(root, INTENT_HEAD_FILE)
+        val backup = checkedChild(root, INTENT_HEAD_BACKUP_FILE)
+        if (target.isFile) {
+            try {
+                return@synchronized readCharacterIntentHead(target)
+            } catch (primaryError: Exception) {
+                if (!backup.isFile) throw primaryError
+                val restored = readCharacterIntentHead(backup)
+                val damaged = checkedChild(root, INTENT_HEAD_DAMAGED_FILE)
+                if (damaged.exists()) damaged.delete()
+                if (!target.renameTo(damaged)) return@synchronized restored
+                if (!backup.renameTo(target)) {
+                    damaged.renameTo(target)
+                    return@synchronized restored
+                }
+                damaged.delete()
+                return@synchronized restored
+            }
+        }
+        if (backup.isFile) {
+            val restored = readCharacterIntentHead(backup)
+            if (!backup.renameTo(target)) return@synchronized restored
+            return@synchronized restored
+        }
+        null
+    }
+
+    fun deleteCharacterIntentHead() = synchronized(lock) {
+        val root = prepareRoot(create = false) ?: return@synchronized
+        listOf(INTENT_HEAD_FILE, INTENT_HEAD_TEMP_FILE, INTENT_HEAD_BACKUP_FILE, INTENT_HEAD_DAMAGED_FILE)
+            .forEach { name ->
+                val file = checkedChild(root, name)
+                if (file.exists() && !file.delete()) {
+                    error("Não foi possível remover o arquivo neural $name.")
+                }
+            }
+    }
+
+    private fun readCharacterIntentHead(file: File): KellvynCharacterIntentHead {
+        require(file.isFile && file.length() in 1..MAX_INTENT_HEAD_BYTES.toLong()) {
+            "O cabeçalho KN-004 salvo está vazio ou excedeu o limite."
+        }
+        return FileInputStream(file).use(KellvynCharacterIntentHead::readCheckpoint)
+    }
+
     /** Restores KN-004 with full AdamW state when future training/resume is required. */
     fun loadMultiBlock(): KellvynRestoredMultiBlockBundle? =
         loadMultiBlock(inferenceOnly = false)
@@ -266,7 +348,8 @@ internal class KellvynNeuralModelStore(
     fun delete() = synchronized(lock) {
         val root = prepareRoot(create = false) ?: return@synchronized
         listOf(MODEL_FILE, TEMP_FILE, BACKUP_FILE, DAMAGED_FILE, TRANSFORMER_MODEL_FILE, TRANSFORMER_TEMP_FILE, TRANSFORMER_BACKUP_FILE, TRANSFORMER_DAMAGED_FILE, MULTIBLOCK_MODEL_FILE, MULTIBLOCK_TEMP_FILE,
-            MULTIBLOCK_BACKUP_FILE, MULTIBLOCK_DAMAGED_FILE).forEach { name ->
+            MULTIBLOCK_BACKUP_FILE, MULTIBLOCK_DAMAGED_FILE, INTENT_HEAD_FILE, INTENT_HEAD_TEMP_FILE,
+            INTENT_HEAD_BACKUP_FILE, INTENT_HEAD_DAMAGED_FILE).forEach { name ->
             val file = checkedChild(root, name)
             if (file.exists() && !file.delete()) {
                 error("Não foi possível remover o arquivo neural $name.")
@@ -311,6 +394,11 @@ internal class KellvynNeuralModelStore(
         const val MULTIBLOCK_TEMP_FILE = "kellvyn-kn-004.bundle.tmp"
         const val MULTIBLOCK_BACKUP_FILE = "kellvyn-kn-004.bundle.bak"
         const val MULTIBLOCK_DAMAGED_FILE = "kellvyn-kn-004.bundle.damaged"
+        const val INTENT_HEAD_FILE = "kellvyn-kn-004-intent.head"
+        const val INTENT_HEAD_TEMP_FILE = "kellvyn-kn-004-intent.head.tmp"
+        const val INTENT_HEAD_BACKUP_FILE = "kellvyn-kn-004-intent.head.bak"
+        const val INTENT_HEAD_DAMAGED_FILE = "kellvyn-kn-004-intent.head.damaged"
+        const val MAX_INTENT_HEAD_BYTES = 32 * 1024 * 1024
         const val MAX_BUNDLE_BYTES = 70 * 1024 * 1024
         const val MAX_MULTIBLOCK_BUNDLE_BYTES = 136 * 1024 * 1024
     }
