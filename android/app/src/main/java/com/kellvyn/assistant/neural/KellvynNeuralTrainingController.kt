@@ -54,7 +54,7 @@ internal class KellvynNeuralTrainingController(
         input: InputStream,
         config: KellvynMultiBlockTrainingConfig = KellvynMultiBlockTrainingConfig(),
         samplingSeed: Long = config.seed,
-        maxExamples: Int = 1_000,
+        maxExamples: Int = 1_440,
         maxRetainedUtf8Bytes: Long = 480_000L,
         maxSourceUtf8Bytes: Long = 512L * 1024L * 1024L,
         maxLines: Long = 10_000_000L,
@@ -89,7 +89,7 @@ internal class KellvynNeuralTrainingController(
         config: KellvynMultiBlockTrainingConfig = KellvynMultiBlockTrainingConfig(),
         createdAtMillis: Long = System.currentTimeMillis(),
         samplingSeed: Long = config.seed,
-        maxExamples: Int = 1_000,
+        maxExamples: Int = 1_440,
         maxRetainedUtf8Bytes: Long = 480_000L,
         maxSourceUtf8Bytes: Long = 512L * 1024L * 1024L,
         maxLines: Long = 10_000_000L,
@@ -143,7 +143,7 @@ internal class KellvynNeuralTrainingController(
         minimumCoverage: Double = 0.20
     ): IntentHeadOutcome = withContext(Dispatchers.IO) {
         val trainingContext = currentCoroutineContext()
-        require(examples.size in 43..1_000)
+        require(examples.size in 43..1_500)
         require(examples.map { it.id }.distinct().size == examples.size)
         val training = examples.filter { it.split == KellvynTrainingSplit.TRAIN }
         val validation = examples.filter { it.split == KellvynTrainingSplit.VALIDATION }
