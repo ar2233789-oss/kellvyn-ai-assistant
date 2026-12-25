@@ -26,6 +26,47 @@ class KellvynNeuralModelStoreTest {
     }
 
     @Test
+    fun savesAndRestoresCalibratedIntentHeadIndependently() {
+        val bundle = trainIntentBundle("first")
+
+        store.saveCharacterIntentBundle(bundle)
+        val restored = store.loadCharacterIntentBundle()
+
+        assertTrue(store.exists())
+        assertNotNull(restored)
+        assertEquals(bundle.head.fingerprint, restored!!.head.fingerprint)
+        assertEquals(bundle.head.trainingFingerprint, restored.head.trainingFingerprint)
+        assertEquals(bundle.calibration, restored.calibration)
+        assertEquals(
+            bundle.head.predict("diga olá"),
+            restored.head.predict("diga olá")
+        )
+    }
+
+    @Test
+    fun verifiedIntentHeadBackupRecoversWhenCurrentBundleIsCorrupted() {
+        val first = trainIntentBundle("first")
+        val second = trainIntentBundle("second")
+        store.saveCharacterIntentBundle(first)
+        store.saveCharacterIntentBundle(second)
+
+        val current = File(root, "kellvyn-kn-004-intent.bundle")
+        val backup = File(root, "kellvyn-kn-004-intent.bundle.bak")
+        assertTrue(current.isFile)
+        assertTrue(backup.isFile)
+        val damaged = current.readBytes()
+        damaged[20] = (damaged[20].toInt() xor 0x20).toByte()
+        current.writeBytes(damaged)
+
+        val restored = store.loadCharacterIntentBundle()
+
+        assertNotNull(restored)
+        assertEquals(first.head.fingerprint, restored!!.head.fingerprint)
+        assertTrue(current.isFile)
+        assertFalse(backup.exists())
+    }
+
+    @Test
     fun savesAndRestoresTheSameTrainedModelAndManifest() {
         val trained = trainSample()
 
@@ -176,6 +217,43 @@ class KellvynNeuralModelStoreTest {
         assertTrue(current.isFile)
         assertFalse(backup.exists())
     }
+
+    private fun trainIntentBundle(prefix: String): KellvynCharacterIntentBundle {
+        val examples = listOf(
+            instruction("intent-$prefix-hello", "Pergunta: diga olá.", "Olá.", KellvynTrainingSplit.TRAIN),
+            instruction("intent-$prefix-morning", "Pergunta: diga bom dia.", "Bom dia.", KellvynTrainingSplit.TRAIN),
+            instruction("intent-$prefix-goodbye", "Pergunta: termine.", "Até logo.", KellvynTrainingSplit.TRAIN)
+        )
+        val head = KellvynCharacterIntentHead.train(examples)
+        val calibration = KellvynCharacterIntentCalibration(
+            minimumMargin = head.predict("diga olá").margin,
+            validationSampleCount = 20,
+            validationAcceptedCount = 20,
+            validationCorrectCount = 19,
+            minimumAcceptedAccuracy = 0.90,
+            minimumCoverage = 0.20,
+            validationFingerprint = "a".repeat(64)
+        )
+        return KellvynCharacterIntentBundle(head, calibration)
+    }
+
+    private fun instruction(
+        id: String,
+        prompt: String,
+        completion: String,
+        split: KellvynTrainingSplit
+    ) = KellvynInstructionTrainingExample(
+        id = id,
+        prompt = prompt,
+        completion = completion,
+        split = split,
+        provenance = KellvynTrainingProvenance(
+            permission = KellvynTrainingPermission.OWNER_CREATED,
+            licenseId = "owner-created",
+            sourceReference = "owner://intent-store-test/$id",
+            rightsEvidence = "Conteúdo original criado para teste local do cabeçalho de intenção."
+        )
+    )
 
     private fun trainMultiBlockSample(seed: Long) = KellvynMultiBlockTrainingPipeline.train(
         examples = listOf(

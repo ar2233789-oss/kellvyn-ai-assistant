@@ -15,6 +15,14 @@ Esta pasta contém experimentos reprodutíveis para preparar e avaliar o pipelin
    `python3 tools/kn-lab/sim_tf.py --corpus corpus/kn_seed_pt_v1.jsonl`
 5. Só depois reproduza a configuração aprovada no Kotlin e execute os gates do aplicativo.
 
+## Particionamento v4 estratificado sem vazamento de paráfrases
+
+- O gerador v4 mantém o contrato JSONL de sete campos e cria 48 intenções, 480 famílias originais e 1.440 exemplos. Cada ID codifica intenção, número de famílias, família-base e variante: `kn004v4_<intenção>_<total>_<família>_<variação>`.
+- Por intenção, duas famílias inteiras ficam em TEST, uma em VALIDATION e sete em TRAIN. VALIDATION e TEST retêm uma única variante determinística por família; o conjunto TEST tem 96 perguntas independentes, duas por intenção.
+- As variações de uma família nunca atravessam partições. As 48 intenções são representadas nos três conjuntos, e os dados de avaliação não atualizam pesos nem tokenizer.
+- O salt de partição é `64`; o hash da família usa separadores NUL reais entre salt, intenção e índice (`SHA-256("64\\0<intenção>\\0<família>")`). A política Kotlin v6 corrige a versão anterior, que usava a sequência literal `\\u0000` e, por isso, escolhia famílias diferentes das usadas no simulador. A inicialização neural usa a mesma sequência de `java.util.Random(7)` e o mesmo arredondamento Float32 do Kotlin. O embaralhamento usa `java.util.Random(11)`. O simulador reproduz a seleção Kotlin (quotas 80/10/10, limite de 1.000 exemplos, 480.000 bytes, orçamento de passos e BPE por `epochs`/`merges`), além de `Collections.shuffle`, warmup-cosine e penalidade de repetição. As atualizações NumPy continuam em precisão dupla; métricas do simulador continuam aproximadas e não substituem o benchmark Kotlin/Android.
+- IDs v2 e v3 e corpora externos continuam compatíveis com suas políticas anteriores.
+ 
 ## Limites importantes
 
 - Os simuladores NumPy são auxiliares de investigação, não substitutos do treinamento Kotlin.
@@ -24,3 +32,22 @@ Esta pasta contém experimentos reprodutíveis para preparar e avaliar o pipelin
 - O corpus deve conter conteúdo autorizado, original ou licenciado, com proveniência auditável.
 - Não coloque segredos, tokens, dados pessoais ou conversas privadas no corpus.
 - Esta pasta não cria agentes, provedores, modelos externos ou qualquer dependência para o cérebro central.
+
+
+## Corpus experimental de protocolo KELLVYN/1
+
+- `gen_protocol_corpus.py` gera separadamente 480 exemplos sintéticos: 48 intenções, com 160 saídas `FINAL`, 160 `CALL_TOOL` e 160 `PLAN`.
+- O catálogo limita as chamadas a cinco ferramentas locais `READ_ONLY`: busca de símbolos, busca de referências, contorno de arquivo e consultas de fila/tarefa. Os argumentos respeitam os nomes e formatos dos contratos do registro de ferramentas.
+- Os planos usam apenas etapas de leitura, dependências explícitas, pré-condições e critérios verificáveis. Nenhum exemplo `DELEGATE` é gerado.
+- Os IDs mantêm o formato de famílias v4; as dez paráfrases de cada intenção permanecem na mesma família lógica para o particionamento do leitor Kotlin.
+- CI valida determinismo/JSONL/hex no Python e passa os exemplos pelo leitor JSONL, parser KELLVYN/1, schemas de ferramentas e planner Kotlin.
+- **Não está ligado ao runtime nem liberado para o treinamento ativo.** O adapter atual continua sendo pergunta/resposta de uma mensagem e não inclui catálogo de capacidades no prompt. A ativação exige adapter protocol-aware, seleção de ferramentas contextual, benchmark TEST independente e gate de promoção com fingerprint.
+- O corpus é uma base de contrato e não uma prova de competência do modelo. Mesmo que o parser aceite os registros, só um treinamento Kotlin real e um benchmark comportamental aprovado podem qualificar os pesos.
+
+
+## Ajuste de decodificação para tokens BPE repetidos
+
+- A validação Kotlin do corpus seed mediu loss de validação 0,268, mas apenas 25% de exact match e F1 0,312 ao usar penalidade cumulativa de repetição de 0,12 em cada token gerado.
+- O tokenizer KN-004 é byte-level BPE. Letras, espaços e fragmentos de byte repetem legitimamente em texto natural; uma penalidade cumulativa global altera o argmax e pode corromper a sequência mesmo quando a loss teacher-forced está baixa.
+- O default de `KellvynMultiBlockInferenceEngine.Config` e `KellvynSamplingConfig` passa a ser `repetitionPenalty = 0.0`. A penalidade permanece configurável para experiências posteriores e seus testes explícitos continuam ativos.
+- A validação comportamental integral permanece exigida em TEST. Não reduzir thresholds nem promover checkpoint com base apenas em loss.

@@ -31,6 +31,17 @@ internal class KellvynNeuralTrainingController(
         val training: Outcome?
     )
 
+    data class IntentHeadOutcome(
+        val installed: Boolean,
+        val trainingExampleCount: Int,
+        val validationExampleCount: Int,
+        val reservedTestExampleCount: Int,
+        val headFingerprint: String?,
+        val trainingFingerprint: String?,
+        val calibration: KellvynCharacterIntentCalibration?,
+        val detail: String
+    )
+
     /**
      * Performs a read-only local corpus audit. This method never allocates a model,
      * trains weights, changes the installed checkpoint, stores the source or closes input.
@@ -116,6 +127,69 @@ internal class KellvynNeuralTrainingController(
             createdAtMillis = createdAtMillis
         )
         CorpusOutcome(audit = selection.report, training = outcome)
+    }
+
+    /**
+     * Trains only on TRAIN and calibrates abstention only on VALIDATION.
+     * TEST is counted for split completeness but is never passed to the head or calibrator.
+     * The Transformer bundle and its optimizer state are not modified by this operation.
+     */
+    suspend fun trainAndInstallCharacterIntentHead(
+        examples: List<KellvynInstructionTrainingExample>,
+        minimumAcceptedAccuracy: Double = 0.90,
+        minimumCoverage: Double = 0.20
+    ): IntentHeadOutcome = withContext(Dispatchers.IO) {
+        val trainingContext = currentCoroutineContext()
+        require(examples.size in 43..1_000)
+        require(examples.map { it.id }.distinct().size == examples.size)
+        val training = examples.filter { it.split == KellvynTrainingSplit.TRAIN }
+        val validation = examples.filter { it.split == KellvynTrainingSplit.VALIDATION }
+        val reservedTest = examples.filter { it.split == KellvynTrainingSplit.TEST }
+        require(training.size >= 3) { "O cabeçalho precisa de pelo menos três exemplos TRAIN." }
+        require(validation.size >= KellvynCharacterIntentCalibration.MINIMUM_VALIDATION_EXAMPLES) {
+            "A calibração precisa de pelo menos vinte exemplos VALIDATION."
+        }
+        require(reservedTest.size >= KellvynNeuralBehaviorBenchmark.MINIMUM_EXAMPLES) {
+            "A partição TEST precisa permanecer reservada e conter pelo menos vinte exemplos."
+        }
+
+        val head = KellvynCharacterIntentHead.train(
+            examples = training,
+            cancellationCheck = { trainingContext.ensureActive() }
+        )
+        trainingContext.ensureActive()
+        val calibration = KellvynCharacterIntentCalibration.calibrate(
+            head = head,
+            validationExamples = validation,
+            minimumAcceptedAccuracy = minimumAcceptedAccuracy,
+            minimumCoverage = minimumCoverage
+        )
+        if (calibration == null) {
+            return@withContext IntentHeadOutcome(
+                installed = false,
+                trainingExampleCount = training.size,
+                validationExampleCount = validation.size,
+                reservedTestExampleCount = reservedTest.size,
+                headFingerprint = head.fingerprint,
+                trainingFingerprint = head.trainingFingerprint,
+                calibration = null,
+                detail = "Cabeçalho treinado, mas VALIDATION não sustentou a precisão e cobertura mínimas; nada foi instalado."
+            )
+        }
+
+        trainingContext.ensureActive()
+        val bundle = KellvynCharacterIntentBundle(head, calibration)
+        modelStore.saveCharacterIntentBundle(bundle)
+        IntentHeadOutcome(
+            installed = true,
+            trainingExampleCount = training.size,
+            validationExampleCount = validation.size,
+            reservedTestExampleCount = reservedTest.size,
+            headFingerprint = head.fingerprint,
+            trainingFingerprint = head.trainingFingerprint,
+            calibration = calibration,
+            detail = "Cabeçalho de intenção instalado com limiar VALIDATION; exemplos TEST permaneceram intocados."
+        )
     }
 
     suspend fun trainAndInstall(

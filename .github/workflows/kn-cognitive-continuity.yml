@@ -1,11 +1,18 @@
 name: KN cognitive continuity tests
 
 on:
+  pull_request:
+    branches:
+      - kn004-core-reconciled-20261216
   push:
     branches:
       - experiment/kn-cognitive-continuity-20261202
       - kn004-core-reconciled-20261216
   workflow_dispatch:
+
+concurrency:
+  group: kn-cognitive-continuity-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -13,7 +20,7 @@ permissions:
 jobs:
   cognitive-continuity:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
@@ -42,10 +49,122 @@ jobs:
         with:
           gradle-version: '8.13'
 
+      - name: Generate deterministic KN-004 seed corpus
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/kn-lab/gen_corpus.py tools/kn-lab/kn_seed_pt_v1.jsonl
+          sha256sum tools/kn-lab/kn_seed_pt_v1.jsonl > tools/kn-lab/kn_seed_pt_v1.sha256
+          echo "KN004_CORPUS_PATH=$GITHUB_WORKSPACE/tools/kn-lab/kn_seed_pt_v1.jsonl" >> "$GITHUB_ENV"
+
+      - name: Generate and verify experimental KELLVYN protocol corpus
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/kn-lab/gen_protocol_corpus.py tools/kn-lab/kn_protocol_seed_v1.jsonl
+          sha256sum tools/kn-lab/kn_protocol_seed_v1.jsonl > tools/kn-lab/kn_protocol_seed_v1.sha256
+          python3 -m unittest discover -s tools/kn-lab -p 'test_protocol_corpus.py' -v
+          echo "KN004_PROTOCOL_CORPUS_PATH=$GITHUB_WORKSPACE/tools/kn-lab/kn_protocol_seed_v1.jsonl" >> "$GITHUB_ENV"
+
+      - name: Install NumPy for deterministic model experiments
+        run: python3 -m pip install --quiet numpy
+
+      - name: Verify teacher-forcing gradients and loss parity
+        run: python3 tools/kn-lab/sim_tf.py --check
+
+      - name: Publish deterministic KN-004 seed corpus for device training
+        uses: actions/upload-artifact@v4
+        with:
+          name: kn004-seed-corpus-pt-v4
+          path: |
+            tools/kn-lab/kn_seed_pt_v1.jsonl
+            tools/kn-lab/kn_seed_pt_v1.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish experimental KELLVYN protocol corpus
+        uses: actions/upload-artifact@v4
+        with:
+          name: kn004-protocol-corpus-v1
+          path: |
+            tools/kn-lab/kn_protocol_seed_v1.jsonl
+            tools/kn-lab/kn_protocol_seed_v1.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Run targeted JSONL training-controller regression first
+        working-directory: android
+        run: gradle -Pandroid.useAndroidX=true :app:testDebugUnitTest --tests "com.kellvyn.assistant.neural.KellvynNeuralTrainingControllerTest" --no-daemon --stacktrace
+
+      - name: Validate experimental protocol corpus with Kotlin parser and planner
+        working-directory: android
+        run: gradle -Pandroid.useAndroidX=true :app:testDebugUnitTest --tests "com.kellvyn.assistant.KellvynProtocolCorpusContractTest" --no-daemon --stacktrace
+
+      - name: Benchmark local character intent head on held-out TEST
+        working-directory: android
+        run: gradle -Pandroid.useAndroidX=true :app:testDebugUnitTest --tests "com.kellvyn.assistant.neural.KellvynCharacterIntentHeadTest" --no-daemon --stacktrace
+
       - name: Compile all Kotlin sources and run unit tests
         working-directory: android
         run: gradle -Pandroid.useAndroidX=true :app:testDebugUnitTest --no-daemon --stacktrace
 
+      - name: Publish Kotlin unit-test XML reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kn004-kotlin-test-reports
+          path: android/app/build/test-results/testDebugUnitTest/**/*.xml
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Print failed unit-test details
+        if: always()
+        working-directory: android
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          root = Path("app/build/test-results/testDebugUnitTest")
+          files = sorted(root.glob("TEST-*.xml")) if root.exists() else []
+          failures = 0
+          for file in files:
+              try:
+                  suite = ET.parse(file).getroot()
+              except ET.ParseError as error:
+                  print(f"UNREADABLE {file}: {error}")
+                  continue
+              for case in suite.iter("testcase"):
+                  for result in list(case):
+                      if result.tag not in ("failure", "error"):
+                          continue
+                      failures += 1
+                      print(f"FAILED {case.attrib.get('classname')}::{case.attrib.get('name')}")
+                      print(f"  {result.attrib.get('message', '')}")
+                      detail = (result.text or "").strip()
+                      if detail:
+                          print(detail[:6000])
+          print(f"FAILED TEST CASE DETAILS: {failures}")
+          PY
+
       - name: Assemble native debug APK
+        if: always()
         working-directory: android
         run: gradle -Pandroid.useAndroidX=true :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Reproduce current Kotlin-sized neural profile
+        if: always()
+        run: python3 tools/kn-lab/sim_tf.py --corpus tools/kn-lab/kn_seed_pt_v1.jsonl --d 32 --f 64 --layers 2 --merges 192 --epochs 50 --batch 8 --lr 0.003
+
+      - name: Evaluate higher-capacity mobile neural profile
+        if: always()
+        run: python3 tools/kn-lab/sim_tf.py --corpus tools/kn-lab/kn_seed_pt_v1.jsonl --d 64 --f 128 --layers 4 --merges 192 --epochs 40 --batch 8 --lr 0.003
+
+      - name: Evaluate longer higher-capacity profile
+        if: always()
+        run: python3 tools/kn-lab/sim_tf.py --corpus tools/kn-lab/kn_seed_pt_v1.jsonl --d 64 --f 128 --layers 4 --merges 192 --epochs 60 --batch 8 --lr 0.003
+
+      - name: Evaluate wider original neural profile
+        if: always()
+        run: python3 tools/kn-lab/sim_tf.py --corpus tools/kn-lab/kn_seed_pt_v1.jsonl --d 96 --f 256 --layers 4 --merges 192 --epochs 40 --batch 8 --lr 0.003

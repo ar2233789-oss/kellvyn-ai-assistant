@@ -24,6 +24,7 @@ import com.kellvyn.assistant.neural.KellvynMultiBlockTransformer
 import com.kellvyn.assistant.neural.KellvynRestoredMultiBlockBundle
 import com.kellvyn.assistant.workspace.ProjectWorkspaceStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -481,7 +482,7 @@ internal class KellvynRuntime(context: Context) {
                 val summary = try {
                     trainOwnMultiBlockModelFromJsonl(input)
                 } finally {
-                    withContext(Dispatchers.IO) { input.close() }
+                    withContext(NonCancellable + Dispatchers.IO) { input.close() }
                 }
                 listener.onComplete(summary)
             } catch (cancelled: CancellationException) {
@@ -601,7 +602,7 @@ internal class KellvynRuntime(context: Context) {
     fun approveProjectFileDeletion(projectId: String, path: String): String =
         projectWriteApprovalGate.approveDelete(projectId, path)
 
-    /** Builds the local workspace tool catalogue. Specialist delegation filters this to READ_ONLY. */
+    /** Builds the shared local tool catalogue for the single central decision loop. */
     fun createProjectWorkspaceToolRegistry(
         activeProjectId: String? = null
     ): KellvynToolRegistry {
@@ -727,7 +728,6 @@ internal class KellvynRuntime(context: Context) {
             taskCheckpoints = taskCheckpointRepository,
             taskBroker = taskBroker,
             networkReadEnabled = { KellvynWebAccessGate.isEnabled(appContext) },
-            specialistProfiles = activeSpecialistProfileRegistry(),
             traceSessionFactory = {
                 KellvynAgentLabTraceSession.create(agentLabTraceRecorder)
             },
@@ -1005,7 +1005,7 @@ internal class KellvynRuntime(context: Context) {
                     return@launch
                 }
                 // Release the benchmark loader before loading the same weights into the
-                // central tool-calling engine; never keep two inference copies resident.
+                // central Q/A inference engine; never keep two inference copies resident.
                 neuralChatRuntime.unload()
                 val kernel = withContext(Dispatchers.IO) {
                     createOwnMultiBlockCognitiveKernel()
@@ -1016,7 +1016,7 @@ internal class KellvynRuntime(context: Context) {
                     return@launch
                 }
                 centralKernel = kernel
-                initializationDetail = "KN-004 aprovado e carregado para a conversa principal."
+                initializationDetail = "KN-004 Q/A aprovado e carregado. Ferramentas e planos aguardam treinamento do protocolo."
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -1038,6 +1038,27 @@ internal class KellvynRuntime(context: Context) {
             listener.onError("A mensagem está vazia.")
             return
         }
+        if (KellvynLocalTrainingRequest.isExplicit(prompt)) {
+            if (attachmentUri == null || !KellvynLocalTrainingRequest.isJsonlFile(attachmentName)) {
+                listener.onError(
+                    "Para treinar o KN-004, anexe um arquivo .jsonl em + → Imagem ou arquivo " +
+                        "e envie novamente com o comando 'Treinar cérebro local'."
+                )
+                return
+            }
+            trainOwnMultiBlockModelFromUri(
+                uri = attachmentUri,
+                listener = object : TrainingListener {
+                    override fun onStatus(message: String) = listener.onStatus(message)
+
+                    override fun onComplete(summary: String) =
+                        listener.onComplete(summary, "KN-004 • treinamento local")
+
+                    override fun onError(message: String) = listener.onError(message)
+                }
+            )
+            return
+        }
         if (activeTrainingJob?.isActive == true) {
             listener.onError("O treinamento local KN-004 está em andamento; o chat será liberado após a validação.")
             return
@@ -1055,7 +1076,7 @@ internal class KellvynRuntime(context: Context) {
         }
         activeReplyJob = chatScope.launch {
             try {
-                listener.onStatus("KN-004: planejando e executando com ferramentas locais...")
+                listener.onStatus("KN-004: gerando uma resposta local...")
                 var effectivePrompt = prompt
                 if (attachmentUri != null) {
                     val taskId = "chat-${System.currentTimeMillis()}"
