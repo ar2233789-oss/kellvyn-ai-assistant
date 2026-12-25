@@ -115,7 +115,7 @@ def evaluate(m, tok, rows, ctx=256):
         out = decode_greedy(m, tok, tok.encode(r["prompt"]), ctx); em += int(norm(out) == norm(r["completion"])); f1s += f1(out, r["completion"])
     return em / len(rows), f1s / len(rows)
 
-def run_tf(path, d, f, L, merges, epochs, lr, batch, ctx=256):
+def run_tf(path, d, f, L, merges, epochs, lr, batch, ctx=256, selection_only=False):
     rows = load(path, epochs=epochs, merges=merges)
     tr = [r for r in rows if r["split"] == "TRAIN"]; va = [r for r in rows if r["split"] == "VALIDATION"]; te = [r for r in rows if r["split"] == "TEST"]
     print(f"TF d={d} f={f} L={L} merges={merges} epochs={epochs} batch={batch} lr={lr} | treino={len(tr)} val={len(va)} teste={len(te)}", flush=True)
@@ -123,23 +123,48 @@ def run_tf(path, d, f, L, merges, epochs, lr, batch, ctx=256):
         def intent_of(row):
             parts = row["id"].split("_")
             return "_".join(parts[1:-3])
-        for name, partition in (("TRAIN", tr), ("VALIDATION", va), ("TEST", te)):
+        partitions = (("TRAIN", tr), ("VALIDATION", va))
+        if not selection_only:
+            partitions += (("TEST", te),)
+        for name, partition in partitions:
             represented = {intent_of(row) for row in partition}
             if len(represented) != 48:
                 raise AssertionError(
                     f"Kotlin selector parity: {name} represents {len(represented)} of 48 intents"
                 )
         minimum_train = 700 if epochs == 40 else 100
-        if not (minimum_train <= len(tr) <= 800 and len(va) == 48 and len(te) == 96):
+        if selection_only:
+            valid_shape = minimum_train <= len(tr) <= 800 and len(va) == 48
+            expected_shape = f"TRAIN {minimum_train}..800, VALIDATION 48"
+            observed_shape = f"{len(tr)}/{len(va)}"
+        else:
+            valid_shape = minimum_train <= len(tr) <= 800 and len(va) == 48 and len(te) == 96
+            expected_shape = f"TRAIN {minimum_train}..800, VALIDATION 48, TEST 96"
+            observed_shape = f"{len(tr)}/{len(va)}/{len(te)}"
+        if not valid_shape:
             raise AssertionError(
-                f"Kotlin selector parity failed for epochs={epochs}: expected TRAIN "
-                f"{minimum_train}..800, VALIDATION 48, TEST 96; "
-                f"got {len(tr)}/{len(va)}/{len(te)}"
+                f"Kotlin selector parity failed for epochs={epochs}: expected "
+                f"{expected_shape}; got {observed_shape}"
             )
     t0 = time.time()
     m, tok, v0 = fit(tr, d, f, L, merges, epochs, lr, batch, ctx=ctx, log=True, validation=va)
-    Xva, Xte = examples_tokens(va, tok, ctx), examples_tokens(te, tok, ctx)
-    v1, t1 = mean_loss(m, Xva, ctx), mean_loss(m, Xte, ctx); base = math.log(tok.vocab)
+    Xva = examples_tokens(va, tok, ctx)
+    v1 = mean_loss(m, Xva, ctx)
+    base = math.log(tok.vocab)
+    if selection_only:
+        # Configuração é escolhida somente na VALIDATION. TEST não é tokenizado,
+        # gerado nem usado para escolher hiperparâmetros nesta execução.
+        em, f1s = evaluate(m, tok, va, ctx)
+        gate_val = v1 < 0.9 * base and v1 <= 0.95 * v0
+        print(
+            f"  VALIDAÇÃO n={len(va)}: loss inicial={v0:.3f} final={v1:.3f}; "
+            f"exact={em:.1%} F1={f1s:.3f} | "
+            f"portão exploratório de seleção: {'PASSA' if gate_val else 'FALHA'}; "
+            f"total {time.time()-t0:.0f}s"
+        )
+        return
+    Xte = examples_tokens(te, tok, ctx)
+    t1 = mean_loss(m, Xte, ctx)
     em, f1s = evaluate(m, tok, te, ctx)
     gate_num = v1 < 0.9 * base and v1 <= 0.95 * v0 and abs(t1 - v1) <= 0.5
     gate_beh = len(te) >= 20 and em >= 0.6 and f1s >= 0.8
@@ -152,8 +177,9 @@ if __name__ == "__main__":
     ap.add_argument("--f", type=int, default=64); ap.add_argument("--layers", type=int, default=2)
     ap.add_argument("--merges", type=int, default=192); ap.add_argument("--epochs", type=int, default=50)
     ap.add_argument("--lr", type=float, default=0.003); ap.add_argument("--batch", type=int, default=8)
+    ap.add_argument("--selection-only", action="store_true", help="select hyperparameters with VALIDATION only; do not evaluate TEST")
     ap.add_argument("--check", action="store_true")
     a = ap.parse_args()
     if a.check:
         w, diff = tf_check(); print(f"gradiente TF (pior erro relativo): {w:.2e} | |perda TF - média das perdas por token|: {diff:.2e}"); sys.exit()
-    run_tf(a.corpus, a.d, a.f, a.layers, a.merges, a.epochs, a.lr, a.batch)
+    run_tf(a.corpus, a.d, a.f, a.layers, a.merges, a.epochs, a.lr, a.batch, selection_only=a.selection_only)
