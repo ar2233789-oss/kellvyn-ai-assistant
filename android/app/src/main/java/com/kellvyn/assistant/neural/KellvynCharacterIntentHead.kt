@@ -1,0 +1,432 @@
+package com.kellvyn.assistant.neural
+
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.text.Normalizer
+import java.util.Locale
+import java.util.Random
+import kotlin.math.ln
+import kotlin.math.sqrt
+
+/**
+ * Small, fully local character n-gram intent head for the KN-004 core.
+ *
+ * This is a learned routing head, not an agent, provider, network service, or substitute
+ * checkpoint for the decoder-only Transformer. It is trained only from TRAIN examples.
+ * The caller can abstain on a low score margin and leave open-ended requests to the
+ * Transformer. Its output classes are the original TRAIN completions, not TEST labels.
+ */
+internal class KellvynCharacterIntentHead private constructor(
+    private val vocabulary: List<String>,
+    private val idf: FloatArray,
+    private val classes: List<AnswerClass>,
+    private val weights: Array<FloatArray>,
+    val fingerprint: String
+) {
+    internal data class Prediction(
+        val answer: String,
+        val margin: Double,
+        val classIndex: Int
+    )
+
+    internal data class Config(
+        val minNgram: Int = 2,
+        val maxNgram: Int = 4,
+        val regularizationC: Double = 0.1,
+        val maximumSweeps: Int = 120,
+        val stoppingTolerance: Double = 0.001,
+        val seed: Long = 7L
+    ) {
+        init {
+            require(minNgram in 2..4)
+            require(maxNgram in minNgram..5)
+            require(regularizationC.isFinite() && regularizationC in 0.001..10.0)
+            require(maximumSweeps in 1..500)
+            require(stoppingTolerance.isFinite() && stoppingTolerance in 0.00001..0.1)
+        }
+    }
+
+    private data class AnswerClass(
+        val normalized: String,
+        val answer: String
+    )
+
+    private data class SparseVector(
+        val indices: IntArray,
+        val values: DoubleArray,
+        val squaredNorm: Double
+    )
+
+    init {
+        require(vocabulary.isNotEmpty())
+        require(vocabulary.size == idf.size)
+        require(classes.size >= 2)
+        require(weights.size == classes.size)
+        require(weights.all { it.size == vocabulary.size + 1 })
+        require(fingerprint.matches(Regex("[a-f0-9]{64}")))
+    }
+
+    /** Margin is the top score minus the runner-up; low margins can be routed to the Transformer. */
+    fun predict(question: String): Prediction {
+        require(question.isNotBlank())
+        val vector = encodeFeatures(question, vocabularyIndex(), idf, Config())
+        val scores = DoubleArray(classes.size)
+        for (classIndex in classes.indices) {
+            val row = weights[classIndex]
+            var score = row.last().toDouble()
+            for (index in vector.indices.indices) {
+                score += row[vector.indices[index]].toDouble() * vector.values[index]
+            }
+            scores[classIndex] = score
+        }
+        var bestIndex = 0
+        var secondIndex = if (classes.size > 1) 1 else 0
+        if (scores[secondIndex] > scores[bestIndex]) {
+            val swap = bestIndex
+            bestIndex = secondIndex
+            secondIndex = swap
+        }
+        for (index in 2 until scores.size) {
+            if (scores[index] > scores[bestIndex]) {
+                secondIndex = bestIndex
+                bestIndex = index
+            } else if (scores[index] > scores[secondIndex]) {
+                secondIndex = index
+            }
+        }
+        return Prediction(
+            answer = classes[bestIndex].answer,
+            margin = scores[bestIndex] - scores[secondIndex],
+            classIndex = bestIndex
+        )
+    }
+
+    private fun vocabularyIndex(): Map<String, Int> =
+        vocabulary.withIndex().associate { it.value to it.index }
+
+    private fun encodeFeatures(
+        text: String,
+        indices: Map<String, Int>,
+        inverseDocumentFrequency: FloatArray,
+        config: Config
+    ): SparseVector {
+        val counts = characterNgramCounts(text, config.minNgram, config.maxNgram)
+        val featureIndices = ArrayList<Int>(counts.size)
+        val featureValues = ArrayList<Double>(counts.size)
+        var squaredNorm = 0.0
+        for ((ngram, count) in counts) {
+            val featureIndex = indices[ngram] ?: continue
+            val termFrequency = 1.0 + ln(count.toDouble())
+            val value = termFrequency * inverseDocumentFrequency[featureIndex].toDouble()
+            if (value == 0.0) continue
+            featureIndices += featureIndex
+            featureValues += value
+            squaredNorm += value * value
+        }
+        if (squaredNorm <= 0.0) {
+            return SparseVector(IntArray(0), DoubleArray(0), 0.0)
+        }
+        val inverseNorm = 1.0 / sqrt(squaredNorm)
+        return SparseVector(
+            featureIndices.toIntArray(),
+            DoubleArray(featureValues.size) { featureValues[it] * inverseNorm },
+            1.0
+        )
+    }
+
+    companion object {
+        private const val MAX_TRAINING_EXAMPLES = 1_000
+        private const val MAX_FEATURES = 20_000
+        private const val MAX_QUESTION_BYTES = 8_000
+
+        /**
+         * Train a one-vs-rest L2-regularized linear hinge head using deterministic dual
+         * coordinate descent. The reader's TEST and VALIDATION examples are never accepted.
+         */
+        fun train(
+            examples: List<KellvynInstructionTrainingExample>,
+            config: Config = Config(),
+            cancellationCheck: () -> Unit = {}
+        ): KellvynCharacterIntentHead {
+            require(examples.size in 3..MAX_TRAINING_EXAMPLES)
+            require(examples.all { it.split == KellvynTrainingSplit.TRAIN }) {
+                "O cabeçalho de intenção aceita somente exemplos TRAIN."
+            }
+            require(examples.map { normalizeQuestion(it.prompt) }.distinct().size == examples.size) {
+                "O treino do cabeçalho contém prompts duplicados."
+            }
+
+            val preparedCounts = ArrayList<Map<String, Int>>(examples.size)
+            val documentFrequency = HashMap<String, Int>()
+            var totalQuestionBytes = 0L
+            for ((index, example) in examples.withIndex()) {
+                cancellationCheck()
+                require(
+                    !KellvynTrainingInputGuard.containsSensitiveMaterial(example.id) &&
+                        !KellvynTrainingInputGuard.containsSensitiveMaterial(example.prompt) &&
+                        !KellvynTrainingInputGuard.containsSensitiveMaterial(example.completion)
+                ) {
+                    "O cabeçalho de intenção recusou material sensível no corpus."
+                }
+                val byteCount = example.prompt.toByteArray(StandardCharsets.UTF_8).size
+                require(byteCount in 1..MAX_QUESTION_BYTES)
+                totalQuestionBytes += byteCount.toLong()
+                require(totalQuestionBytes <= 1_000_000L)
+                val counts = characterNgramCounts(
+                    example.prompt,
+                    config.minNgram,
+                    config.maxNgram
+                )
+                require(counts.isNotEmpty()) { "O exemplo não contém n-gramas válidos." }
+                preparedCounts += counts
+                for (feature in counts.keys) {
+                    documentFrequency[feature] = (documentFrequency[feature] ?: 0) + 1
+                }
+                if (index and 31 == 0) cancellationCheck()
+            }
+
+            val vocabulary = documentFrequency.keys.sorted()
+            require(vocabulary.isNotEmpty() && vocabulary.size <= MAX_FEATURES) {
+                "O vocabulário de caracteres excedeu o limite do cabeçalho KN-004."
+            }
+            val featureIndices = HashMap<String, Int>(vocabulary.size)
+            vocabulary.forEachIndexed { index, feature -> featureIndices[feature] = index }
+            val idf = FloatArray(vocabulary.size) { featureIndex ->
+                val documentCount = documentFrequency.getValue(vocabulary[featureIndex])
+                (ln(
+                    (1.0 + examples.size.toDouble()) /
+                        (1.0 + documentCount.toDouble())
+                ) + 1.0).toFloat()
+            }
+
+            val vectors = preparedCounts.map { counts ->
+                vectorize(counts, featureIndices, idf)
+            }
+            val answersByNormalized = examples
+                .map { it.completion.trim() }
+                .distinctBy(::normalizeAnswer)
+                .map { AnswerClass(normalizeAnswer(it), it) }
+                .sortedBy { it.normalized }
+            require(answersByNormalized.size in 2..256)
+            val answerIndex = answersByNormalized.withIndex()
+                .associate { it.value.normalized to it.index }
+            val labels = IntArray(examples.size) { index ->
+                answerIndex.getValue(normalizeAnswer(examples[index].completion))
+            }
+
+            val trainedWeights = Array(answersByNormalized.size) { classIndex ->
+                cancellationCheck()
+                trainOneVsRest(
+                    vectors = vectors,
+                    labels = labels,
+                    classIndex = classIndex,
+                    config = config,
+                    cancellationCheck = cancellationCheck
+                )
+            }
+            cancellationCheck()
+            val storedWeights = Array(trainedWeights.size) { classIndex ->
+                FloatArray(vocabulary.size + 1) { featureIndex ->
+                    trainedWeights[classIndex][featureIndex].toFloat()
+                }
+            }
+            require(storedWeights.all { row -> row.all(Float::isFinite) })
+            val fingerprint = fingerprint(vocabulary, idf, answersByNormalized, storedWeights)
+            return KellvynCharacterIntentHead(
+                vocabulary = vocabulary,
+                idf = idf,
+                classes = answersByNormalized,
+                weights = storedWeights,
+                fingerprint = fingerprint
+            )
+        }
+
+        private fun trainOneVsRest(
+            vectors: List<SparseVector>,
+            labels: IntArray,
+            classIndex: Int,
+            config: Config,
+            cancellationCheck: () -> Unit
+        ): DoubleArray {
+            val featureCount = vectors.first().indices.maxOrNull()?.plus(1)
+                ?: throw IllegalArgumentException("O cabeçalho recebeu vetores vazios.")
+            val documentCount = vectors.size
+            val regularizer = 1.0 / (2.0 * config.regularizationC)
+            val weights = DoubleArray(featureCount + 1)
+            val dual = DoubleArray(documentCount)
+            val squaredNorms = DoubleArray(documentCount) { index ->
+                vectors[index].squaredNorm + 1.0 + regularizer
+            }
+            val order = IntArray(documentCount) { it }
+            val random = Random(config.seed + classIndex.toLong() * 7919L)
+
+            repeat(config.maximumSweeps) { sweep ->
+                cancellationCheck()
+                shuffle(order, random)
+                var maximumProjectedGradient = Double.NEGATIVE_INFINITY
+                var minimumProjectedGradient = Double.POSITIVE_INFINITY
+                for (rowIndex in order) {
+                    val vector = vectors[rowIndex]
+                    val label = if (labels[rowIndex] == classIndex) 1.0 else -1.0
+                    var dot = weights.last()
+                    for (feature in vector.indices.indices) {
+                        dot += weights[vector.indices[feature]] * vector.values[feature]
+                    }
+                    val gradient =
+                        label * dot - 1.0 + dual[rowIndex] * regularizer
+                    val projectedGradient = if (dual[rowIndex] == 0.0) {
+                        minOf(gradient, 0.0)
+                    } else {
+                        gradient
+                    }
+                    maximumProjectedGradient =
+                        maxOf(maximumProjectedGradient, projectedGradient)
+                    minimumProjectedGradient =
+                        minOf(minimumProjectedGradient, projectedGradient)
+
+                    val updatedDual = maxOf(
+                        0.0,
+                        dual[rowIndex] - gradient / squaredNorms[rowIndex]
+                    )
+                    val delta = updatedDual - dual[rowIndex]
+                    if (delta != 0.0) {
+                        val scale = delta * label
+                        for (feature in vector.indices.indices) {
+                            val featureIndex = vector.indices[feature]
+                            weights[featureIndex] += scale * vector.values[feature]
+                        }
+                        weights[weights.lastIndex] += scale
+                        dual[rowIndex] = updatedDual
+                    }
+                }
+                if (
+                    maximumProjectedGradient - minimumProjectedGradient <=
+                    config.stoppingTolerance
+                ) {
+                    return weights
+                }
+                if (sweep and 15 == 0) cancellationCheck()
+            }
+            return weights
+        }
+
+        private fun vectorize(
+            counts: Map<String, Int>,
+            featureIndices: Map<String, Int>,
+            idf: FloatArray
+        ): SparseVector {
+            val indices = IntArray(counts.size)
+            val values = DoubleArray(counts.size)
+            var retained = 0
+            var squaredNorm = 0.0
+            for ((ngram, count) in counts) {
+                val index = featureIndices[ngram] ?: continue
+                val value = (1.0 + ln(count.toDouble())) * idf[index].toDouble()
+                indices[retained] = index
+                values[retained] = value
+                squaredNorm += value * value
+                retained++
+            }
+            require(retained > 0 && squaredNorm.isFinite() && squaredNorm > 0.0)
+            val inverseNorm = 1.0 / sqrt(squaredNorm)
+            return SparseVector(
+                indices = indices.copyOf(retained),
+                values = DoubleArray(retained) { values[it] * inverseNorm },
+                squaredNorm = 1.0
+            )
+        }
+
+        private fun characterNgramCounts(
+            value: String,
+            minNgram: Int,
+            maxNgram: Int
+        ): Map<String, Int> {
+            val normalized = normalizeQuestion(value)
+            if (normalized.isBlank()) return emptyMap()
+            val counts = linkedMapOf<String, Int>()
+            for (word in normalized.split(' ').filter { it.isNotBlank() }) {
+                val padded = " $word "
+                for (size in minNgram..maxNgram) {
+                    if (padded.length < size) continue
+                    for (start in 0..(padded.length - size)) {
+                        val ngram = padded.substring(start, start + size)
+                        counts[ngram] = (counts[ngram] ?: 0) + 1
+                    }
+                }
+            }
+            return counts
+        }
+
+        private fun normalizeQuestion(value: String): String {
+            val decomposed = Normalizer.normalize(
+                value.lowercase(Locale.ROOT),
+                Normalizer.Form.NFKD
+            )
+            val withoutMarks = buildString(decomposed.length) {
+                decomposed.forEach { character ->
+                    val type = Character.getType(character)
+                    if (
+                        type != Character.NON_SPACING_MARK.toInt() &&
+                        type != Character.COMBINING_SPACING_MARK.toInt() &&
+                        type != Character.ENCLOSING_MARK.toInt()
+                    ) {
+                        append(character)
+                    }
+                }
+            }
+            val withoutTemplate = withoutMarks
+                .removePrefix("pergunta: ")
+                .removeSuffix(" resposta:")
+            return withoutTemplate.trim().split(Regex("\\s+"))
+                .filter { it.isNotBlank() }
+                .joinToString(" ")
+        }
+
+        private fun normalizeAnswer(value: String): String =
+            value.lowercase(Locale.ROOT)
+                .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+                .trim()
+                .replace(Regex("\\s+"), " ")
+
+        private fun shuffle(values: IntArray, random: Random) {
+            for (index in values.lastIndex downTo 1) {
+                val other = random.nextInt(index + 1)
+                val previous = values[index]
+                values[index] = values[other]
+                values[other] = previous
+            }
+        }
+
+        private fun fingerprint(
+            vocabulary: List<String>,
+            idf: FloatArray,
+            classes: List<AnswerClass>,
+            weights: Array<FloatArray>
+        ): String {
+            val buffer = ByteArrayOutputStream()
+            DataOutputStream(buffer).use { output ->
+                output.writeInt(vocabulary.size)
+                vocabulary.forEach { feature ->
+                    val bytes = feature.toByteArray(StandardCharsets.UTF_8)
+                    output.writeInt(bytes.size)
+                    output.write(bytes)
+                }
+                idf.forEach(output::writeFloat)
+                output.writeInt(classes.size)
+                classes.forEach { answer ->
+                    val bytes = answer.answer.toByteArray(StandardCharsets.UTF_8)
+                    output.writeInt(bytes.size)
+                    output.write(bytes)
+                }
+                weights.forEach { row ->
+                    row.forEach(output::writeFloat)
+                }
+            }
+            return MessageDigest.getInstance("SHA-256")
+                .digest(buffer.toByteArray())
+                .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        }
+    }
+}
