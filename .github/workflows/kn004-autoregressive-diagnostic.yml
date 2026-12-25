@@ -1,13 +1,14 @@
 name: KN-004 autoregressive diagnostic
 
 on:
-  pull_request:
-    branches:
-      - kn004-core-reconciled-20261216
   push:
     branches:
       - work/kn004-core-training-recovery-20261220
   workflow_dispatch:
+
+concurrency:
+  group: kn004-autoregressive-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
