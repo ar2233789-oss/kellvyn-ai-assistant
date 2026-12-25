@@ -103,14 +103,8 @@ class KellvynMultiBlockTrainingPipelineTest {
                 .removeSuffix(" Resposta:")
             val prediction = intentHead.predict(question)
             prediction to (
-                prediction.answer.trim().lowercase()
-                    .replace(Regex("[^\\\\p{L}\\\\p{N}]+"), " ")
-                    .trim()
-                    .replace(Regex("\\\\s+"), " ") ==
-                example.completion.trim().lowercase()
-                    .replace(Regex("[^\\\\p{L}\\\\p{N}]+"), " ")
-                    .trim()
-                    .replace(Regex("\\\\s+"), " ")
+                normalizeBenchmarkText(prediction.answer) ==
+                    normalizeBenchmarkText(example.completion)
             )
         }
         val intentAccepted = intentHeadTest.filter {
@@ -233,12 +227,6 @@ class KellvynMultiBlockTrainingPipelineTest {
         )
 
         val behavioralMismatches = mutableListOf<String>()
-        fun normalizeBenchmarkText(value: String): String =
-            value.lowercase()
-                .replace(Regex("[^\\\\p{L}\\\\p{N}]+"), " ")
-                .trim()
-                .replace(Regex("\\\\s+"), " ")
-
         val behavioral = KellvynNeuralBehaviorBenchmark.evaluate(
             modelFingerprint = trained.model.parameterFingerprint(),
             examples = testExamples
@@ -581,4 +569,25 @@ class KellvynMultiBlockTrainingPipelineTest {
             rightsEvidence = "Conteúdo sintético criado para teste do pipeline KN-004."
         )
     )
+    private fun normalizeBenchmarkText(value: String): String =
+        value.lowercase()
+            .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+            .trim()
+            .replace(Regex("\\s+"), " ")
+
+    @Test
+    fun diagnosticNormalizationPreservesUnicodeWordsAndNumbers() {
+        assertEquals(
+            "olá kellvyn 42",
+            normalizeBenchmarkText("Olá, Kellvyn! 42")
+        )
+        assertEquals(
+            normalizeBenchmarkText("Olá, Kellvyn!"),
+            normalizeBenchmarkText("Olá Kellvyn.")
+        )
+        assertFalse(
+            normalizeBenchmarkText("Azul") == normalizeBenchmarkText("Vermelho")
+        )
+    }
+
 }
