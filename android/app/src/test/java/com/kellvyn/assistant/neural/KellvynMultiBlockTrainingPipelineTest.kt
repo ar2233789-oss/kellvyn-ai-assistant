@@ -87,13 +87,49 @@ class KellvynMultiBlockTrainingPipelineTest {
             numeric.eligibleForProtocolBenchmark
         )
 
+        val trainExamples = selection.examples.filter { it.split == KellvynTrainingSplit.TRAIN }
+        val validationExamples = selection.examples.filter {
+            it.split == KellvynTrainingSplit.VALIDATION
+        }
         val testExamples = selection.examples.filter { it.split == KellvynTrainingSplit.TEST }
-        val inference = com.kellvyn.assistant.KellvynMultiBlockInferenceEngine(
-            trained.model,
-            trained.tokenizer,
-            com.kellvyn.assistant.KellvynMultiBlockInferenceEngine.Config(
-                maxGenerationTokens = 96
+
+        // Train the closed-set head from TRAIN, fix its abstention threshold from VALIDATION,
+        // and only then measure it against the untouched TEST examples.
+        val intentHead = KellvynCharacterIntentHead.train(trainExamples)
+        val intentCalibration = intentHead.calibrate(validationExamples)
+        val intentHeadTest = testExamples.map { example ->
+            val question = example.prompt
+                .removePrefix("Pergunta: ")
+                .removeSuffix(" Resposta:")
+            val prediction = intentHead.predict(question)
+            prediction to (
+                prediction.answer.trim().lowercase()
+                    .replace(Regex("[^\\\\p{L}\\\\p{N}]+"), " ")
+                    .trim()
+                    .replace(Regex("\\\\s+"), " ") ==
+                example.completion.trim().lowercase()
+                    .replace(Regex("[^\\\\p{L}\\\\p{N}]+"), " ")
+                    .trim()
+                    .replace(Regex("\\\\s+"), " ")
             )
+        }
+        val intentAccepted = intentHeadTest.filter {
+            it.first.margin >= intentCalibration.minimumMargin
+        }
+        val intentAcceptedAccuracy = if (intentAccepted.isEmpty()) 0.0 else
+            intentAccepted.count { it.second }.toDouble() / intentAccepted.size.toDouble()
+        val intentHeadExact = intentHeadTest.count { it.second }.toDouble() /
+            testExamples.size.toDouble()
+        val intentCoverage = intentAccepted.size.toDouble() / testExamples.size.toDouble()
+
+        val inference = com.kellvyn.assistant.KellvynMultiBlockInferenceEngine(
+            model = trained.model,
+            tokenizer = trained.tokenizer,
+            config = com.kellvyn.assistant.KellvynMultiBlockInferenceEngine.Config(
+                maxGenerationTokens = 96
+            ),
+            intentHead = intentHead,
+            intentHeadMinimumMargin = intentCalibration.minimumMargin
         )
         // Diagnostic pass: distinguish KV-cache drift from exposure-bias / decoder failure.
         // Every comparison uses the same TEST prompt and its own held-out reference completion.
@@ -188,7 +224,14 @@ class KellvynMultiBlockTrainingPipelineTest {
                 "greedyObservedTokenTop1Accuracy=${greedyTop1.toDouble() / maxOf(1, greedyObservedTokenCount)}; " +
                 "kvReferenceMismatches=$kvReferenceMismatches; " +
                 "kvMaxProbabilityDelta=$maximumKvProbabilityDelta; " +
-                "firstDivergencePositions=${firstDivergencePositions.sorted().joinToString(",")}"
+                "firstDivergencePositions=${firstDivergencePositions.sorted().joinToString(",")}; " +
+                "intentHeadExact=$intentHeadExact; " +
+                "intentHeadValidationMargin=${intentCalibration.minimumMargin}; " +
+                "intentHeadValidationCoverage=${intentCalibration.validationCoverage}; " +
+                "intentHeadValidationAcceptedAccuracy=${intentCalibration.validationAcceptedAccuracy}; " +
+                "intentHeadTestCoverage=$intentCoverage; " +
+                "intentHeadTestAcceptedAccuracy=$intentAcceptedAccuracy; " +
+                "intentHeadFingerprint=${intentHead.fingerprint}"
         )
 
         val behavioralMismatches = mutableListOf<String>()
