@@ -2,6 +2,7 @@ package com.kellvyn.assistant
 
 import android.content.Context
 import android.net.Uri
+import com.kellvyn.assistant.neural.KellvynCharacterIntentBundle
 import com.kellvyn.assistant.neural.KellvynNeuralModelStore
 import com.kellvyn.assistant.neural.KellvynJsonlCorpusReader
 import com.kellvyn.assistant.neural.KellvynNeuralChatRuntime
@@ -120,6 +121,7 @@ internal class KellvynRuntime(context: Context) {
         File(appContext.filesDir, "neural")
     )
     private val neuralChatRuntime = KellvynNeuralChatRuntime(neuralModelStore)
+    @Volatile private var characterIntentHeadReady: Boolean = false
     private val readinessPreferences = appContext.getSharedPreferences(
         "kellvyn-kn004-readiness",
         Context.MODE_PRIVATE
@@ -515,6 +517,14 @@ internal class KellvynRuntime(context: Context) {
         } ?: return null
         val contextLength = bundle.model.config.contextLength
         if (contextLength < 128) return null
+        val intentHeadBundle = withContext(Dispatchers.IO) {
+            try {
+                neuralModelStore.loadCharacterIntentBundle()
+            } catch (_: Exception) {
+                null
+            }
+        }
+        characterIntentHeadReady = intentHeadBundle != null
         val quality = KellvynMultiBlockTrainingQualityGate.evaluate(bundle.manifest)
         if (!quality.eligibleForProtocolBenchmark) return null
         val safeDefault = KellvynMultiBlockInferenceEngine.Config(
@@ -527,7 +537,8 @@ internal class KellvynRuntime(context: Context) {
         return KellvynMultiBlockInferenceEngine(
             model = bundle.model,
             tokenizer = bundle.tokenizer,
-            config = config ?: safeDefault
+            config = config ?: safeDefault,
+            intentHeadBundle = intentHeadBundle
         )
     }
 
@@ -1016,7 +1027,11 @@ internal class KellvynRuntime(context: Context) {
                     return@launch
                 }
                 centralKernel = kernel
-                initializationDetail = "KN-004 Q/A aprovado e carregado. Ferramentas e planos aguardam treinamento do protocolo."
+                initializationDetail = if (characterIntentHeadReady) {
+                    "KN-004 Q/A aprovado e carregado com cabeçalho de intenção calibrado. Ferramentas e planos aguardam treinamento do protocolo."
+                } else {
+                    "KN-004 Q/A aprovado e carregado. Ferramentas e planos aguardam treinamento do protocolo."
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
