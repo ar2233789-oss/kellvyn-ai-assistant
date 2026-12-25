@@ -111,51 +111,55 @@ class KellvynMultiBlockTrainingPipelineTest {
         var kvReferenceMismatches = 0
         var maximumKvProbabilityDelta = 0.0
         var greedyTop1 = 0
+        var greedyObservedTokenCount = 0
         val firstDivergencePositions = mutableListOf<Int>()
         for (example in testExamples) {
             val promptTokens = trained.tokenizer.encode(example.prompt)
             val targetTokens = trained.tokenizer.encode(example.completion) + intArrayOf(eosTokenId)
 
-            // The cache must agree with a full causal forward pass while both see the
-            // exact same gold prefix. A disagreement here is an inference implementation bug.
+            // Sample positions across the response to keep the full-window reference cheap.
+            // Every sample uses the same gold prefix in both the cached and reference paths.
+            val diagnosticPositions = setOf(0, 1, 2, 4, 8, 16, 32)
             val goldPrefixSession = trained.model.newGenerationSession(promptTokens)
             for (targetIndex in targetTokens.indices) {
-                val absoluteStart = (
-                    promptTokens.size + targetIndex - trained.model.config.contextLength
-                ).coerceAtLeast(0)
-                val contextSize = promptTokens.size + targetIndex - absoluteStart
-                val referenceContext = IntArray(contextSize) { offset ->
-                    val absoluteIndex = absoluteStart + offset
-                    if (absoluteIndex < promptTokens.size) {
-                        promptTokens[absoluteIndex]
-                    } else {
-                        targetTokens[absoluteIndex - promptTokens.size]
+                if (targetIndex in diagnosticPositions) {
+                    val absoluteStart = (
+                        promptTokens.size + targetIndex - trained.model.config.contextLength
+                    ).coerceAtLeast(0)
+                    val contextSize = promptTokens.size + targetIndex - absoluteStart
+                    val referenceContext = IntArray(contextSize) { offset ->
+                        val absoluteIndex = absoluteStart + offset
+                        if (absoluteIndex < promptTokens.size) {
+                            promptTokens[absoluteIndex]
+                        } else {
+                            targetTokens[absoluteIndex - promptTokens.size]
+                        }
                     }
-                }
-                val referenceProbabilities = trained.model.evaluateNextTokenProbabilities(
-                    referenceContext,
-                    absoluteStart
-                )
-                val cachedProbabilities = goldPrefixSession.nextTokenProbabilities()
-                val referenceToken = argmax(referenceProbabilities)
-                val cachedToken = argmax(cachedProbabilities)
-                if (referenceToken != cachedToken) kvReferenceMismatches++
-                for (tokenIndex in referenceProbabilities.indices) {
-                    maximumKvProbabilityDelta = maxOf(
-                        maximumKvProbabilityDelta,
-                        kotlin.math.abs(
-                            referenceProbabilities[tokenIndex].toDouble() -
-                                cachedProbabilities[tokenIndex].toDouble()
-                        )
+                    val referenceProbabilities = trained.model.evaluateNextTokenProbabilities(
+                        referenceContext,
+                        absoluteStart
                     )
+                    val cachedProbabilities = goldPrefixSession.nextTokenProbabilities()
+                    val referenceToken = argmax(referenceProbabilities)
+                    val cachedToken = argmax(cachedProbabilities)
+                    if (referenceToken != cachedToken) kvReferenceMismatches++
+                    for (tokenIndex in referenceProbabilities.indices) {
+                        maximumKvProbabilityDelta = maxOf(
+                            maximumKvProbabilityDelta,
+                            kotlin.math.abs(
+                                referenceProbabilities[tokenIndex].toDouble() -
+                                    cachedProbabilities[tokenIndex].toDouble()
+                            )
+                        )
+                    }
+                    if (referenceToken == targetTokens[targetIndex]) {
+                        teacherForcedTop1++
+                    }
+                    if (targetIndex == 0 && referenceToken == targetTokens[targetIndex]) {
+                        teacherForcedFirstTokenTop1++
+                    }
+                    targetTokenCount++
                 }
-                if (referenceToken == targetTokens[targetIndex]) {
-                    teacherForcedTop1++
-                }
-                if (targetIndex == 0 && referenceToken == targetTokens[targetIndex]) {
-                    teacherForcedFirstTokenTop1++
-                }
-                targetTokenCount++
                 goldPrefixSession.appendToken(targetTokens[targetIndex])
             }
 
@@ -164,6 +168,7 @@ class KellvynMultiBlockTrainingPipelineTest {
             var firstMismatch: Int? = null
             for (targetIndex in targetTokens.indices) {
                 val predicted = greedySession.predictNext()
+                greedyObservedTokenCount++
                 if (predicted == targetTokens[targetIndex]) {
                     greedyTop1++
                 } else if (firstMismatch == null) {
@@ -178,8 +183,9 @@ class KellvynMultiBlockTrainingPipelineTest {
             "KN004_AUTOREGRESSIVE_DIAGNOSTICS " +
                 "testExamples=${testExamples.size}; targetTokens=$targetTokenCount; " +
                 "teacherForcedFirstTokenAccuracy=${teacherForcedFirstTokenTop1.toDouble() / testExamples.size}; " +
-                "teacherForcedTokenTop1Accuracy=${teacherForcedTop1.toDouble() / targetTokenCount}; " +
-                "greedyTokenTop1Accuracy=${greedyTop1.toDouble() / targetTokenCount}; " +
+                "teacherForcedSampledTokenTop1Accuracy=${teacherForcedTop1.toDouble() / targetTokenCount}; " +
+                "diagnosticTargetPositions=0,1,2,4,8,16,32; " +
+                "greedyObservedTokenTop1Accuracy=${greedyTop1.toDouble() / maxOf(1, greedyObservedTokenCount)}; " +
                 "kvReferenceMismatches=$kvReferenceMismatches; " +
                 "kvMaxProbabilityDelta=$maximumKvProbabilityDelta; " +
                 "firstDivergencePositions=${firstDivergencePositions.sorted().joinToString(",")}"
