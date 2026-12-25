@@ -158,6 +158,84 @@ class KellvynMultiBlockTrainingPipelineTest {
     }
 
     @Test
+    fun benchmarksBatchFourCandidateOnceOnReservedTestInKotlin() {
+        val corpusPath = System.getenv("KN004_CORPUS_PATH")
+        assumeTrue("O corpus integral é gerado somente no workflow de validação.", !corpusPath.isNullOrBlank())
+        val corpus = File(requireNotNull(corpusPath))
+        assumeTrue("Corpus gerado não encontrado: $corpus", corpus.isFile)
+
+        // Batch 4 was selected only by VALIDATION (25.0% exact / 0.343 F1
+        // against batch 8's 14.6% / 0.257). This is its first Kotlin TEST run.
+        val config = KellvynMultiBlockTrainingConfig().copy(batchSize = 4)
+        val selection = FileInputStream(corpus).use { input ->
+            KellvynJsonlCorpusReader.read(input, config = config)
+        }
+        assertTrue(selection.report.readyForTraining)
+        assertEquals(800, selection.report.selectedTrain)
+        assertEquals(48, selection.report.selectedValidation)
+        assertEquals(96, selection.report.selectedTest)
+
+        val trained = KellvynMultiBlockTrainingPipeline.train(
+            examples = selection.examples,
+            config = config,
+            createdAtMillis = 1_800_000_900_004L
+        )
+        val numeric = KellvynMultiBlockTrainingQualityGate.evaluate(trained.manifest)
+        assertTrue(
+            "Gate numérico batch 4 recusado: ${numeric.reasons}; " +
+                "validationInitial=${trained.manifest.initialValidationLoss}; " +
+                "validationFinal=${trained.manifest.finalValidationLoss}; " +
+                "testLoss=${trained.manifest.heldOutTestLoss}",
+            numeric.eligibleForProtocolBenchmark
+        )
+
+        val testExamples = selection.examples.filter { it.split == KellvynTrainingSplit.TEST }
+        val inference = com.kellvyn.assistant.KellvynMultiBlockInferenceEngine(
+            trained.model,
+            trained.tokenizer,
+            com.kellvyn.assistant.KellvynMultiBlockInferenceEngine.Config(
+                maxGenerationTokens = 96
+            )
+        )
+        val behavioral = KellvynNeuralBehaviorBenchmark.evaluate(
+            modelFingerprint = trained.model.parameterFingerprint(),
+            examples = testExamples
+        ) { example ->
+            val question = example.prompt
+                .removePrefix("Pergunta: ")
+                .removeSuffix(" Resposta:")
+            val decision = kotlinx.coroutines.runBlocking {
+                inference.next(
+                    history = listOf(
+                        com.kellvyn.assistant.KellvynAgentMessage(
+                            role = com.kellvyn.assistant.KellvynMessageRole.USER,
+                            trust = com.kellvyn.assistant.KellvynTrustLevel.USER_PROVIDED,
+                            source = "batch-four-held-out-test",
+                            content = question
+                        )
+                    ),
+                    availableTools = emptyList()
+                )
+            }
+            (decision as? com.kellvyn.assistant.KellvynModelDecision.Final)?.text ?: ""
+        }
+        println(
+            "KN004_BATCH4_KOTLIN_TEST_METRICS " +
+                "batch=4; updates=${trained.model.trainingSteps}; " +
+                "validationInitialLoss=${trained.manifest.initialValidationLoss}; " +
+                "validationFinalLoss=${trained.manifest.finalValidationLoss}; " +
+                "heldOutTestLoss=${trained.manifest.heldOutTestLoss}; " +
+                "exactMatchRate=${behavioral.exactMatchRate}; " +
+                "meanTokenF1=${behavioral.meanTokenF1}; " +
+                "eligible=${behavioral.eligibleForIntegrationReview}; " +
+                "reasons=${behavioral.reasons.joinToString(" | ")}; " +
+                "fingerprint=${behavioral.modelFingerprint}"
+        )
+        assertEquals(96, behavioral.sampleCount)
+        assertTrue(behavioral.exactMatchRate.isFinite())
+        assertTrue(behavioral.meanTokenF1.isFinite())
+    }
+    @Test
     fun trainsKn004OnlyWithTrainSplitAndRecordsDepthAndHeldOutMetrics() {
         val examples = sampleExamples()
         val config = KellvynMultiBlockTrainingConfig(
