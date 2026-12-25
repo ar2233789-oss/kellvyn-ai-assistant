@@ -11,6 +11,96 @@ import org.junit.Test
 
 class KellvynMultiBlockInferenceEngineTest {
     @Test
+    fun calibratedIntentHeadAnswersKnownIntentBeforeTransformerGeneration() {
+        val bundle = trainedIntentBundle()
+        val tokenizer = KellvynBpeTokenizer.train(
+            listOf("Pergunta: oi Resposta:", "Olá!"),
+            maxMerges = 0
+        )
+        val model = KellvynMultiBlockTransformer.create(
+            KellvynMultiBlockTransformer.Config(
+                vocabularySize = tokenizer.vocabularySize,
+                contextLength = 32,
+                embeddingSize = 8,
+                headCount = 1,
+                feedForwardSize = 12,
+                depth = 1
+            )
+        )
+        val engine = KellvynMultiBlockInferenceEngine(
+            model = model,
+            tokenizer = tokenizer,
+            intentHeadBundle = bundle
+        )
+
+        assertEquals(
+            KellvynModelDecision.Final("Olá!"),
+            engine.calibratedIntentDecision("oi")
+        )
+    }
+
+    @Test
+    fun calibratedIntentHeadAbstainsOnUnknownQuestionAndLeavesDecoderAvailable() {
+        val bundle = trainedIntentBundle()
+        val tokenizer = KellvynBpeTokenizer.train(
+            listOf("Pergunta: oi Resposta:", "Olá!"),
+            maxMerges = 0
+        )
+        val model = KellvynMultiBlockTransformer.create(
+            KellvynMultiBlockTransformer.Config(
+                vocabularySize = tokenizer.vocabularySize,
+                contextLength = 32,
+                embeddingSize = 8,
+                headCount = 1,
+                feedForwardSize = 12,
+                depth = 1
+            )
+        )
+        val engine = KellvynMultiBlockInferenceEngine(
+            model = model,
+            tokenizer = tokenizer,
+            intentHeadBundle = bundle
+        )
+
+        assertEquals(null, engine.calibratedIntentDecision(
+            "explique a tectônica das placas e a formação de montanhas"
+        ))
+    }
+
+    private fun trainedIntentBundle(): com.kellvyn.assistant.neural.KellvynCharacterIntentBundle {
+        val provenance = com.kellvyn.assistant.neural.KellvynTrainingProvenance(
+            permission = com.kellvyn.assistant.neural.KellvynTrainingPermission.OWNER_CREATED,
+            licenseId = "owner-created",
+            sourceReference = "owner://multi-block-intent-test",
+            rightsEvidence = "Conteúdo original criado para teste local."
+        )
+        fun example(id: String, question: String, answer: String) =
+            com.kellvyn.assistant.neural.KellvynInstructionTrainingExample(
+                id = id,
+                prompt = "Pergunta: $question Resposta:",
+                completion = answer,
+                split = com.kellvyn.assistant.neural.KellvynTrainingSplit.TRAIN,
+                provenance = provenance
+            )
+        val head = com.kellvyn.assistant.neural.KellvynCharacterIntentHead.train(
+            listOf(
+                example("intent-hello", "oi", "Olá!"),
+                example("intent-thanks", "obrigado", "De nada!"),
+                example("intent-goodbye", "até logo", "Tchau!")
+            )
+        )
+        val calibration = com.kellvyn.assistant.neural.KellvynCharacterIntentCalibration(
+            minimumMargin = 0.0,
+            validationSampleCount = 20,
+            validationAcceptedCount = 20,
+            validationCorrectCount = 19,
+            minimumAcceptedAccuracy = 0.90,
+            minimumCoverage = 0.20,
+            validationFingerprint = "b".repeat(64)
+        )
+        return com.kellvyn.assistant.neural.KellvynCharacterIntentBundle(head, calibration)
+    }
+    @Test
     fun naturalSeedCompletionBecomesOnlyAFinalAnswer() {
         assertEquals(
             KellvynModelDecision.Final("A resposta aprendida."),
