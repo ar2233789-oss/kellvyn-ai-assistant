@@ -1,7 +1,13 @@
 package com.kellvyn.assistant.neural
 
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.text.Normalizer
@@ -109,6 +115,35 @@ internal class KellvynCharacterIntentHead private constructor(
         )
     }
 
+    internal fun checkpointBytes(): ByteArray {
+        val payload = ByteArrayOutputStream()
+        DataOutputStream(payload).use { output ->
+            output.writeInt(CHECKPOINT_MAGIC)
+            output.writeInt(CHECKPOINT_VERSION)
+            output.writeInt(minNgram)
+            output.writeInt(maxNgram)
+            writeString(output, trainingFingerprint, 64)
+            writeString(output, fingerprint, 64)
+            output.writeInt(vocabulary.size)
+            vocabulary.forEach { feature -> writeString(output, feature, MAX_NGRAM_BYTES) }
+            idf.forEach(output::writeFloat)
+            output.writeInt(classes.size)
+            classes.forEach { answer ->
+                writeString(output, answer.normalized, MAX_LABEL_BYTES)
+                writeString(output, answer.answer, MAX_LABEL_BYTES)
+            }
+            weights.forEach { row -> row.forEach(output::writeFloat) }
+        }
+        val body = payload.toByteArray()
+        require(body.size <= MAX_CHECKPOINT_BYTES - CHECKSUM_BYTES)
+        return body + MessageDigest.getInstance("SHA-256").digest(body)
+    }
+
+    internal fun writeCheckpoint(output: OutputStream) {
+        output.write(checkpointBytes())
+        output.flush()
+    }
+
     private fun encodeFeatures(text: String): SparseVector {
         val counts = characterNgramCounts(text, minNgram, maxNgram)
         val activeIndices = ArrayList<Int>(counts.size)
@@ -138,6 +173,12 @@ internal class KellvynCharacterIntentHead private constructor(
         private const val MAX_TRAINING_EXAMPLES = 1_000
         private const val MAX_FEATURES = 20_000
         private const val MAX_QUESTION_BYTES = 8_000
+        private const val MAX_LABEL_BYTES = 4_000
+        private const val MAX_NGRAM_BYTES = 16
+        private const val MAX_CHECKPOINT_BYTES = 16 * 1024 * 1024
+        private const val CHECKSUM_BYTES = 32
+        private const val CHECKPOINT_MAGIC = 0x4B564948 // KVIH
+        private const val CHECKPOINT_VERSION = 1
 
         /**
          * Train a one-vs-rest L2-regularized linear hinge head using deterministic dual
@@ -246,6 +287,121 @@ internal class KellvynCharacterIntentHead private constructor(
                 trainingFingerprint = trainingFingerprint,
                 fingerprint = fingerprint
             )
+        }
+
+        fun readCheckpoint(input: InputStream): KellvynCharacterIntentHead {
+            val buffer = ByteArrayOutputStream()
+            val chunk = ByteArray(8_192)
+            var total = 0
+            while (true) {
+                val count = input.read(chunk)
+                if (count < 0) break
+                if (count == 0) continue
+                total += count
+                require(total <= MAX_CHECKPOINT_BYTES) {
+                    "O checkpoint do cabeçalho KN-004 excedeu o limite."
+                }
+                buffer.write(chunk, 0, count)
+            }
+            val bytes = buffer.toByteArray()
+            require(bytes.size in (CHECKSUM_BYTES + 40)..MAX_CHECKPOINT_BYTES) {
+                "O checkpoint do cabeçalho KN-004 está vazio, truncado ou excessivo."
+            }
+            val payloadSize = bytes.size - CHECKSUM_BYTES
+            val payload = bytes.copyOfRange(0, payloadSize)
+            val checksum = bytes.copyOfRange(payloadSize, bytes.size)
+            require(MessageDigest.isEqual(
+                checksum,
+                MessageDigest.getInstance("SHA-256").digest(payload)
+            )) {
+                "A integridade do checkpoint de intenção KN-004 não confere."
+            }
+
+            val data = DataInputStream(ByteArrayInputStream(payload))
+            require(data.readInt() == CHECKPOINT_MAGIC) {
+                "O checkpoint não pertence ao cabeçalho de intenção KN-004."
+            }
+            require(data.readInt() == CHECKPOINT_VERSION) {
+                "Versão do cabeçalho de intenção KN-004 não suportada."
+            }
+            val minNgram = data.readInt()
+            val maxNgram = data.readInt()
+            require(minNgram in 2..4 && maxNgram in minNgram..5)
+            val trainingFingerprint = readString(data, 64)
+            val storedFingerprint = readString(data, 64)
+            require(trainingFingerprint.matches(Regex("[a-f0-9]{64}")))
+            require(storedFingerprint.matches(Regex("[a-f0-9]{64}")))
+
+            val vocabularySize = data.readInt()
+            require(vocabularySize in 1..MAX_FEATURES)
+            val vocabulary = List(vocabularySize) {
+                readString(data, MAX_NGRAM_BYTES).also { feature ->
+                    require(feature.length in minNgram..maxNgram)
+                }
+            }
+            require(vocabulary == vocabulary.distinct().sorted()) {
+                "O vocabulário do cabeçalho de intenção não está ordenado e único."
+            }
+            val idf = FloatArray(vocabularySize) {
+                data.readFloat().also { value ->
+                    require(value.isFinite() && value in 1.0f..100.0f)
+                }
+            }
+
+            val classCount = data.readInt()
+            require(classCount in 2..256)
+            val classes = List(classCount) {
+                val normalized = readString(data, MAX_LABEL_BYTES)
+                val answer = readString(data, MAX_LABEL_BYTES)
+                require(normalized == normalizeAnswer(answer))
+                require(!KellvynTrainingInputGuard.containsSensitiveMaterial(answer))
+                AnswerClass(normalized, answer)
+            }
+            require(classes.map { it.normalized }.distinct().size == classes.size)
+            require(classes.map { it.normalized } == classes.map { it.normalized }.sorted())
+
+            val weights = Array(classCount) {
+                FloatArray(vocabularySize + 1) {
+                    data.readFloat().also { value ->
+                        require(value.isFinite() && value in -1_000_000.0f..1_000_000.0f)
+                    }
+                }
+            }
+            require(data.available() == 0) {
+                "O checkpoint do cabeçalho de intenção contém bytes extras."
+            }
+            val computedFingerprint = fingerprint(
+                vocabulary = vocabulary,
+                idf = idf,
+                classes = classes,
+                weights = weights,
+                trainingFingerprint = trainingFingerprint
+            )
+            require(computedFingerprint == storedFingerprint) {
+                "A impressão digital do cabeçalho de intenção não confere."
+            }
+            return KellvynCharacterIntentHead(
+                vocabulary = vocabulary,
+                idf = idf,
+                classes = classes,
+                weights = weights,
+                minNgram = minNgram,
+                maxNgram = maxNgram,
+                trainingFingerprint = trainingFingerprint,
+                fingerprint = storedFingerprint
+            )
+        }
+
+        private fun readString(data: DataInputStream, maximumBytes: Int): String {
+            val size = data.readInt()
+            require(size in 1..maximumBytes)
+            val bytes = ByteArray(size)
+            data.readFully(bytes)
+            return StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes))
+                .toString()
         }
 
         private fun trainOneVsRest(
