@@ -1,7 +1,11 @@
 package com.kellvyn.assistant.neural
 
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.io.InputStream
+import java.io.OutputStream
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.text.Normalizer
@@ -25,8 +29,19 @@ internal class KellvynCharacterIntentHead private constructor(
     private val weights: Array<FloatArray>,
     private val minNgram: Int,
     private val maxNgram: Int,
-    val fingerprint: String
+    val fingerprint: String,
+    val trainingFingerprint: String,
+    internal val minimumAcceptedMargin: Double?,
+    val validationCoverage: Double,
+    val validationAcceptedAccuracy: Double,
+    val heldOutTestExactAccuracy: Double
 ) {
+    val approvedForRouting: Boolean
+        get() = minimumAcceptedMargin?.isFinite() == true &&
+            validationCoverage in 0.0..1.0 &&
+            validationAcceptedAccuracy >= TARGET_VALIDATION_ACCURACY &&
+            heldOutTestExactAccuracy >= MINIMUM_TEST_EXACT_ACCURACY
+
     private val vocabularyIndices: Map<String, Int> =
         vocabulary.withIndex().associate { it.value to it.index }
     internal data class Prediction(
