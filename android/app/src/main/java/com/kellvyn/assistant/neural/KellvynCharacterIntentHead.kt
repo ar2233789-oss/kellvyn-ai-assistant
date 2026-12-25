@@ -25,6 +25,7 @@ internal class KellvynCharacterIntentHead private constructor(
     private val weights: Array<FloatArray>,
     private val minNgram: Int,
     private val maxNgram: Int,
+    val trainingFingerprint: String,
     val fingerprint: String
 ) {
     private val vocabularyIndices: Map<String, Int> =
@@ -69,6 +70,7 @@ internal class KellvynCharacterIntentHead private constructor(
         require(classes.size >= 2)
         require(weights.size == classes.size)
         require(weights.all { it.size == vocabulary.size + 1 })
+        require(trainingFingerprint.matches(Regex("[a-f0-9]{64}")))
         require(fingerprint.matches(Regex("[a-f0-9]{64}")))
     }
 
@@ -230,7 +232,10 @@ internal class KellvynCharacterIntentHead private constructor(
                 }
             }
             require(storedWeights.all { row -> row.all(Float::isFinite) })
-            val fingerprint = fingerprint(vocabulary, idf, answersByNormalized, storedWeights)
+            val trainingFingerprint = trainingFingerprint(examples)
+            val fingerprint = fingerprint(
+                vocabulary, idf, answersByNormalized, storedWeights, trainingFingerprint
+            )
             return KellvynCharacterIntentHead(
                 vocabulary = vocabulary,
                 idf = idf,
@@ -238,6 +243,7 @@ internal class KellvynCharacterIntentHead private constructor(
                 weights = storedWeights,
                 minNgram = config.minNgram,
                 maxNgram = config.maxNgram,
+                trainingFingerprint = trainingFingerprint,
                 fingerprint = fingerprint
             )
         }
@@ -398,14 +404,47 @@ internal class KellvynCharacterIntentHead private constructor(
             }
         }
 
+
+        private fun trainingFingerprint(
+            examples: List<KellvynInstructionTrainingExample>
+        ): String {
+            val bytes = ByteArrayOutputStream()
+            DataOutputStream(bytes).use { output ->
+                examples.sortedBy { it.id }.forEach { example ->
+                    writeString(output, example.id, 80)
+                    writeString(output, example.prompt, MAX_QUESTION_BYTES)
+                    writeString(output, example.completion, MAX_QUESTION_BYTES)
+                    writeString(output, example.provenance.permission.name, 64)
+                    writeString(output, example.provenance.licenseId, 120)
+                    writeString(output, example.provenance.sourceReference, 500)
+                    writeString(output, example.provenance.rightsEvidence, 500)
+                }
+            }
+            return sha256(bytes.toByteArray())
+        }
+
+        private fun writeString(output: DataOutputStream, value: String, maximumBytes: Int) {
+            val bytes = value.toByteArray(StandardCharsets.UTF_8)
+            require(bytes.size in 1..maximumBytes)
+            output.writeInt(bytes.size)
+            output.write(bytes)
+        }
+
+        private fun sha256(bytes: ByteArray): String =
+            MessageDigest.getInstance("SHA-256")
+                .digest(bytes)
+                .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
         private fun fingerprint(
             vocabulary: List<String>,
             idf: FloatArray,
             classes: List<AnswerClass>,
-            weights: Array<FloatArray>
+            weights: Array<FloatArray>,
+            trainingFingerprint: String
         ): String {
             val buffer = ByteArrayOutputStream()
             DataOutputStream(buffer).use { output ->
+                writeString(output, trainingFingerprint, 64)
                 output.writeInt(vocabulary.size)
                 vocabulary.forEach { feature ->
                     val bytes = feature.toByteArray(StandardCharsets.UTF_8)
