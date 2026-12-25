@@ -102,7 +102,18 @@ jobs:
 
       - name: Benchmark local character intent head on held-out TEST
         working-directory: android
+        env:
+          KN004_INTENT_HEAD_METRICS_PATH: ${{ github.workspace }}/tools/kn-lab/kn004-intent-head-metrics.txt
         run: gradle -Pandroid.useAndroidX=true :app:testDebugUnitTest --tests "com.kellvyn.assistant.neural.KellvynCharacterIntentHeadTest" --no-daemon --stacktrace
+
+      - name: Publish calibrated intent-head TEST metrics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kn004-intent-head-held-out-metrics
+          path: tools/kn-lab/kn004-intent-head-metrics.txt
+          if-no-files-found: warn
+          retention-days: 30
 
       - name: Verify calibrated intent runtime and abstention regressions
         working-directory: android
