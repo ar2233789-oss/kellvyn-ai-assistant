@@ -35,6 +35,17 @@ internal class KellvynCharacterIntentHead private constructor(
         val classIndex: Int
     )
 
+    internal data class Calibration(
+        val minimumMargin: Double,
+        val acceptedExamples: Int,
+        val validationCoverage: Double,
+        val validationAcceptedAccuracy: Double
+    ) {
+        val isUsable: Boolean
+            get() = minimumMargin.isFinite() && acceptedExamples >= MIN_CALIBRATION_EXAMPLES &&
+                validationAcceptedAccuracy >= TARGET_VALIDATION_ACCURACY
+    }
+
     internal data class Config(
         val minNgram: Int = 2,
         val maxNgram: Int = 4,
@@ -107,6 +118,55 @@ internal class KellvynCharacterIntentHead private constructor(
         )
     }
 
+    /**
+     * Select an abstention threshold using VALIDATION only. The lowest threshold meeting
+     * the target accepted accuracy maximizes coverage without looking at TEST.
+     */
+    fun calibrate(
+        validationExamples: List<KellvynInstructionTrainingExample>,
+        targetAcceptedAccuracy: Double = TARGET_VALIDATION_ACCURACY,
+        minimumAcceptedExamples: Int = MIN_CALIBRATION_EXAMPLES
+    ): Calibration {
+        require(validationExamples.isNotEmpty())
+        require(validationExamples.all { it.split == KellvynTrainingSplit.VALIDATION }) {
+            "A calibração do cabeçalho aceita somente exemplos VALIDATION."
+        }
+        require(targetAcceptedAccuracy.isFinite() && targetAcceptedAccuracy in 0.5..1.0)
+        require(minimumAcceptedExamples in 1..validationExamples.size)
+
+        val results = validationExamples.map { example ->
+            val prediction = predict(example.prompt)
+            prediction to (
+                normalizeAnswer(prediction.answer) == normalizeAnswer(example.completion)
+            )
+        }
+        val threshold = results.map { it.first.margin }
+            .distinct()
+            .sorted()
+            .firstOrNull { candidate ->
+                val accepted = results.filter { it.first.margin >= candidate }
+                accepted.size >= minimumAcceptedExamples &&
+                    accepted.count { it.second }.toDouble() / accepted.size.toDouble() >=
+                    targetAcceptedAccuracy
+            }
+        val accepted = threshold?.let { value ->
+            results.filter { it.first.margin >= value }
+        }.orEmpty()
+        return Calibration(
+            minimumMargin = threshold ?: Double.POSITIVE_INFINITY,
+            acceptedExamples = accepted.size,
+            validationCoverage = accepted.size.toDouble() / results.size.toDouble(),
+            validationAcceptedAccuracy = if (accepted.isEmpty()) 0.0 else
+                accepted.count { it.second }.toDouble() / accepted.size.toDouble()
+        )
+    }
+
+    fun predictIfConfident(question: String, minimumMargin: Double): Prediction? {
+        require(!minimumMargin.isNaN() && minimumMargin >= 0.0)
+        val prediction = predict(question)
+        return prediction.takeIf { it.margin >= minimumMargin }
+    }
+
     private fun encodeFeatures(text: String): SparseVector {
         val counts = characterNgramCounts(text, minNgram, maxNgram)
         val activeIndices = ArrayList<Int>(counts.size)
@@ -136,6 +196,8 @@ internal class KellvynCharacterIntentHead private constructor(
         private const val MAX_TRAINING_EXAMPLES = 1_000
         private const val MAX_FEATURES = 20_000
         private const val MAX_QUESTION_BYTES = 8_000
+        private const val MIN_CALIBRATION_EXAMPLES = 5
+        private const val TARGET_VALIDATION_ACCURACY = 0.90
 
         /**
          * Train a one-vs-rest L2-regularized linear hinge head using deterministic dual
