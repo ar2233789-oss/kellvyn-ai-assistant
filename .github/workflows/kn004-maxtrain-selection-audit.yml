@@ -48,7 +48,7 @@ jobs:
               for row in rows
               for k in ("id","prompt","completion","permission","licenseId","sourceReference","rightsEvidence")
           )
-          train_target_upper = sum(len(r["completion"].encode("utf-8")) + 1 for r in by_split["TRAIN"]) * 40
+          train_target_upper = sum(len(r["completion"].encode("utf-8")) + 1 for r in by_split["TRAIN"])
           tokenizer_training_bytes = sum(
               len(r["prompt"].encode("utf-8")) + len(r["completion"].encode("utf-8"))
               for r in by_split["TRAIN"]
