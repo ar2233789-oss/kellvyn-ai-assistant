@@ -458,9 +458,14 @@ internal class KellvynRuntime(context: Context) {
             return auditSummary + "\nTREINAMENTO NÃO INICIADO: o corpus não passou pela auditoria."
         }
         val intentHeadSummary = try {
-            val outcome = neuralTrainingController.trainAndInstallCharacterIntentHead(
-                selection.examples
-            )
+            val outcome = runHeavyTask(
+                taskId = "training-kn004-intent-head-" + System.currentTimeMillis(),
+                estimatedWorkingSetBytes = 32L * 1024L * 1024L
+            ) {
+                neuralTrainingController.trainAndInstallCharacterIntentHead(
+                    selection.examples
+                )
+            }
             if (outcome.installed) {
                 refreshCentralKernel()
                 initializationJob?.join()
