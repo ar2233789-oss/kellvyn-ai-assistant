@@ -23,7 +23,7 @@ internal class KellvynMultiBlockInferenceEngine(
     data class Config(
         val maxGenerationTokens: Int = 96,
         val temperature: Float = 0.1f,
-        val repetitionPenalty: Float = 0.12f,
+        val repetitionPenalty: Float = 0.0f,
         val maxPromptChars: Int = 12_000,
         val maxToolsInPrompt: Int = 6,
         val maxToolDescriptionChars: Int = 80,
