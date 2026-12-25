@@ -322,6 +322,30 @@ jobs:
           set_avd_prop hw.gpu.enabled yes
           set_avd_prop hw.gpu.mode swiftshader_indirect
           set_avd_prop disk.dataPartition.size 4096M
+      - name: Generate approved intent checkpoint and accepted smoke prompt
+        shell: bash
+        run: |
+          set -euo pipefail
+          CORPUS="$GITHUB_WORKSPACE/tools/kn-lab/kn_seed_pt_v1.jsonl"
+          HEAD_ASSET="$GITHUB_WORKSPACE/android/app/src/main/assets/kn004/intent.head"
+          SMOKE_FILE="$GITHUB_WORKSPACE/out/intent-smoke.txt"
+          python3 tools/kn-lab/gen_corpus.py "$CORPUS"
+          mkdir -p "$(dirname "$HEAD_ASSET")" "$GITHUB_WORKSPACE/out"
+          export KN004_CORPUS_PATH="$CORPUS"
+          export KN004_INTENT_HEAD_OUTPUT_PATH="$HEAD_ASSET"
+          export KN004_INTENT_HEAD_SMOKE_PATH="$SMOKE_FILE"
+          (
+            cd android
+            gradle -Pandroid.useAndroidX=true :app:testDebugUnitTest \
+              --tests "com.kellvyn.assistant.neural.KellvynCharacterIntentHeadTest.localHeadIsTrainedOnlyFromTrainAndClassifiesHeldOutIntentFamilies" \
+              --no-daemon --stacktrace
+          )
+          test -s "$HEAD_ASSET"
+          test -s "$SMOKE_FILE"
+          sha256sum "$HEAD_ASSET"
+          echo "Checkpoint offline: $(stat -c '%s' "$HEAD_ASSET") bytes"
+          echo "Pergunta-smoke: $(head -n 1 "$SMOKE_FILE")"
+
       - name: Compile unit tests and native APK
         working-directory: android
         run: gradle testDebugUnitTest assembleDebug --no-daemon --stacktrace
@@ -431,6 +455,73 @@ jobs:
           adb shell screencap -p /sdcard/native-screen.png
           adb pull /sdcard/native-screen.png out/native-screen.png >/dev/null
           grep -q "Kellvyn Assistente" out/native-ui.xml
+          # Send one VALIDATION question that the approved Kotlin head accepted and verify
+          # the actual native chat returns the calibrated expected answer.
+          SMOKE_PROMPT="$(sed -n '1p' out/intent-smoke.txt)"
+          SMOKE_EXPECTED="$(sed -n '2p' out/intent-smoke.txt)"
+          test -n "$SMOKE_PROMPT" && test -n "$SMOKE_EXPECTED"
+          COMPOSER_BOUNDS="$(python3 - out/native-ui.xml <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          for node in root.iter("node"):
+              if node.attrib.get("class") == "android.widget.EditText" and node.attrib.get("text") == "Pergunte qualquer coisa...":
+                  b = node.attrib.get("bounds", "").replace("][", ",").strip("[]").split(",")
+                  if len(b) == 4 and all(v.isdigit() for v in b):
+                      x1,y1,x2,y2 = map(int,b)
+                      print((x1+x2)//2, (y1+y2)//2)
+                  break
+          PY
+          )"
+          SEND_BOUNDS="$(python3 - out/native-ui.xml <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          for node in root.iter("node"):
+              if node.attrib.get("content-desc") == "Enviar mensagem":
+                  b = node.attrib.get("bounds", "").replace("][", ",").strip("[]").split(",")
+                  if len(b) == 4 and all(v.isdigit() for v in b):
+                      x1,y1,x2,y2 = map(int,b)
+                      print((x1+x2)//2, (y1+y2)//2)
+                  break
+          PY
+          )"
+          test -n "$COMPOSER_BOUNDS" && test -n "$SEND_BOUNDS"
+          read -r COMPOSER_X COMPOSER_Y <<< "$COMPOSER_BOUNDS"
+          read -r SEND_X SEND_Y <<< "$SEND_BOUNDS"
+          ENCODED_PROMPT="$(printf '%s' "$SMOKE_PROMPT" | sed 's/ /%s/g')"
+          adb shell input tap "$COMPOSER_X" "$COMPOSER_Y"
+          adb shell input text "$ENCODED_PROMPT"
+          adb shell input tap "$SEND_X" "$SEND_Y"
+          RESPONSE_READY=0
+          for attempt in $(seq 1 30); do
+            adb shell uiautomator dump /sdcard/native-smoke.xml >/dev/null 2>&1 || true
+            adb pull /sdcard/native-smoke.xml out/native-smoke.xml >/dev/null 2>&1 || true
+            if python3 - out/native-smoke.xml "$SMOKE_EXPECTED" <<'PY'
+          import re, sys, unicodedata, xml.etree.ElementTree as ET
+          def norm(value):
+              value = unicodedata.normalize("NFKD", value.lower())
+              value = "".join(ch for ch in value if not unicodedata.combining(ch))
+              return re.sub(r"[^a-z0-9]+", " ", value).strip()
+          try:
+              root = ET.parse(sys.argv[1]).getroot()
+          except Exception:
+              raise SystemExit(1)
+          expected = norm(sys.argv[2])
+          actual = [norm(node.attrib.get("text", "")) for node in root.iter("node")]
+          raise SystemExit(0 if expected and any(expected in item for item in actual) else 1)
+          PY
+            then
+              RESPONSE_READY=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$RESPONSE_READY" != "1" ]; then
+            echo "The bundled KN-004 intent head did not return the expected native UI answer."
+            cat out/native-smoke.xml || true
+            exit 1
+          fi
+          printf 'PASS\nquestion=%s\nexpected=%s\n' "$SMOKE_PROMPT" "$SMOKE_EXPECTED" > out/intent-smoke-result.txt
+
           SETTINGS_TAP="$(python3 - out/native-ui.xml <<'PY'
           import sys, xml.etree.ElementTree as ET
           root = ET.parse(sys.argv[1]).getroot()
