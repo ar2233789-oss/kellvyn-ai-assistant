@@ -10,6 +10,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.Locale
+import java.text.Normalizer
 
 class KellvynCharacterIntentHeadTest {
     @Test
@@ -187,6 +188,39 @@ class KellvynCharacterIntentHeadTest {
                     "testExact=$exactMatchRate; " +
                     "validationAccepted=${approvedCalibration.acceptedExamples}; " +
                     "validationAcceptedAccuracy=${approvedCalibration.validationAcceptedAccuracy}"
+            )
+        }
+        val smokePath = System.getenv("KN004_INTENT_HEAD_SMOKE_PATH")
+        if (!smokePath.isNullOrBlank()) {
+            val smokeExample = validation.firstOrNull { example ->
+                val question = example.prompt
+                    .removePrefix("Pergunta: ")
+                    .removeSuffix(" Resposta:")
+                val prediction = approvedHead.predictApproved(question)
+                prediction != null &&
+                    KellvynCharacterIntentHead.answersMatch(
+                        prediction.answer,
+                        example.completion
+                    )
+            } ?: error("Não existe exemplo VALIDATION aceito para o teste funcional do runtime.")
+            val rawQuestion = smokeExample.prompt
+                .removePrefix("Pergunta: ")
+                .removeSuffix(" Resposta:")
+            val smokeQuestion = Normalizer.normalize(
+                rawQuestion.lowercase(Locale.ROOT),
+                Normalizer.Form.NFKD
+            )
+                .replace(Regex("[\\p{M}]"), "")
+                .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+                .trim()
+                .replace(Regex("\\s+"), " ")
+            val smokeFile = File(smokePath)
+            smokeFile.parentFile?.mkdirs()
+            smokeFile.writeText(smokeQuestion + "\\n" + smokeExample.completion.trim() + "\\n")
+            println(
+                "KN004_INTENT_HEAD_SMOKE " +
+                    "question=$smokeQuestion; expected=${smokeExample.completion.trim()}; " +
+                    "margin=${approvedHead.predictApproved(smokeQuestion)?.margin}"
             )
         }
     }
