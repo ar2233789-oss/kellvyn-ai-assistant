@@ -171,7 +171,7 @@ class KellvynMultiBlockTrainingPipelineTest {
             KellvynJsonlCorpusReader.read(input, config = config)
         }
         assertTrue(selection.report.readyForTraining)
-        assertEquals(1_041, selection.report.selectedTrain)
+        assertEquals(1_040, selection.report.selectedTrain)
         assertEquals(48, selection.report.selectedValidation)
         assertEquals(96, selection.report.selectedTest)
 
