@@ -39,8 +39,14 @@ internal class KellvynCharacterIntentHead private constructor(
     internal data class Prediction(
         val answer: String,
         val margin: Double,
-        val classIndex: Int
-    )
+        val classIndex: Int,
+        val matchedFeatureCount: Int,
+        val queryFeatureCount: Int
+    ) {
+        val featureCoverage: Double
+            get() = if (queryFeatureCount == 0) 0.0 else
+                matchedFeatureCount.toDouble() / queryFeatureCount.toDouble()
+    }
 
     internal data class Config(
         val minNgram: Int = 2,
@@ -67,7 +73,8 @@ internal class KellvynCharacterIntentHead private constructor(
     private data class SparseVector(
         val indices: IntArray,
         val values: DoubleArray,
-        val squaredNorm: Double
+        val squaredNorm: Double,
+        val queryFeatureCount: Int
     )
 
     init {
@@ -83,6 +90,7 @@ internal class KellvynCharacterIntentHead private constructor(
     /** Margin is the top score minus the runner-up; low margins can be routed to the Transformer. */
     fun predict(question: String): Prediction {
         require(question.isNotBlank())
+        require(question.toByteArray(StandardCharsets.UTF_8).size in 1..MAX_QUESTION_BYTES)
         val vector = encodeFeatures(question)
         val scores = DoubleArray(classes.size)
         for (classIndex in classes.indices) {
@@ -111,7 +119,9 @@ internal class KellvynCharacterIntentHead private constructor(
         return Prediction(
             answer = classes[bestIndex].answer,
             margin = scores[bestIndex] - scores[secondIndex],
-            classIndex = bestIndex
+            classIndex = bestIndex,
+            matchedFeatureCount = vector.indices.size,
+            queryFeatureCount = vector.queryFeatureCount
         )
     }
 
@@ -159,13 +169,14 @@ internal class KellvynCharacterIntentHead private constructor(
             squaredNorm += value * value
         }
         if (squaredNorm <= 0.0) {
-            return SparseVector(IntArray(0), DoubleArray(0), 0.0)
+            return SparseVector(IntArray(0), DoubleArray(0), 0.0, counts.size)
         }
         val inverseNorm = 1.0 / sqrt(squaredNorm)
         return SparseVector(
             activeIndices.toIntArray(),
             DoubleArray(featureValues.size) { featureValues[it] * inverseNorm },
-            1.0
+            1.0,
+            counts.size
         )
     }
 
@@ -495,7 +506,8 @@ internal class KellvynCharacterIntentHead private constructor(
             return SparseVector(
                 indices = indices.copyOf(retained),
                 values = DoubleArray(retained) { values[it] * inverseNorm },
-                squaredNorm = 1.0
+                squaredNorm = 1.0,
+                queryFeatureCount = counts.size
             )
         }
 
