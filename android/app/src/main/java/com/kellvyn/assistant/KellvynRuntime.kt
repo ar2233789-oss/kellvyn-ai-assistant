@@ -471,7 +471,10 @@ internal class KellvynRuntime(context: Context) {
                     appendLine("Fingerprint: " + outcome.headFingerprint)
                     appendLine("Precisão aceita em VALIDATION: " + "%.1f".format(Locale.US, calibration.validationAcceptedAccuracy * 100.0) + "%")
                     appendLine("Cobertura em VALIDATION: " + "%.1f".format(Locale.US, calibration.validationCoverage * 100.0) + "%")
-                    appendLine("TEST não foi usado no treino nem na calibração.")
+                    appendLine("Correspondência exata em TEST: " + "%.1f".format(Locale.US, outcome.testExactMatchRate * 100.0) + "%")
+                    appendLine("Precisão das respostas aceitas em TEST: " + "%.1f".format(Locale.US, outcome.testAcceptedAccuracy * 100.0) + "%")
+                    appendLine("Cobertura de respostas aceitas em TEST: " + "%.1f".format(Locale.US, outcome.testCoverage * 100.0) + "%")
+                    appendLine("TEST foi usado apenas como gate final; não foi usado no treino nem na calibração.")
                 }
             } else {
                 "CABEÇALHO DE INTENÇÃO NÃO INSTALADO: " + outcome.detail + "\n"
