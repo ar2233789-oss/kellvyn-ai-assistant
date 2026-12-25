@@ -15,8 +15,14 @@ permissions:
 
 jobs:
   autoregressive-diagnostic:
+    name: "KN-004 Kotlin TEST diagnostic (${{ matrix.profile }})"
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        profile: [baseline, longer, deeper, wider]
     steps:
       - uses: actions/checkout@v4
 
@@ -55,6 +61,8 @@ jobs:
 
       - name: Run trained Transformer autoregressive diagnostics on held-out TEST
         working-directory: android
+        env:
+          KN004_TRAINING_PROFILE: ${{ matrix.profile }}
         run: |
           gradle -Pandroid.useAndroidX=true :app:testDebugUnitTest \
             --tests "com.kellvyn.assistant.neural.KellvynMultiBlockTrainingPipelineTest.generatedSeedCorpusTrainsAndPassesBothKn004GatesInKotlin" \
