@@ -100,6 +100,10 @@ jobs:
         working-directory: android
         run: gradle -Pandroid.useAndroidX=true :app:testDebugUnitTest --tests "com.kellvyn.assistant.KellvynProtocolCorpusContractTest" --no-daemon --stacktrace
 
+      - name: Benchmark local character intent head on held-out TEST
+        working-directory: android
+        run: gradle -Pandroid.useAndroidX=true :app:testDebugUnitTest --tests "com.kellvyn.assistant.neural.KellvynCharacterIntentHeadTest" --no-daemon --stacktrace
+
       - name: Compile all Kotlin sources and run unit tests
         working-directory: android
         run: gradle -Pandroid.useAndroidX=true :app:testDebugUnitTest --no-daemon --stacktrace
