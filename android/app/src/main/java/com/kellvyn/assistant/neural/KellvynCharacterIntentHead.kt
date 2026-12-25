@@ -211,6 +211,47 @@ internal class KellvynCharacterIntentHead private constructor(
     internal fun matchesTrainingManifest(entries: List<KellvynTrainingManifestEntry>): Boolean =
         trainingFingerprint == trainingFingerprintFromManifest(entries)
 
+    /** Writes a bounded, checksummed local-only head checkpoint. */
+    fun writeCheckpoint(output: OutputStream) {
+        require(fingerprint.matches(Regex("[a-f0-9]{64}")))
+        require(trainingFingerprint.matches(Regex("[a-f0-9]{64}")))
+        require(validationCoverage in 0.0..1.0)
+        require(validationAcceptedAccuracy in 0.0..1.0)
+        require(heldOutTestExactAccuracy in 0.0..1.0)
+        val payload = ByteArrayOutputStream()
+        DataOutputStream(payload).use { data ->
+            data.writeInt(HEAD_MAGIC)
+            data.writeInt(HEAD_VERSION)
+            data.writeInt(minNgram)
+            data.writeInt(maxNgram)
+            writeHeadString(data, fingerprint, 64)
+            writeHeadString(data, trainingFingerprint, 64)
+            data.writeBoolean(minimumAcceptedMargin != null)
+            minimumAcceptedMargin?.let(data::writeDouble)
+            data.writeDouble(validationCoverage)
+            data.writeDouble(validationAcceptedAccuracy)
+            data.writeDouble(heldOutTestExactAccuracy)
+            data.writeInt(vocabulary.size)
+            vocabulary.forEach { writeHeadString(data, it, 32) }
+            idf.forEach(data::writeFloat)
+            data.writeInt(classes.size)
+            classes.forEach { answer ->
+                writeHeadString(data, answer.normalized, 8_000)
+                writeHeadString(data, answer.answer, 8_000)
+            }
+            data.writeInt(weights.size)
+            weights.forEach { row ->
+                data.writeInt(row.size)
+                row.forEach(data::writeFloat)
+            }
+        }
+        val bytes = payload.toByteArray()
+        require(bytes.size in 1..(MAX_HEAD_BYTES - HEAD_CHECKSUM_BYTES))
+        output.write(bytes)
+        output.write(MessageDigest.getInstance("SHA-256").digest(bytes))
+        output.flush()
+    }
+
     private fun encodeFeatures(text: String): SparseVector {
         val counts = characterNgramCounts(text, minNgram, maxNgram)
         val activeIndices = ArrayList<Int>(counts.size)
@@ -356,6 +397,114 @@ internal class KellvynCharacterIntentHead private constructor(
                 validationAcceptedAccuracy = 0.0,
                 heldOutTestExactAccuracy = 0.0
             )
+        }
+
+        fun readCheckpoint(input: InputStream): KellvynCharacterIntentHead {
+            val buffer = ByteArrayOutputStream()
+            val chunk = ByteArray(8_192)
+            while (true) {
+                val count = input.read(chunk)
+                if (count < 0) break
+                if (count == 0) continue
+                require(buffer.size() <= MAX_HEAD_BYTES - count) {
+                    "O cabeçalho KN-004 excedeu o limite de bytes."
+                }
+                buffer.write(chunk, 0, count)
+            }
+            val bytes = buffer.toByteArray()
+            require(bytes.size in (HEAD_CHECKSUM_BYTES + 32)..MAX_HEAD_BYTES) {
+                "O pacote do cabeçalho KN-004 está vazio, truncado ou acima do limite."
+            }
+            val payloadSize = bytes.size - HEAD_CHECKSUM_BYTES
+            val expectedDigest = MessageDigest.getInstance("SHA-256")
+                .digest(bytes.copyOfRange(0, payloadSize))
+            val storedDigest = bytes.copyOfRange(payloadSize, bytes.size)
+            require(MessageDigest.isEqual(expectedDigest, storedDigest)) {
+                "A integridade do cabeçalho KN-004 não confere."
+            }
+
+            val data = DataInputStream(ByteArrayInputStream(bytes, 0, payloadSize))
+            require(data.readInt() == HEAD_MAGIC) { "O pacote não pertence ao cabeçalho KN-004." }
+            require(data.readInt() == HEAD_VERSION) { "Versão do cabeçalho KN-004 não suportada." }
+            val minNgram = data.readInt()
+            val maxNgram = data.readInt()
+            require(minNgram in 2..4 && maxNgram in minNgram..5)
+            val storedFingerprint = readHeadString(data, 64)
+            val trainingFingerprint = readHeadString(data, 64)
+            require(storedFingerprint.matches(Regex("[a-f0-9]{64}")))
+            require(trainingFingerprint.matches(Regex("[a-f0-9]{64}")))
+            val hasCalibration = data.readBoolean()
+            val minimumMargin = if (hasCalibration) data.readDouble() else null
+            require(minimumMargin == null || minimumMargin.isFinite() && minimumMargin >= 0.0)
+            val validationCoverage = data.readDouble()
+            val validationAccuracy = data.readDouble()
+            val testAccuracy = data.readDouble()
+            require(validationCoverage.isFinite() && validationCoverage in 0.0..1.0)
+            require(validationAccuracy.isFinite() && validationAccuracy in 0.0..1.0)
+            require(testAccuracy.isFinite() && testAccuracy in 0.0..1.0)
+
+            val vocabularySize = data.readInt()
+            require(vocabularySize in 1..MAX_FEATURES)
+            val vocabulary = List(vocabularySize) { readHeadString(data, 32) }
+            require(vocabulary.distinct().size == vocabulary.size)
+            val idf = FloatArray(vocabularySize) { data.readFloat() }
+            require(idf.all { it.isFinite() && it > 0.0f })
+            val classCount = data.readInt()
+            require(classCount in 2..256)
+            val classes = List(classCount) {
+                AnswerClass(
+                    normalized = readHeadString(data, 8_000),
+                    answer = readHeadString(data, 8_000)
+                )
+            }
+            require(classes.map { it.normalized }.distinct().size == classes.size)
+            val rowCount = data.readInt()
+            require(rowCount == classCount)
+            val weights = Array(rowCount) {
+                val rowSize = data.readInt()
+                require(rowSize == vocabularySize + 1)
+                FloatArray(rowSize) { data.readFloat() }
+            }
+            require(weights.all { row -> row.all(Float::isFinite) })
+            require(data.available() == 0) { "O pacote do cabeçalho KN-004 contém campos extras." }
+
+            val calculatedFingerprint = fingerprint(vocabulary, idf, classes, weights)
+            require(calculatedFingerprint == storedFingerprint) {
+                "A impressão digital interna do cabeçalho KN-004 não confere."
+            }
+            return KellvynCharacterIntentHead(
+                vocabulary = vocabulary,
+                idf = idf,
+                classes = classes,
+                weights = weights,
+                minNgram = minNgram,
+                maxNgram = maxNgram,
+                fingerprint = storedFingerprint,
+                trainingFingerprint = trainingFingerprint,
+                minimumAcceptedMargin = minimumMargin,
+                validationCoverage = validationCoverage,
+                validationAcceptedAccuracy = validationAccuracy,
+                heldOutTestExactAccuracy = testAccuracy
+            )
+        }
+
+        private fun writeHeadString(data: DataOutputStream, value: String, maximum: Int) {
+            val bytes = value.toByteArray(StandardCharsets.UTF_8)
+            require(bytes.isNotEmpty() && bytes.size <= maximum)
+            data.writeInt(bytes.size)
+            data.write(bytes)
+        }
+
+        private fun readHeadString(data: DataInputStream, maximum: Int): String {
+            val size = data.readInt()
+            require(size in 1..maximum)
+            val bytes = ByteArray(size)
+            data.readFully(bytes)
+            return StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                .decode(java.nio.ByteBuffer.wrap(bytes))
+                .toString()
         }
 
         internal fun trainingFingerprintFromManifest(
