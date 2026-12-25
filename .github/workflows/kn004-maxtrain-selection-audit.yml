@@ -1,0 +1,82 @@
+name: KN-004 maximum TRAIN sample budget audit
+
+on:
+  push:
+    branches:
+      - experiment/kn004-maxtrain-selection-audit-20261225
+    paths:
+      - ".github/workflows/kn004-maxtrain-selection-audit.yml"
+      - "tools/kn-lab/**"
+
+permissions:
+  contents: read
+
+jobs:
+  audit-selection:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install deterministic simulation dependency
+        run: python -m pip install --disable-pip-version-check "numpy>=1.26,<3"
+      - name: Generate 15-family corpus
+        run: python tools/kn-lab/gen_corpus.py tools/kn-lab/kn_seed_pt_v1.jsonl
+      - name: Audit Kotlin-matched selection at 1,440 cap
+        run: |
+          python - <<'PY'
+          import sys
+          from collections import Counter
+          sys.path.insert(0, "tools/kn-lab")
+          from sim_tf import load
+          from pathlib import Path
+          import json, hashlib
+          p = "tools/kn-lab/kn_seed_pt_v1.jsonl"
+          rows = load(p, epochs=40, merges=192, max_examples=1440)
+          by_split = {s: [r for r in rows if r["split"] == s] for s in ("TRAIN", "VALIDATION", "TEST")}
+          def intent_of(row):
+              parts = row["id"].split("_")
+              return "_".join(parts[1:-3])
+          train_counts = Counter(intent_of(r) for r in by_split["TRAIN"])
+          heldout_counts = {
+              s: Counter(intent_of(r) for r in by_split[s])
+              for s in ("VALIDATION", "TEST")
+          }
+          retained = sum(
+              len(str(row[k]).encode("utf-8"))
+              for row in rows
+              for k in ("id","prompt","completion","permission","licenseId","sourceReference","rightsEvidence")
+          )
+          train_target_upper = sum(len(r["completion"].encode("utf-8")) + 1 for r in by_split["TRAIN"]) * 40
+          tokenizer_training_bytes = sum(
+              len(r["prompt"].encode("utf-8")) + len(r["completion"].encode("utf-8"))
+              for r in by_split["TRAIN"]
+          )
+          intents = set(train_counts) | set(heldout_counts["VALIDATION"]) | set(heldout_counts["TEST"])
+          print("KN004_MAXTRAIN_SELECTION_AUDIT " + " ".join([
+              f"selected={len(rows)}",
+              f"train={len(by_split['TRAIN'])}",
+              f"validation={len(by_split['VALIDATION'])}",
+              f"test={len(by_split['TEST'])}",
+              f"intents={len(intents)}",
+              f"trainClassMin={min(train_counts.values()) if train_counts else 0}",
+              f"trainClassMax={max(train_counts.values()) if train_counts else 0}",
+              f"trainClassMean={sum(train_counts.values())/len(train_counts) if train_counts else 0:.2f}",
+              f"heldoutValidationIntents={len(heldout_counts['VALIDATION'])}",
+              f"heldoutTestIntents={len(heldout_counts['TEST'])}",
+              f"retainedBytes={retained}",
+              f"trainTargetUpperBound={train_target_upper}",
+              f"tokenizerTrainingBytes={tokenizer_training_bytes}",
+              f"sourceSha256={hashlib.sha256(Path(p).read_bytes()).hexdigest()}"
+          ]))
+          assert len(intents) == 48
+          assert len(by_split["VALIDATION"]) == 48
+          assert len(by_split["TEST"]) == 96
+          assert len(by_split["TRAIN"]) <= 1152
+          assert all(v == 1 for v in heldout_counts["VALIDATION"].values())
+          assert all(v == 2 for v in heldout_counts["TEST"].values())
+          print("Budgets: retained <= 480000; TRAIN target <= 75000; tokenizer TRAIN bytes <= 208333.")
+          print(f"retainedFits={retained <= 480000}; targetFits={train_target_upper <= 75000}; tokenizerFits={tokenizer_training_bytes <= 208333}")
+          PY
+
