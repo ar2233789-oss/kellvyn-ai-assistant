@@ -1214,19 +1214,26 @@ internal class KellvynRuntime(context: Context) {
             listener.onError("O treinamento local KN-004 está em andamento; o chat será liberado após a validação.")
             return
         }
-        val kernel = centralKernel
-        if (kernel == null) {
-            initializeCentralKernel()
-            listener.onStatus("Verificando o checkpoint KN-004...")
-            listener.onError(initializationDetail)
-            return
-        }
         if (activeReplyJob?.isActive == true) {
             listener.onError("A Kellvyn já está executando esta mensagem.")
             return
         }
         activeReplyJob = chatScope.launch {
             try {
+                if (centralKernel == null) {
+                    listener.onStatus("Preparando o cérebro local KN-004...")
+                    initializeCentralKernel()
+                    initializationJob?.join()
+                }
+                val kernel = centralKernel
+                if (kernel == null) {
+                    listener.onError(
+                        initializationDetail.ifBlank {
+                            "O kernel local KN-004 ainda não passou pela validação."
+                        }
+                    )
+                    return@launch
+                }
                 listener.onStatus("KN-004: gerando uma resposta local...")
                 var effectivePrompt = prompt
                 if (attachmentUri != null) {
