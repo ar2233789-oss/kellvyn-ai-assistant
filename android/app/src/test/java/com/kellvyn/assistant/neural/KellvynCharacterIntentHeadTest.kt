@@ -216,7 +216,7 @@ class KellvynCharacterIntentHeadTest {
                 .replace(Regex("\\s+"), " ")
             val smokeFile = File(smokePath)
             smokeFile.parentFile?.mkdirs()
-            smokeFile.writeText(smokeQuestion + "\\n" + smokeExample.completion.trim() + "\\n")
+            smokeFile.writeText(smokeQuestion + "\n" + smokeExample.completion.trim() + "\n")
             println(
                 "KN004_INTENT_HEAD_SMOKE " +
                     "question=$smokeQuestion; expected=${smokeExample.completion.trim()}; " +
