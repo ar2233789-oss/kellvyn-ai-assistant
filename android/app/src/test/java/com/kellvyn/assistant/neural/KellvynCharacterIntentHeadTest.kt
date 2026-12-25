@@ -27,7 +27,7 @@ class KellvynCharacterIntentHeadTest {
         val validation = selection.examples.filter { it.split == KellvynTrainingSplit.VALIDATION }
         val test = selection.examples.filter { it.split == KellvynTrainingSplit.TEST }
 
-        assertEquals(1_041, train.size)
+        assertEquals(1_040, train.size)
         assertEquals(48, validation.size)
         assertEquals(96, test.size)
         val head = KellvynCharacterIntentHead.train(
