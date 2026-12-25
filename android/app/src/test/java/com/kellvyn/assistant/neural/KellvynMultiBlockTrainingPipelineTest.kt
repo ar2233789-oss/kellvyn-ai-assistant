@@ -32,7 +32,19 @@ class KellvynMultiBlockTrainingPipelineTest {
         val corpus = File(requireNotNull(corpusPath))
         assumeTrue("Corpus gerado não encontrado: $corpus", corpus.isFile)
 
-        val config = KellvynMultiBlockTrainingConfig()
+        val profile = System.getenv("KN004_TRAINING_PROFILE")
+            ?.trim()
+            ?.lowercase()
+            .orEmpty()
+            .ifBlank { "baseline" }
+        val baseConfig = KellvynMultiBlockTrainingConfig()
+        val config = when (profile) {
+            "longer" -> baseConfig.copy(epochsPerExample = 60)
+            "deeper" -> baseConfig.copy(depth = 6)
+            "wider" -> baseConfig.copy(embeddingSize = 96, feedForwardSize = 192)
+            "baseline" -> baseConfig
+            else -> error("Perfil Kotlin KN-004 desconhecido: $profile")
+        }
         val selection = FileInputStream(corpus).use { input ->
             KellvynJsonlCorpusReader.read(input, config = config)
         }
@@ -260,6 +272,7 @@ class KellvynMultiBlockTrainingPipelineTest {
         )
         println(
             "KN004_FULL_CORPUS_METRICS " +
+                "profile=$profile; " +
                 "records=${selection.report.validRecords}; " +
                 "train=${selection.report.selectedTrain}; " +
                 "validation=${selection.report.selectedValidation}; " +
