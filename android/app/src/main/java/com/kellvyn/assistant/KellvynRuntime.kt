@@ -993,11 +993,13 @@ internal class KellvynRuntime(context: Context) {
                 val status = withContext(Dispatchers.IO) { neuralChatRuntime.initialize() }
                 if (!status.ready) {
                     neuralChatRuntime.unload()
+                    if (initializeIntentOnlyKernelIfAvailable()) return@launch
                     initializationDetail = status.detail
                     return@launch
                 }
                 if (!status.qualityApprovedForBenchmark) {
                     neuralChatRuntime.unload()
+                    if (initializeIntentOnlyKernelIfAvailable()) return@launch
                     initializationDetail = status.qualityReasons.joinToString(" ")
                         .ifBlank { "O checkpoint KN-004 não passou pelo gate numérico." }
                     return@launch
@@ -1010,6 +1012,7 @@ internal class KellvynRuntime(context: Context) {
                     approvedFingerprint != status.modelFingerprint
                 ) {
                     neuralChatRuntime.unload()
+                    if (initializeIntentOnlyKernelIfAvailable()) return@launch
                     initializationDetail =
                         "O checkpoint passou pela checagem numérica, mas ainda não foi aprovado " +
                         "pelo benchmark comportamental TEST deste mesmo conjunto de pesos."
@@ -1040,6 +1043,28 @@ internal class KellvynRuntime(context: Context) {
                     ?: "Falha ao inicializar o kernel KN-004."
             }
         }
+    }
+
+    /**
+     * Starts a safe, classifier-only mode when no generative KN-004 checkpoint is approved.
+     * The calibrated local head answers only covered intents and explicitly abstains otherwise.
+     */
+    private suspend fun initializeIntentOnlyKernelIfAvailable(): Boolean {
+        val bundle = withContext(Dispatchers.IO) {
+            try {
+                neuralModelStore.loadCharacterIntentBundle()
+            } catch (_: Exception) {
+                null
+            }
+        } ?: return false
+        centralKernel = createCentralCognition(
+            inference = KellvynCharacterIntentInferenceEngine(bundle)
+        )
+        characterIntentHeadReady = true
+        initializationDetail =
+            "KN-004 em modo restrito: cabeçalho local de intenção calibrado ativo. " +
+            "Perguntas fora das intenções reconhecidas recebem abstenção; a geração aberta aguarda aprovação do Transformer."
+        return true
     }
 
     private fun refreshCentralKernel() {
