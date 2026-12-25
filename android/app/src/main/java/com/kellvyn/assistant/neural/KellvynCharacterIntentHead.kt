@@ -182,6 +182,35 @@ internal class KellvynCharacterIntentHead private constructor(
         return prediction.takeIf { it.margin >= minimumMargin }
     }
 
+    fun predictApproved(question: String): Prediction? {
+        if (!approvedForRouting) return null
+        return predictIfConfident(question, requireNotNull(minimumAcceptedMargin))
+    }
+
+    fun withBehaviorApproval(
+        calibration: Calibration,
+        testExactAccuracy: Double
+    ): KellvynCharacterIntentHead {
+        require(testExactAccuracy.isFinite() && testExactAccuracy in 0.0..1.0)
+        return KellvynCharacterIntentHead(
+            vocabulary = vocabulary,
+            idf = idf.copyOf(),
+            classes = classes.toList(),
+            weights = Array(weights.size) { weights[it].copyOf() },
+            minNgram = minNgram,
+            maxNgram = maxNgram,
+            fingerprint = fingerprint,
+            trainingFingerprint = trainingFingerprint,
+            minimumAcceptedMargin = calibration.minimumMargin,
+            validationCoverage = calibration.validationCoverage,
+            validationAcceptedAccuracy = calibration.validationAcceptedAccuracy,
+            heldOutTestExactAccuracy = testExactAccuracy
+        )
+    }
+
+    internal fun matchesTrainingManifest(entries: List<KellvynTrainingManifestEntry>): Boolean =
+        trainingFingerprint == trainingFingerprintFromManifest(entries)
+
     private fun encodeFeatures(text: String): SparseVector {
         val counts = characterNgramCounts(text, minNgram, maxNgram)
         val activeIndices = ArrayList<Int>(counts.size)
@@ -213,6 +242,11 @@ internal class KellvynCharacterIntentHead private constructor(
         private const val MAX_QUESTION_BYTES = 8_000
         private const val MIN_CALIBRATION_EXAMPLES = 5
         private const val TARGET_VALIDATION_ACCURACY = 0.90
+        private const val MINIMUM_TEST_EXACT_ACCURACY = 0.68
+        private const val HEAD_MAGIC = 0x4B4E4844 // "KNHD"
+        private const val HEAD_VERSION = 1
+        private const val HEAD_CHECKSUM_BYTES = 32
+        private const val MAX_HEAD_BYTES = 32 * 1024 * 1024
 
         /**
          * Train a one-vs-rest L2-regularized linear hinge head using deterministic dual
@@ -315,8 +349,49 @@ internal class KellvynCharacterIntentHead private constructor(
                 weights = storedWeights,
                 minNgram = config.minNgram,
                 maxNgram = config.maxNgram,
-                fingerprint = fingerprint
+                fingerprint = fingerprint,
+                trainingFingerprint = trainingFingerprintFromExamples(examples),
+                minimumAcceptedMargin = null,
+                validationCoverage = 0.0,
+                validationAcceptedAccuracy = 0.0,
+                heldOutTestExactAccuracy = 0.0
             )
+        }
+
+        internal fun trainingFingerprintFromManifest(
+            entries: List<KellvynTrainingManifestEntry>
+        ): String {
+            val training = entries.filter { it.split == KellvynTrainingSplit.TRAIN }
+            require(training.isNotEmpty())
+            return fingerprintTrainingRows(training.map { it.id to it.contentSha256 })
+        }
+
+        private fun trainingFingerprintFromExamples(
+            examples: List<KellvynInstructionTrainingExample>
+        ): String {
+            require(examples.isNotEmpty() && examples.all { it.split == KellvynTrainingSplit.TRAIN })
+            val rows = examples.map { example ->
+                val digest = MessageDigest.getInstance("SHA-256")
+                    .digest((example.prompt + "\u0000" + example.completion).toByteArray(Charsets.UTF_8))
+                    .joinToString("") { "%02x".format(it) }
+                example.id to digest
+            }
+            return fingerprintTrainingRows(rows)
+        }
+
+        private fun fingerprintTrainingRows(rows: List<Pair<String, String>>): String {
+            val buffer = ByteArrayOutputStream()
+            DataOutputStream(buffer).use { output ->
+                val sorted = rows.sortedBy { it.first }
+                output.writeInt(sorted.size)
+                sorted.forEach { (id, digest) ->
+                    output.writeUTF(id)
+                    output.writeUTF(digest)
+                }
+            }
+            return MessageDigest.getInstance("SHA-256")
+                .digest(buffer.toByteArray())
+                .joinToString("") { "%02x".format(it.toInt() and 0xff) }
         }
 
         private fun trainOneVsRest(
