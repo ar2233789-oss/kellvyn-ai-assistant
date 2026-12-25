@@ -95,6 +95,96 @@ class KellvynMultiBlockTrainingPipelineTest {
                 maxGenerationTokens = 96
             )
         )
+        // Diagnostic pass: distinguish KV-cache drift from exposure-bias / decoder failure.
+        // Every comparison uses the same TEST prompt and its own held-out reference completion.
+        fun argmax(probabilities: FloatArray): Int {
+            var best = 0
+            for (index in 1 until probabilities.size) {
+                if (probabilities[index] > probabilities[best]) best = index
+            }
+            return best
+        }
+        val eosTokenId = requireNotNull(trained.tokenizer.endOfSequenceTokenId)
+        var targetTokenCount = 0
+        var teacherForcedTop1 = 0
+        var teacherForcedFirstTokenTop1 = 0
+        var kvReferenceMismatches = 0
+        var maximumKvProbabilityDelta = 0.0
+        var greedyTop1 = 0
+        val firstDivergencePositions = mutableListOf<Int>()
+        for (example in testExamples) {
+            val promptTokens = trained.tokenizer.encode(example.prompt)
+            val targetTokens = trained.tokenizer.encode(example.completion) + intArrayOf(eosTokenId)
+
+            // The cache must agree with a full causal forward pass while both see the
+            // exact same gold prefix. A disagreement here is an inference implementation bug.
+            val goldPrefixSession = trained.model.newGenerationSession(promptTokens)
+            for (targetIndex in targetTokens.indices) {
+                val absoluteStart = (
+                    promptTokens.size + targetIndex - trained.model.config.contextLength
+                ).coerceAtLeast(0)
+                val contextSize = promptTokens.size + targetIndex - absoluteStart
+                val referenceContext = IntArray(contextSize) { offset ->
+                    val absoluteIndex = absoluteStart + offset
+                    if (absoluteIndex < promptTokens.size) {
+                        promptTokens[absoluteIndex]
+                    } else {
+                        targetTokens[absoluteIndex - promptTokens.size]
+                    }
+                }
+                val referenceProbabilities = trained.model.evaluateNextTokenProbabilities(
+                    referenceContext,
+                    absoluteStart
+                )
+                val cachedProbabilities = goldPrefixSession.nextTokenProbabilities()
+                val referenceToken = argmax(referenceProbabilities)
+                val cachedToken = argmax(cachedProbabilities)
+                if (referenceToken != cachedToken) kvReferenceMismatches++
+                for (tokenIndex in referenceProbabilities.indices) {
+                    maximumKvProbabilityDelta = maxOf(
+                        maximumKvProbabilityDelta,
+                        kotlin.math.abs(
+                            referenceProbabilities[tokenIndex].toDouble() -
+                                cachedProbabilities[tokenIndex].toDouble()
+                        )
+                    )
+                }
+                if (referenceToken == targetTokens[targetIndex]) {
+                    teacherForcedTop1++
+                }
+                if (targetIndex == 0 && referenceToken == targetTokens[targetIndex]) {
+                    teacherForcedFirstTokenTop1++
+                }
+                targetTokenCount++
+                goldPrefixSession.appendToken(targetTokens[targetIndex])
+            }
+
+            // Free-running greedy rollout: once a token is wrong, following context diverges.
+            val greedySession = trained.model.newGenerationSession(promptTokens)
+            var firstMismatch: Int? = null
+            for (targetIndex in targetTokens.indices) {
+                val predicted = greedySession.predictNext()
+                if (predicted == targetTokens[targetIndex]) {
+                    greedyTop1++
+                } else if (firstMismatch == null) {
+                    firstMismatch = targetIndex
+                }
+                if (predicted == eosTokenId) break
+                greedySession.appendToken(predicted)
+            }
+            firstDivergencePositions += firstMismatch ?: targetTokens.size
+        }
+        println(
+            "KN004_AUTOREGRESSIVE_DIAGNOSTICS " +
+                "testExamples=${testExamples.size}; targetTokens=$targetTokenCount; " +
+                "teacherForcedFirstTokenAccuracy=${teacherForcedFirstTokenTop1.toDouble() / testExamples.size}; " +
+                "teacherForcedTokenTop1Accuracy=${teacherForcedTop1.toDouble() / targetTokenCount}; " +
+                "greedyTokenTop1Accuracy=${greedyTop1.toDouble() / targetTokenCount}; " +
+                "kvReferenceMismatches=$kvReferenceMismatches; " +
+                "kvMaxProbabilityDelta=$maximumKvProbabilityDelta; " +
+                "firstDivergencePositions=${firstDivergencePositions.sorted().joinToString(",")}"
+        )
+
         val behavioralMismatches = mutableListOf<String>()
         fun normalizeBenchmarkText(value: String): String =
             value.lowercase()
