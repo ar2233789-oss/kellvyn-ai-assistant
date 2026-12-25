@@ -115,10 +115,10 @@ def evaluate(m, tok, rows, ctx=256):
         out = decode_greedy(m, tok, tok.encode(r["prompt"]), ctx); em += int(norm(out) == norm(r["completion"])); f1s += f1(out, r["completion"])
     return em / len(rows), f1s / len(rows)
 
-def run_tf(path, d, f, L, merges, epochs, lr, batch, ctx=256):
+def run_tf(path, d, f, L, merges, epochs, lr, batch, ctx=256, validation_only=False):
     rows = load(path, epochs=epochs, merges=merges)
     tr = [r for r in rows if r["split"] == "TRAIN"]; va = [r for r in rows if r["split"] == "VALIDATION"]; te = [r for r in rows if r["split"] == "TEST"]
-    print(f"TF d={d} f={f} L={L} merges={merges} epochs={epochs} batch={batch} lr={lr} | treino={len(tr)} val={len(va)} teste={len(te)}", flush=True)
+    print(f"TF d={d} f={f} L={L} merges={merges} epochs={epochs} batch={batch} lr={lr} | treino={len(tr)} val={len(va)} teste={len(te)} | validation_only={validation_only}", flush=True)
     if any(row.get("id", "").startswith("kn004v4_") for row in rows):
         def intent_of(row):
             parts = row["id"].split("_")
@@ -126,26 +126,25 @@ def run_tf(path, d, f, L, merges, epochs, lr, batch, ctx=256):
         for name, partition in (("TRAIN", tr), ("VALIDATION", va), ("TEST", te)):
             represented = {intent_of(row) for row in partition}
             if len(represented) != 48:
-                raise AssertionError(
-                    f"Kotlin selector parity: {name} represents {len(represented)} of 48 intents"
-                )
+                raise AssertionError(f"Kotlin selector parity: {name} represents {len(represented)} of 48 intents")
         minimum_train = 700 if epochs == 40 else 100
         if not (minimum_train <= len(tr) <= 800 and len(va) == 48 and len(te) == 96):
-            raise AssertionError(
-                f"Kotlin selector parity failed for epochs={epochs}: expected TRAIN "
-                f"{minimum_train}..800, VALIDATION 48, TEST 96; "
-                f"got {len(tr)}/{len(va)}/{len(te)}"
-            )
+            raise AssertionError(f"Kotlin selector parity failed for epochs={epochs}: expected TRAIN {minimum_train}..800, VALIDATION 48, TEST 96; got {len(tr)}/{len(va)}/{len(te)}")
     t0 = time.time()
     m, tok, v0 = fit(tr, d, f, L, merges, epochs, lr, batch, ctx=ctx, log=True, validation=va)
-    Xva, Xte = examples_tokens(va, tok, ctx), examples_tokens(te, tok, ctx)
-    v1, t1 = mean_loss(m, Xva, ctx), mean_loss(m, Xte, ctx); base = math.log(tok.vocab)
-    em, f1s = evaluate(m, tok, te, ctx)
-    gate_num = v1 < 0.9 * base and v1 <= 0.95 * v0 and abs(t1 - v1) <= 0.5
-    gate_beh = len(te) >= 20 and em >= 0.6 and f1s >= 0.8
-    print(f"  V={tok.vocab} params={m.nparams():,} | val inicial={v0:.3f} final={v1:.3f} teste={t1:.3f} | ln(V)={base:.3f} | portão numérico: {'PASSA' if gate_num else 'FALHA'}")
-    print(f"  TEST n={len(te)}: acerto exato={em:.1%} F1={f1s:.3f} | portão comportamental: {'PASSA' if gate_beh else 'FALHA'} | total {time.time()-t0:.0f}s")
-
+    Xva = examples_tokens(va, tok, ctx)
+    v1 = mean_loss(m, Xva, ctx)
+    base = math.log(tok.vocab)
+    validation_exact, validation_f1 = evaluate(m, tok, va, ctx)
+    numeric_validation_gate = v1 < 0.9 * base and v1 <= 0.95 * v0
+    print(f"  V={tok.vocab} params={m.nparams():,} | val inicial={v0:.3f} final={v1:.3f} | ln(V)={base:.3f} | validação exact={validation_exact:.1%} F1={validation_f1:.3f} | portão numérico VALIDATION: {'PASSA' if numeric_validation_gate else 'FALHA'}")
+    print("  SELEÇÃO: use somente métricas VALIDATION (exact/F1/loss); TEST permanece reservado.")
+    if not validation_only:
+        Xte = examples_tokens(te, tok, ctx)
+        t1 = mean_loss(m, Xte, ctx)
+        test_exact, test_f1 = evaluate(m, tok, te, ctx)
+        print(f"  TEST n={len(te)}: loss={t1:.3f}; exact={test_exact:.1%}; F1={test_f1:.3f} | relatório final, não usado para seleção.")
+    print(f"  tempo total {time.time()-t0:.0f}s", flush=True)
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--corpus", default="corpus/kn_seed_pt_v1.jsonl"); ap.add_argument("--d", type=int, default=32)
@@ -153,7 +152,8 @@ if __name__ == "__main__":
     ap.add_argument("--merges", type=int, default=192); ap.add_argument("--epochs", type=int, default=50)
     ap.add_argument("--lr", type=float, default=0.003); ap.add_argument("--batch", type=int, default=8)
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--validation-only", action="store_true")
     a = ap.parse_args()
     if a.check:
         w, diff = tf_check(); print(f"gradiente TF (pior erro relativo): {w:.2e} | |perda TF - média das perdas por token|: {diff:.2e}"); sys.exit()
-    run_tf(a.corpus, a.d, a.f, a.layers, a.merges, a.epochs, a.lr, a.batch)
+    run_tf(a.corpus, a.d, a.f, a.layers, a.merges, a.epochs, a.lr, a.batch, validation_only=a.validation_only)
