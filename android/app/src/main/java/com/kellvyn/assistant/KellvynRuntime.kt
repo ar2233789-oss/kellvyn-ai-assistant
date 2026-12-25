@@ -1097,6 +1097,7 @@ internal class KellvynRuntime(context: Context) {
         initializationJob = chatScope.launch {
             try {
                 initializationDetail = "Validando checkpoint KN-004 local..."
+                ensureBundledCharacterIntentHeadAvailable()
                 val status = withContext(Dispatchers.IO) { neuralChatRuntime.initialize() }
                 if (!status.ready) {
                     neuralChatRuntime.unload()
@@ -1147,6 +1148,35 @@ internal class KellvynRuntime(context: Context) {
             }
         }
     }
+
+    /**
+     * Installs the Kotlin-trained, checksummed intent-head asset on first launch.
+     * This is a closed-set offline capability, not a replacement for the Transformer.
+     */
+    private suspend fun ensureBundledCharacterIntentHeadAvailable(): Boolean =
+        withContext(Dispatchers.IO) {
+            val existing = try {
+                neuralModelStore.loadCharacterIntentHead()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            if (existing?.approvedForRouting == true) return@withContext true
+
+            val bundled = try {
+                appContext.assets.open("kn004/intent.head").use { input ->
+                    KellvynCharacterIntentHead.readCheckpoint(input)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return@withContext false
+            }
+            if (!bundled.approvedForRouting) return@withContext false
+            neuralModelStore.saveCharacterIntentHead(bundled)
+            true
+        }
 
     private fun refreshCentralKernel() {
         centralKernel = null
