@@ -32,13 +32,15 @@ internal class KellvynCharacterIntentHead private constructor(
     val fingerprint: String,
     val trainingFingerprint: String,
     internal val minimumAcceptedMargin: Double?,
+    val validationAcceptedExamples: Int,
     val validationCoverage: Double,
     val validationAcceptedAccuracy: Double,
     val heldOutTestExactAccuracy: Double
 ) {
     val approvedForRouting: Boolean
         get() = minimumAcceptedMargin?.isFinite() == true &&
-            validationCoverage in 0.0..1.0 &&
+            validationAcceptedExamples >= MIN_CALIBRATION_EXAMPLES &&
+            validationCoverage > 0.0 && validationCoverage <= 1.0 &&
             validationAcceptedAccuracy >= TARGET_VALIDATION_ACCURACY &&
             heldOutTestExactAccuracy >= MINIMUM_TEST_EXACT_ACCURACY
 
@@ -191,7 +193,12 @@ internal class KellvynCharacterIntentHead private constructor(
         calibration: Calibration,
         testExactAccuracy: Double
     ): KellvynCharacterIntentHead {
-        require(testExactAccuracy.isFinite() && testExactAccuracy in 0.0..1.0)
+        require(calibration.isUsable) {
+            "A calibração VALIDATION não atingiu 90% de acurácia com pelo menos cinco amostras."
+        }
+        require(testExactAccuracy.isFinite() && testExactAccuracy >= MINIMUM_TEST_EXACT_ACCURACY && testExactAccuracy <= 1.0) {
+            "O cabeçalho não atingiu 68% de correspondência exata no TEST."
+        }
         return KellvynCharacterIntentHead(
             vocabulary = vocabulary,
             idf = idf.copyOf(),
@@ -202,6 +209,7 @@ internal class KellvynCharacterIntentHead private constructor(
             fingerprint = fingerprint,
             trainingFingerprint = trainingFingerprint,
             minimumAcceptedMargin = calibration.minimumMargin,
+            validationAcceptedExamples = calibration.acceptedExamples,
             validationCoverage = calibration.validationCoverage,
             validationAcceptedAccuracy = calibration.validationAcceptedAccuracy,
             heldOutTestExactAccuracy = testExactAccuracy
@@ -215,6 +223,7 @@ internal class KellvynCharacterIntentHead private constructor(
     fun writeCheckpoint(output: OutputStream) {
         require(fingerprint.matches(Regex("[a-f0-9]{64}")))
         require(trainingFingerprint.matches(Regex("[a-f0-9]{64}")))
+        require(validationAcceptedExamples in 0..MAX_CALIBRATION_EXAMPLES)
         require(validationCoverage in 0.0..1.0)
         require(validationAcceptedAccuracy in 0.0..1.0)
         require(heldOutTestExactAccuracy in 0.0..1.0)
@@ -228,6 +237,7 @@ internal class KellvynCharacterIntentHead private constructor(
             writeHeadString(data, trainingFingerprint, 64)
             data.writeBoolean(minimumAcceptedMargin != null)
             minimumAcceptedMargin?.let(data::writeDouble)
+            data.writeInt(validationAcceptedExamples)
             data.writeDouble(validationCoverage)
             data.writeDouble(validationAcceptedAccuracy)
             data.writeDouble(heldOutTestExactAccuracy)
@@ -285,8 +295,9 @@ internal class KellvynCharacterIntentHead private constructor(
         private const val TARGET_VALIDATION_ACCURACY = 0.90
         private const val MINIMUM_TEST_EXACT_ACCURACY = 0.68
         private const val HEAD_MAGIC = 0x4B4E4844 // "KNHD"
-        private const val HEAD_VERSION = 1
+        private const val HEAD_VERSION = 2
         private const val HEAD_CHECKSUM_BYTES = 32
+        private const val MAX_CALIBRATION_EXAMPLES = 10_000
         private const val MAX_HEAD_BYTES = 32 * 1024 * 1024
 
         /**
@@ -393,6 +404,7 @@ internal class KellvynCharacterIntentHead private constructor(
                 fingerprint = fingerprint,
                 trainingFingerprint = trainingFingerprintFromExamples(examples),
                 minimumAcceptedMargin = null,
+                validationAcceptedExamples = 0,
                 validationCoverage = 0.0,
                 validationAcceptedAccuracy = 0.0,
                 heldOutTestExactAccuracy = 0.0
@@ -436,6 +448,8 @@ internal class KellvynCharacterIntentHead private constructor(
             val hasCalibration = data.readBoolean()
             val minimumMargin = if (hasCalibration) data.readDouble() else null
             require(minimumMargin == null || minimumMargin.isFinite() && minimumMargin >= 0.0)
+            val validationAcceptedExamples = data.readInt()
+            require(validationAcceptedExamples in 0..MAX_CALIBRATION_EXAMPLES)
             val validationCoverage = data.readDouble()
             val validationAccuracy = data.readDouble()
             val testAccuracy = data.readDouble()
@@ -482,6 +496,7 @@ internal class KellvynCharacterIntentHead private constructor(
                 fingerprint = storedFingerprint,
                 trainingFingerprint = trainingFingerprint,
                 minimumAcceptedMargin = minimumMargin,
+                validationAcceptedExamples = validationAcceptedExamples,
                 validationCoverage = validationCoverage,
                 validationAcceptedAccuracy = validationAccuracy,
                 heldOutTestExactAccuracy = testAccuracy

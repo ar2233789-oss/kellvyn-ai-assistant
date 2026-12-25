@@ -20,7 +20,7 @@ internal class KellvynMultiBlockInferenceEngine(
     private val tokenizer: KellvynBpeTokenizer,
     private val config: Config = Config(),
     private val intentHead: KellvynCharacterIntentHead? = null,
-    private val intentHeadMinimumMargin: Double = Double.POSITIVE_INFINITY
+    private val transformerFallbackEnabled: Boolean = true
 ) : KellvynInferenceEngine {
 
     data class Config(
@@ -47,11 +47,11 @@ internal class KellvynMultiBlockInferenceEngine(
         require(tokenizer.vocabularySize == model.config.vocabularySize) {
             "Tokenizer e Transformer KN-004 usam vocabulários diferentes."
         }
-        require(!intentHeadMinimumMargin.isNaN() && intentHeadMinimumMargin >= 0.0) {
-            "O limiar de confiança do cabeçalho KN-004 é inválido."
+        require(intentHead == null || intentHead.approvedForRouting) {
+            "O cabeçalho KN-004 precisa ter aprovação VALIDATION e TEST antes do roteamento."
         }
-        require(intentHead != null || intentHeadMinimumMargin == Double.POSITIVE_INFINITY) {
-            "Um limiar de intenção foi fornecido sem cabeçalho treinado."
+        require(transformerFallbackEnabled || intentHead != null) {
+            "Sem Transformer aprovado, o motor exige um cabeçalho de intenção aprovado."
         }
     }
 
@@ -67,13 +67,18 @@ internal class KellvynMultiBlockInferenceEngine(
         // out-of-domain requests continue through the decoder-only Transformer unchanged.
         val latestQuestion = history.lastOrNull { it.role == KellvynMessageRole.USER }?.content
         val routed = if (latestQuestion.isNullOrBlank()) null else
-            intentHead?.predictIfConfident(latestQuestion, intentHeadMinimumMargin)
+            intentHead?.predictApproved(latestQuestion)
         if (routed != null) {
             val decision = KellvynMultiBlockDecisionDecoder.decode(routed.answer)
             require(decision is KellvynModelDecision.Final) {
                 "O cabeçalho de intenção KN-004 só pode retornar respostas finais."
             }
             return@withContext decision
+        }
+        if (!transformerFallbackEnabled) {
+            throw IllegalStateException(
+                "O cabeçalho KN-004 se absteve: a solicitação não atingiu a confiança aprovada e o Transformer ainda não está liberado."
+            )
         }
 
         val boundedPrompt = buildBoundedPrompt(history, availableTools)

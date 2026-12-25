@@ -128,8 +128,6 @@ class KellvynMultiBlockTrainingPipelineTest {
             config = com.kellvyn.assistant.KellvynMultiBlockInferenceEngine.Config(
                 maxGenerationTokens = 96
             ),
-            intentHead = intentHead,
-            intentHeadMinimumMargin = intentCalibration.minimumMargin
         )
         // Diagnostic pass: distinguish KV-cache drift from exposure-bias / decoder failure.
         // Every comparison uses the same TEST prompt and its own held-out reference completion.
