@@ -33,7 +33,7 @@ class KellvynJsonlCorpusReaderTest {
         )
 
         assertTrue(first.report.readyForTraining)
-        assertEquals("sha256-kn004v4-intent-two-test-one-validation-seed64-v5", first.report.splitPolicyVersion)
+        assertEquals("sha256-kn004v4-intent-two-test-one-validation-seed64-nul-v6", first.report.splitPolicyVersion)
         assertEquals(KellvynJsonlCorpusReader.FAMILY_SPLIT_SEED, first.report.samplingSeed)
         assertEquals(300, first.report.maximumSelectedExamples)
         assertEquals(480_000L, first.report.maximumRetainedUtf8Bytes)
@@ -162,6 +162,16 @@ class KellvynJsonlCorpusReaderTest {
         assertEquals(128, result.report.selectedTrain)
         assertEquals(8, result.report.selectedValidation)
         assertEquals(16, result.report.selectedTest)
+
+        // The v4 family hash uses real NUL separators between seed, intent and index.
+        // These fixed families detect accidental literal backslash-u hashing.
+        val intentZero = result.examples.filter { it.id.startsWith("kn004v4_intent0_") }
+        fun familyIndices(split: KellvynTrainingSplit): Set<String> =
+            intentZero.filter { it.split == split }
+                .map { it.id.substringBeforeLast('_').substringAfterLast('_') }
+                .toSet()
+        assertEquals(setOf("01", "02"), familyIndices(KellvynTrainingSplit.TEST))
+        assertEquals(setOf("07"), familyIndices(KellvynTrainingSplit.VALIDATION))
 
         val byIntent = result.examples.groupBy { it.id.split('_')[1] }
         assertEquals(8, byIntent.size)
