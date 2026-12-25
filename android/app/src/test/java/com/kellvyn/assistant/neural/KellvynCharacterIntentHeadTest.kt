@@ -40,7 +40,7 @@ class KellvynCharacterIntentHeadTest {
                 stoppingTolerance = 0.001,
                 seed = 7L
             )
-)
+        )
         val restoredHead = KellvynCharacterIntentHead.readCheckpoint(
             ByteArrayInputStream(head.checkpointBytes())
         )
@@ -122,14 +122,14 @@ class KellvynCharacterIntentHeadTest {
             testAccepted.count { it.second }.toDouble() / testAccepted.size.toDouble()
         println(
             "KN004_INTENT_HEAD_CALIBRATION " +
-                "available=\${calibration != null}; " +
-                "margin=\${calibration?.minimumMargin}; " +
-                "validationAccuracy=\${calibration?.validationAcceptedAccuracy}; " +
-                "validationCoverage=\${calibration?.validationCoverage}; " +
-                "testAccepted=\${testAccepted.size}; " +
-                "testCoverage=\${testAccepted.size.toDouble() / test.size.toDouble()}; " +
+                "available=${calibration != null}; " +
+                "margin=${calibration?.minimumMargin}; " +
+                "validationAccuracy=${calibration?.validationAcceptedAccuracy}; " +
+                "validationCoverage=${calibration?.validationCoverage}; " +
+                "testAccepted=${testAccepted.size}; " +
+                "testCoverage=${testAccepted.size.toDouble() / test.size.toDouble()}; " +
                 "testAcceptedAccuracy=$testAcceptedAccuracy; " +
-                "validationFingerprint=\${calibration?.validationFingerprint}"
+                "validationFingerprint=${calibration?.validationFingerprint}"
         )
         println(
             "KN004_INTENT_HEAD_METRICS " +
