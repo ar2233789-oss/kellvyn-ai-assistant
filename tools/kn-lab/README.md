@@ -43,3 +43,11 @@ Esta pasta contém experimentos reprodutíveis para preparar e avaliar o pipelin
 - CI valida determinismo/JSONL/hex no Python e passa os exemplos pelo leitor JSONL, parser KELLVYN/1, schemas de ferramentas e planner Kotlin.
 - **Não está ligado ao runtime nem liberado para o treinamento ativo.** O adapter atual continua sendo pergunta/resposta de uma mensagem e não inclui catálogo de capacidades no prompt. A ativação exige adapter protocol-aware, seleção de ferramentas contextual, benchmark TEST independente e gate de promoção com fingerprint.
 - O corpus é uma base de contrato e não uma prova de competência do modelo. Mesmo que o parser aceite os registros, só um treinamento Kotlin real e um benchmark comportamental aprovado podem qualificar os pesos.
+
+
+## Ajuste de decodificação para tokens BPE repetidos
+
+- A validação Kotlin do corpus seed mediu loss de validação 0,268, mas apenas 25% de exact match e F1 0,312 ao usar penalidade cumulativa de repetição de 0,12 em cada token gerado.
+- O tokenizer KN-004 é byte-level BPE. Letras, espaços e fragmentos de byte repetem legitimamente em texto natural; uma penalidade cumulativa global altera o argmax e pode corromper a sequência mesmo quando a loss teacher-forced está baixa.
+- O default de `KellvynMultiBlockInferenceEngine.Config` e `KellvynSamplingConfig` passa a ser `repetitionPenalty = 0.0`. A penalidade permanece configurável para experiências posteriores e seus testes explícitos continuam ativos.
+- A validação comportamental integral permanece exigida em TEST. Não reduzir thresholds nem promover checkpoint com base apenas em loss.
