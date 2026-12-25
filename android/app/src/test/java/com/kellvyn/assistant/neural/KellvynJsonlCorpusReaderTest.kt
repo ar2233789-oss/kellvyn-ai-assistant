@@ -46,7 +46,7 @@ class KellvynJsonlCorpusReaderTest {
         assertEquals(64, first.report.configuredEmbeddingSize)
         assertEquals(128, first.report.configuredFeedForwardSize)
         assertEquals(4, first.report.configuredDepth)
-        assertEquals(40, first.report.configuredEpochsPerExample)
+        assertEquals(32, first.report.configuredEpochsPerExample)
         assertEquals(4, first.report.configuredHeadCount)
         assertEquals(192, first.report.configuredMaxMerges)
         assertEquals(config.seed, first.report.configuredSeed)
