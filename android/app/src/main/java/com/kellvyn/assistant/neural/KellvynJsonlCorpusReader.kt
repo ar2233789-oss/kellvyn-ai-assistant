@@ -123,7 +123,7 @@ internal object KellvynJsonlCorpusReader {
         input: InputStream,
         config: KellvynMultiBlockTrainingConfig = KellvynMultiBlockTrainingConfig(),
         samplingSeed: Long = FAMILY_SPLIT_SEED,
-        maxExamples: Int = 1_000,
+        maxExamples: Int = 1_440,
         maxRetainedUtf8Bytes: Long = 480_000L,
         maxSourceUtf8Bytes: Long = 512L * 1024L * 1024L,
         maxLines: Long = 10_000_000L,
@@ -132,7 +132,7 @@ internal object KellvynJsonlCorpusReader {
         minimumTestExamples: Int = KellvynNeuralBehaviorBenchmark.MINIMUM_EXAMPLES,
         cancellationCheck: () -> Unit = {}
     ): Selection {
-        require(maxExamples in 3..1_000)
+        require(maxExamples in 3..1_500)
         require(maxExamples >= minimumTrainExamples + minimumValidationExamples + minimumTestExamples)
         require(maxRetainedUtf8Bytes in 1L..500_000L)
         require(maxSourceUtf8Bytes in 1L..(2L * 1024L * 1024L * 1024L))
