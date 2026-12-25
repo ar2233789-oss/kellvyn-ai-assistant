@@ -1023,6 +1023,8 @@ internal class KellvynRuntime(context: Context) {
 
     private fun initializeCentralKernel() {
         if (centralKernel != null || initializationJob?.isActive == true) return
+        intentOnlyMode = false
+        characterIntentHeadReady = false
         initializationJob = chatScope.launch {
             try {
                 initializationDetail = "Validando checkpoint KN-004 local..."
