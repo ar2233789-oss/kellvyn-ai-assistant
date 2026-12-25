@@ -120,6 +120,22 @@ class KellvynCharacterIntentHeadTest {
         }.orEmpty()
         val testAcceptedAccuracy = if (testAccepted.isEmpty()) 0.0 else
             testAccepted.count { it.second }.toDouble() / testAccepted.size.toDouble()
+        assertTrue(
+            "A calibração VALIDATION não produziu threshold válido.",
+            calibration != null
+        )
+        assertTrue(
+            "TEST exato abaixo do gate de 68%: $exactMatchRate",
+            exactMatchRate >= 0.68
+        )
+        assertTrue(
+            "A precisão das respostas aceitas em TEST ficou abaixo de 80%: $testAcceptedAccuracy",
+            testAcceptedAccuracy >= 0.80
+        )
+        assertTrue(
+            "A cobertura aceita em TEST ficou abaixo de 10%: " + testAccepted.size + "/" + test.size,
+            testAccepted.size.toDouble() / test.size.toDouble() >= 0.10
+        )
         println(
             "KN004_INTENT_HEAD_CALIBRATION " +
                 "available=${calibration != null}; " +
