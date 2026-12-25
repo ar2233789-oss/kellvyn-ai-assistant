@@ -124,6 +124,7 @@ internal class KellvynRuntime(context: Context) {
     private val neuralChatRuntime = KellvynNeuralChatRuntime(neuralModelStore)
     private val neuralTrainingController = KellvynNeuralTrainingController(neuralModelStore)
     @Volatile private var characterIntentHeadReady: Boolean = false
+    @Volatile private var intentOnlyMode: Boolean = false
     private val readinessPreferences = appContext.getSharedPreferences(
         "kellvyn-kn004-readiness",
         Context.MODE_PRIVATE
@@ -1066,6 +1067,7 @@ internal class KellvynRuntime(context: Context) {
                     return@launch
                 }
                 centralKernel = kernel
+                intentOnlyMode = false
                 initializationDetail = if (characterIntentHeadReady) {
                     "KN-004 Q/A aprovado e carregado com cabeçalho de intenção calibrado. Ferramentas e planos aguardam treinamento do protocolo."
                 } else {
@@ -1075,8 +1077,16 @@ internal class KellvynRuntime(context: Context) {
                 throw cancelled
             } catch (error: Exception) {
                 centralKernel = null
-                initializationDetail = error.message?.take(500)
-                    ?: "Falha ao inicializar o kernel KN-004."
+                intentOnlyMode = false
+                val fallbackStarted = try {
+                    initializeIntentOnlyKernelIfAvailable()
+                } catch (_: Exception) {
+                    false
+                }
+                if (!fallbackStarted) {
+                    initializationDetail = error.message?.take(500)
+                        ?: "Falha ao inicializar o kernel KN-004."
+                }
             }
         }
     }
@@ -1097,6 +1107,7 @@ internal class KellvynRuntime(context: Context) {
             inference = KellvynCharacterIntentInferenceEngine(bundle)
         )
         characterIntentHeadReady = true
+        intentOnlyMode = true
         initializationDetail =
             "KN-004 em modo restrito: cabeçalho local de intenção calibrado ativo. " +
             "Perguntas fora das intenções reconhecidas recebem abstenção; a geração aberta aguarda aprovação do Transformer."
@@ -1152,7 +1163,13 @@ internal class KellvynRuntime(context: Context) {
         }
         activeReplyJob = chatScope.launch {
             try {
-                listener.onStatus("KN-004: gerando uma resposta local...")
+                listener.onStatus(
+                    if (intentOnlyMode) {
+                        "KN-004: reconhecendo intenções conhecidas localmente..."
+                    } else {
+                        "KN-004: gerando uma resposta local..."
+                    }
+                )
                 var effectivePrompt = prompt
                 if (attachmentUri != null) {
                     val taskId = "chat-${System.currentTimeMillis()}"
@@ -1222,6 +1239,8 @@ internal class KellvynRuntime(context: Context) {
         chatScope.cancel()
         conversationContext.clear()
         neuralChatRuntime.unload()
+        centralKernel = null
+        intentOnlyMode = false
         memoryRepository.close()
     }
 
