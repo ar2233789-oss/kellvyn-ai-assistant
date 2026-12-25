@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.util.Locale
@@ -39,6 +40,15 @@ class KellvynCharacterIntentHeadTest {
                 stoppingTolerance = 0.001,
                 seed = 7L
             )
+)
+        val restoredHead = KellvynCharacterIntentHead.readCheckpoint(
+            ByteArrayInputStream(head.checkpointBytes())
+        )
+        assertEquals(head.fingerprint, restoredHead.fingerprint)
+        assertEquals(head.trainingFingerprint, restoredHead.trainingFingerprint)
+        assertEquals(
+            head.predict("bom dia").answer,
+            restoredHead.predict("bom dia").answer
         )
 
         fun normalize(value: String): String =
@@ -65,6 +75,18 @@ class KellvynCharacterIntentHeadTest {
                 if (accepted.isEmpty()) 0.0 else
                     accepted.count { it.second }.toDouble() / accepted.size.toDouble()
             }
+        val calibration = KellvynCharacterIntentCalibration.calibrate(
+            head = head,
+            validationExamples = validation,
+            minimumAcceptedAccuracy = 0.90,
+            minimumCoverage = 0.20
+        )
+        try {
+            KellvynCharacterIntentCalibration.calibrate(head, test)
+            throw AssertionError("A calibração não pode consumir exemplos TEST.")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message!!.contains("VALIDATION"))
+        }
 
         var exactMatches = 0
         var tokenF1Total = 0.0
@@ -87,6 +109,28 @@ class KellvynCharacterIntentHeadTest {
         }
         val exactMatchRate = exactMatches.toDouble() / test.size.toDouble()
         val meanTokenF1 = tokenF1Total / test.size.toDouble()
+        val testAccepted = calibration?.let { fitted ->
+            test.map { example ->
+                val question = example.prompt
+                    .removePrefix("Pergunta: ")
+                    .removeSuffix(" Resposta:")
+                val prediction = head.predict(question)
+                prediction to (normalize(prediction.answer) == normalize(example.completion))
+            }.filter { fitted.accepts(it.first) }
+        }.orEmpty()
+        val testAcceptedAccuracy = if (testAccepted.isEmpty()) 0.0 else
+            testAccepted.count { it.second }.toDouble() / testAccepted.size.toDouble()
+        println(
+            "KN004_INTENT_HEAD_CALIBRATION " +
+                "available=\${calibration != null}; " +
+                "margin=\${calibration?.minimumMargin}; " +
+                "validationAccuracy=\${calibration?.validationAcceptedAccuracy}; " +
+                "validationCoverage=\${calibration?.validationCoverage}; " +
+                "testAccepted=\${testAccepted.size}; " +
+                "testCoverage=\${testAccepted.size.toDouble() / test.size.toDouble()}; " +
+                "testAcceptedAccuracy=$testAcceptedAccuracy; " +
+                "validationFingerprint=\${calibration?.validationFingerprint}"
+        )
         println(
             "KN004_INTENT_HEAD_METRICS " +
                 "train=${train.size}; validation=${validation.size}; test=${test.size}; " +
