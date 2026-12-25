@@ -115,8 +115,8 @@ def evaluate(m, tok, rows, ctx=256):
         out = decode_greedy(m, tok, tok.encode(r["prompt"]), ctx); em += int(norm(out) == norm(r["completion"])); f1s += f1(out, r["completion"])
     return em / len(rows), f1s / len(rows)
 
-def run_tf(path, d, f, L, merges, epochs, lr, batch, ctx=256, validation_only=False):
-    rows = load(path, epochs=epochs, merges=merges)
+def run_tf(path, d, f, L, merges, epochs, lr, batch, ctx=256, validation_only=False, max_examples=1_000):
+    rows = load(path, epochs=epochs, merges=merges, max_examples=max_examples)
     tr = [r for r in rows if r["split"] == "TRAIN"]; va = [r for r in rows if r["split"] == "VALIDATION"]; te = [r for r in rows if r["split"] == "TEST"]
     print(f"TF d={d} f={f} L={L} merges={merges} epochs={epochs} batch={batch} lr={lr} | treino={len(tr)} val={len(va)} teste={len(te)} | validation_only={validation_only}", flush=True)
     if any(row.get("id", "").startswith("kn004v4_") for row in rows):
@@ -128,8 +128,9 @@ def run_tf(path, d, f, L, merges, epochs, lr, batch, ctx=256, validation_only=Fa
             if len(represented) != 48:
                 raise AssertionError(f"Kotlin selector parity: {name} represents {len(represented)} of 48 intents")
         minimum_train = 700 if epochs == 40 else 100
-        if not (minimum_train <= len(tr) <= 800 and len(va) == 48 and len(te) == 96):
-            raise AssertionError(f"Kotlin selector parity failed for epochs={epochs}: expected TRAIN {minimum_train}..800, VALIDATION 48, TEST 96; got {len(tr)}/{len(va)}/{len(te)}")
+        maximum_train = max_examples * 80 // 100
+        if not (minimum_train <= len(tr) <= maximum_train and len(va) == 48 and len(te) == 96):
+            raise AssertionError(f"Kotlin selector parity failed for epochs={epochs}: expected TRAIN {minimum_train}..{maximum_train}, VALIDATION 48, TEST 96; got {len(tr)}/{len(va)}/{len(te)}")
     t0 = time.time()
     m, tok, v0 = fit(tr, d, f, L, merges, epochs, lr, batch, ctx=ctx, log=True, validation=va)
     Xva = examples_tokens(va, tok, ctx)
@@ -153,7 +154,8 @@ if __name__ == "__main__":
     ap.add_argument("--lr", type=float, default=0.003); ap.add_argument("--batch", type=int, default=8)
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--validation-only", action="store_true")
+    ap.add_argument("--max-examples", type=int, default=1_000)
     a = ap.parse_args()
     if a.check:
         w, diff = tf_check(); print(f"gradiente TF (pior erro relativo): {w:.2e} | |perda TF - média das perdas por token|: {diff:.2e}"); sys.exit()
-    run_tf(a.corpus, a.d, a.f, a.layers, a.merges, a.epochs, a.lr, a.batch, validation_only=a.validation_only)
+    run_tf(a.corpus, a.d, a.f, a.layers, a.merges, a.epochs, a.lr, a.batch, validation_only=a.validation_only, max_examples=a.max_examples)
