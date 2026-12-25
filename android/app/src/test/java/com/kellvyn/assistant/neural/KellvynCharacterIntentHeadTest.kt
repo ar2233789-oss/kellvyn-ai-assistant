@@ -229,6 +229,13 @@ class KellvynCharacterIntentHeadTest {
     }
 
     @Test
+    fun answerNormalizationPreservesWordsAndDistinguishesDifferentAnswers() {
+        assertTrue(KellvynCharacterIntentHead.answersMatch("Olá, Kellvyn!", "Olá Kellvyn."))
+        assertTrue(KellvynCharacterIntentHead.answersMatch("O número é 42.", "O número é 42"))
+        assertTrue(!KellvynCharacterIntentHead.answersMatch("Azul.", "Vermelho."))
+    }
+
+    @Test
     fun localHeadRejectsValidationOrTestExamplesDuringTraining() {
         val provenance = KellvynTrainingProvenance(
             permission = KellvynTrainingPermission.OWNER_CREATED,
