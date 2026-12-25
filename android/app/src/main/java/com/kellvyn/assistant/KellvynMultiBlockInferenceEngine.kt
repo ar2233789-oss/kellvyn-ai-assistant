@@ -1,6 +1,7 @@
 package com.kellvyn.assistant
 
 import com.kellvyn.assistant.neural.KellvynBpeTokenizer
+import com.kellvyn.assistant.neural.KellvynCharacterIntentHead
 import com.kellvyn.assistant.neural.KellvynMultiBlockTransformer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -17,7 +18,9 @@ import kotlin.math.max
 internal class KellvynMultiBlockInferenceEngine(
     private val model: KellvynMultiBlockTransformer,
     private val tokenizer: KellvynBpeTokenizer,
-    private val config: Config = Config()
+    private val config: Config = Config(),
+    private val intentHead: KellvynCharacterIntentHead? = null,
+    private val intentHeadMinimumMargin: Double = Double.POSITIVE_INFINITY
 ) : KellvynInferenceEngine {
 
     data class Config(
@@ -44,6 +47,12 @@ internal class KellvynMultiBlockInferenceEngine(
         require(tokenizer.vocabularySize == model.config.vocabularySize) {
             "Tokenizer e Transformer KN-004 usam vocabulários diferentes."
         }
+        require(!intentHeadMinimumMargin.isNaN() && intentHeadMinimumMargin >= 0.0) {
+            "O limiar de confiança do cabeçalho KN-004 é inválido."
+        }
+        require(intentHead != null || intentHeadMinimumMargin == Double.POSITIVE_INFINITY) {
+            "Um limiar de intenção foi fornecido sem cabeçalho treinado."
+        }
     }
 
     override suspend fun next(
@@ -52,6 +61,21 @@ internal class KellvynMultiBlockInferenceEngine(
     ): KellvynModelDecision = withContext(Dispatchers.Default) {
         val coroutine = currentCoroutineContext()
         coroutine.ensureActive()
+
+        // Closed-set shortcut inside the same KN-004 inference path. The learned head was
+        // trained on TRAIN and its abstention margin was fixed on VALIDATION; uncertain or
+        // out-of-domain requests continue through the decoder-only Transformer unchanged.
+        val latestQuestion = history.lastOrNull { it.role == KellvynMessageRole.USER }?.content
+        val routed = if (latestQuestion.isNullOrBlank()) null else
+            intentHead?.predictIfConfident(latestQuestion, intentHeadMinimumMargin)
+        if (routed != null) {
+            val decision = KellvynMultiBlockDecisionDecoder.decode(routed.answer)
+            require(decision is KellvynModelDecision.Final) {
+                "O cabeçalho de intenção KN-004 só pode retornar respostas finais."
+            }
+            return@withContext decision
+        }
+
         val boundedPrompt = buildBoundedPrompt(history, availableTools)
         val encodedPrompt = tokenizer.encode(boundedPrompt)
         require(encodedPrompt.isNotEmpty()) { "O prompt KN-004 não produziu tokens." }
