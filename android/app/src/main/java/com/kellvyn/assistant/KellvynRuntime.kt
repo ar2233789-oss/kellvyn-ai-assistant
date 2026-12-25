@@ -1060,6 +1060,7 @@ internal class KellvynRuntime(context: Context) {
                     createOwnMultiBlockCognitiveKernel()
                 }
                 if (kernel == null) {
+                    if (initializeIntentOnlyKernelIfAvailable()) return@launch
                     initializationDetail =
                         "Não foi possível montar o kernel central a partir do checkpoint aprovado."
                     return@launch
