@@ -191,7 +191,8 @@ internal class KellvynSkillRegistry(skills: List<KellvynSkillDefinition>) {
                     description = "Validação de comportamento real de aplicativos e telas.",
                     triggerTerms = setOf(
                         "aplicativo", "app", "tela", "interface", "fluxo", "usabilidade",
-                        "botao", "clique", "navegacao", "visual", "funcional"
+                        "botao", "clique", "navegacao", "visual", "funcional",
+                        "testar", "teste", "testes"
                     ),
                     instructions = """
                         SKILL: TESTE FUNCIONAL DE APLICATIVO
@@ -207,9 +208,8 @@ internal class KellvynSkillRegistry(skills: List<KellvynSkillDefinition>) {
                     id = "app-builder-workflow",
                     description = "Planejamento, construção e entrega verificável de projetos e aplicativos.",
                     triggerTerms = setOf(
-                        "criar", "crie", "construir", "construa", "aplicativo", "app", "android",
-                        "software", "projeto", "gerar", "produto", "funcionalidade", "telas",
-                        "builder"
+                        "criar", "crie", "construir", "construa", "software", "gerar", "produto",
+                        "funcionalidade", "telas", "builder"
                     ),
                     instructions = """
                         SKILL: FÁBRICA DE APLICATIVOS — PLAN → BUILD → TEST

@@ -8,6 +8,15 @@ import org.junit.Test
 
 class KellvynStudioModuleManagerTest {
     @Test
+    fun androidBuildStatusManifestDeclaresEveryCapabilityUsedByItsTools() {
+        val manifest = KellvynAndroidBuildStatusStudio.MANIFEST
+        assertTrue(manifest.toolSpecs.isNotEmpty())
+        assertTrue(manifest.toolSpecs.all { spec ->
+            spec.capabilities.isNotEmpty() && spec.capabilities.all { it in manifest.capabilities }
+        })
+    }
+
+    @Test
     fun registrationIsMetadataOnlyAndDoesNotConstructTheEngine() = runBlocking {
         var factoryCalls = 0
         val manager = manager()
@@ -42,14 +51,16 @@ class KellvynStudioModuleManagerTest {
         assertEquals(setOf("code-navigation"), manager.loadedModuleIds())
 
         first.close()
-        assertEquals(1, manager.trimIdleModules(KellvynCachePressure.CRITICAL))
+        // Transient caches are trimmed even while a lease is active, but the module stays loaded.
+        assertEquals(0, manager.trimIdleModules(KellvynCachePressure.CRITICAL))
         assertEquals(0, closeCalls)
-        assertEquals(0, trimCalls)
+        assertEquals(1, trimCalls)
+        assertEquals(setOf("code-navigation"), manager.loadedModuleIds())
 
         second.close()
         assertEquals(1, manager.trimIdleModules(KellvynCachePressure.CRITICAL))
         assertEquals(1, closeCalls)
-        assertEquals(1, trimCalls)
+        assertEquals(2, trimCalls)
         assertTrue(manager.loadedModuleIds().isEmpty())
     }
 
@@ -67,7 +78,15 @@ class KellvynStudioModuleManagerTest {
     @Test
     fun capabilityToolAdapterLoadsModuleLazilyAndUsesOnlyOneResourceAdmission() = runBlocking {
         var factoryCalls = 0
-        val manager = manager()
+        var snapshotCalls = 0
+        val broker = KellvynTaskBroker(
+            governor = KellvynResourceGovernor(),
+            queueWaitMillis = 100L
+        ) {
+            snapshotCalls++
+            snapshot()
+        }
+        val manager = manager(broker)
         manager.register(definition(factoryCalls = { factoryCalls++ }))
 
         val adapters = manager.toolsForCapabilities(setOf(KellvynStudioCapability.CODE_NAVIGATION))
@@ -80,7 +99,8 @@ class KellvynStudioModuleManagerTest {
         assertTrue(result.success)
         assertEquals("ok", result.content)
         assertEquals(1, factoryCalls)
-        assertEquals(1, manager.activeLeaseCount("code-navigation"))
+        // One broker admission deliberately samples before waiting and again before execution.
+        assertEquals(2, snapshotCalls)
         // The adapter releases its lease as soon as the tool completes.
         assertEquals(0, manager.activeLeaseCount("code-navigation"))
     }

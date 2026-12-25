@@ -575,7 +575,14 @@ jobs:
           nodes = [n for n in root.iter("node") if n.attrib.get(attr, "").strip().casefold() == expected
                    and n.attrib.get("clickable") == "true" and n.attrib.get("enabled", "true") == "true"]
           if not nodes:
-              print(f"Missing tappable control {mode}={value}", file=sys.stderr)
+              # Android PopupMenu and DocumentsUI sometimes expose the label as a non-clickable
+              # TextView inside a clickable row (or omit the row's clickability entirely).
+              # Tap the center of the exact visible label as a safe, deterministic fallback.
+              nodes = [n for n in root.iter("node") if n.attrib.get(attr, "").strip().casefold() == expected
+                       and n.attrib.get("enabled", "true") == "true"
+                       and n.attrib.get("bounds", "").startswith("[")]
+          if not nodes:
+              print(f"Missing visible control {mode}={value}", file=sys.stderr)
               sys.exit(2)
           bounds = nodes[0].attrib.get("bounds", "").replace("][", ",").strip("[]").split(",")
           if len(bounds) != 4: sys.exit(3)
@@ -604,7 +611,7 @@ jobs:
           }
           read_effect_pref() {
             adb shell run-as com.kellvyn.assistant cat shared_prefs/kellvyn_native.xml > out/native-prefs.xml
-            grep -o 'name="visual_effects">[^<]*' out/native-prefs.xml | sed 's/.*>//'
+            grep -o 'name="visual_effects">[^<]*' out/native-prefs.xml | sed 's/.*>//; s/&quot;/"/g'
           }
 
           # The previous step captured settings and scrolled its content; close that sheet before checking main-screen buttons.
@@ -625,6 +632,8 @@ jobs:
           # The plus menu must expose file selection, plugins and the web-access control.
           tap_desc "Anexos e Web"
           assert_text "Imagem ou arquivo"
+          # Training uses the explicit chat command with a selected .jsonl file; it is
+          # deliberately not a separate popup-menu entry, so the locked UI remains unchanged.
           assert_text "Plugins"
           assert_text "Acesso à Web"
           WEB_BEFORE="$(read_web_pref)"
@@ -679,6 +688,18 @@ jobs:
           sleep 1
           dump_current_ui
           assert_text "Kellvyn Assistente"
+
+          # Rain must animate, not merely persist a preference. Capture two frames with
+          # the rain-only selection restored; a frame loop that stalled after layout fails.
+          adb shell screencap -p /sdcard/rain-frame-a.png
+          sleep 0.8
+          adb shell screencap -p /sdcard/rain-frame-b.png
+          adb pull /sdcard/rain-frame-a.png out/rain-frame-a.png >/dev/null
+          adb pull /sdcard/rain-frame-b.png out/rain-frame-b.png >/dev/null
+          if cmp -s out/rain-frame-a.png out/rain-frame-b.png; then
+            echo "Rain effect did not animate between native frames."
+            exit 1
+          fi
 
           # Exercise the Android HOME action last: it intentionally leaves Kellvyn and invokes the launcher.
           tap_desc "Apps"

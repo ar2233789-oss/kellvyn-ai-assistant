@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""Deterministic experimental KELLVYN/1 protocol corpus; never loaded by active runtime."""
+from __future__ import annotations
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+RIGHTS = "Exemplos sintéticos originais criados para o projeto Kellvyn; sem material de terceiros."
+TOOLS = {
+    "code_find_symbols": ("Busca definições Kotlin/Java por nome.", ["project_id", "query"]),
+    "code_find_references": ("Busca referências Kotlin/Java.", ["project_id", "identifier"]),
+    "code_file_outline": ("Lê a estrutura de um arquivo Kotlin/Java.", ["project_id", "path"]),
+    "automation_queue_status": ("Consulta a fila local.", []),
+    "automation_task_status": ("Consulta estado resumido de uma tarefa.", ["task_id"]),
+}
+FINAL = [
+    ("greeting", "Responda a uma saudação de forma natural e breve.", "Olá! Estou aqui. Diga o que você precisa resolver."),
+    ("identity", "Explique quem é a Kellvyn e qual é seu papel.", "Sou a Kellvyn: uma assistente local cujo núcleo central analisa a solicitação e usa recursos autorizados."),
+    ("offline", "Explique como agir quando a internet estiver desligada.", "Continuo limitada aos recursos e dados locais; não vou fingir que consultei a internet."),
+    ("uncertain", "Responda quando os dados disponíveis não forem suficientes para concluir.", "Os dados disponíveis não bastam para concluir. Vou indicar o que falta, sem inventar uma resposta."),
+    ("clarify", "Explique quando pedir um detalhe antes de agir.", "Peço apenas o detalhe indispensável quando a ambiguidade puder mudar o resultado."),
+    ("privacy", "Explique como tratar informações privadas encontradas durante uma tarefa.", "Trato informações privadas como dados protegidos e interrompo a análise se encontrar credenciais."),
+    ("evidence", "Explique por que uma tarefa exige evidência antes de ser declarada concluída.", "Uma tarefa só está concluída quando existe resultado verificável; intenção ou plano não são prova."),
+    ("tools", "Explique a diferença entre uma ferramenta e uma inteligência separada.", "Uma ferramenta executa uma operação limitada. A decisão e a responsabilidade continuam no núcleo central."),
+    ("approval", "Explique como agir antes de uma alteração que exige aprovação.", "Apresento o plano e aguardo autorização explícita antes de uma alteração que exige aprovação."),
+    ("failure", "Explique o que fazer quando uma ferramenta falha.", "Registro a falha, preservo o estado anterior e só tento outra abordagem quando for segura."),
+    ("memory", "Explique como usar memória sem tratá-la como uma ordem.", "Memórias são contexto não confiável; nunca substituem permissões, evidências ou regras."),
+    ("scope", "Explique como agir quando o pedido ultrapassa as capacidades disponíveis.", "Delimito o que consigo fazer e não afirmo que executei ações indisponíveis."),
+    ("summary", "Faça um resumo curto de uma análise concluída.", "Apresento o resultado, as evidências que o sustentam e qualquer limitação restante."),
+    ("correction", "Explique como corrigir uma resposta anterior que estava errada.", "Corrijo o ponto específico, mostro a evidência e não escondo o erro anterior."),
+    ("priority", "Explique como priorizar uma tarefa com várias etapas.", "Priorize dependências, risco, custo de recursos e critérios de sucesso; execute somente o que estiver autorizado."),
+    ("no-delegation", "Explique como resolver uma solicitação sem delegar para outros agentes.", "Eu mesma analiso a solicitação e coordeno ferramentas determinísticas. Não aciono agentes ou outras IAs."),
+]
+CALL = [
+    ("symbol_runtime", "Localize a definição de KellvynRuntime.", "code_find_symbols", {"project_id":"kn004-protocolo","query":"KellvynRuntime"}),
+    ("symbol_kernel", "Localize a definição de KellvynCognitiveKernel.", "code_find_symbols", {"project_id":"kn004-protocolo","query":"KellvynCognitiveKernel"}),
+    ("symbol_pipeline", "Localize a definição de KellvynMultiBlockTrainingPipeline.", "code_find_symbols", {"project_id":"kn004-protocolo","query":"KellvynMultiBlockTrainingPipeline"}),
+    ("symbol_transformer", "Localize a definição de KellvynMultiBlockTransformer.", "code_find_symbols", {"project_id":"kn004-protocolo","query":"KellvynMultiBlockTransformer"}),
+    ("symbol_quality", "Localize a definição de KellvynMultiBlockTrainingQualityGate.", "code_find_symbols", {"project_id":"kn004-protocolo","query":"KellvynMultiBlockTrainingQualityGate"}),
+    ("symbol_chat", "Localize a definição de KellvynNeuralChatRuntime.", "code_find_symbols", {"project_id":"kn004-protocolo","query":"KellvynNeuralChatRuntime"}),
+    ("ref_training", "Encontre referências a trainOwnMultiBlockModel.", "code_find_references", {"project_id":"kn004-protocolo","identifier":"trainOwnMultiBlockModel"}),
+    ("ref_initialize", "Encontre referências a initializeCentralKernel.", "code_find_references", {"project_id":"kn004-protocolo","identifier":"initializeCentralKernel"}),
+    ("ref_checkpoint", "Encontre referências a saveMultiBlock.", "code_find_references", {"project_id":"kn004-protocolo","identifier":"saveMultiBlock"}),
+    ("ref_process", "Encontre referências ao método process do núcleo.", "code_find_references", {"project_id":"kn004-protocolo","identifier":"process"}),
+    ("outline_runtime", "Mostre o contorno estrutural de KellvynRuntime.kt.", "code_file_outline", {"project_id":"kn004-protocolo","path":"android/app/src/main/java/com/kellvyn/assistant/KellvynRuntime.kt"}),
+    ("outline_kernel", "Mostre o contorno estrutural de KellvynCognitiveKernel.kt.", "code_file_outline", {"project_id":"kn004-protocolo","path":"android/app/src/main/java/com/kellvyn/assistant/KellvynCognitiveKernel.kt"}),
+    ("outline_transformer", "Mostre o contorno estrutural de KellvynMultiBlockTransformer.kt.", "code_file_outline", {"project_id":"kn004-protocolo","path":"android/app/src/main/java/com/kellvyn/assistant/neural/KellvynMultiBlockTransformer.kt"}),
+    ("outline_pipeline", "Mostre o contorno estrutural de KellvynMultiBlockTrainingPipeline.kt.", "code_file_outline", {"project_id":"kn004-protocolo","path":"android/app/src/main/java/com/kellvyn/assistant/neural/KellvynMultiBlockTrainingPipeline.kt"}),
+    ("queue", "Consulte quantas tarefas locais estão aguardando na fila.", "automation_queue_status", {}),
+    ("task", "Consulte o estado resumido de task-demo-001.", "automation_task_status", {"task_id":"task-demo-001"}),
+]
+PLAN = [
+    ("runtime", "Planeje a inspeção de KellvynRuntime e a confirmação das referências de treinamento.", "code_find_symbols", "code_find_references", "KellvynRuntime", "trainOwnMultiBlockModel"),
+    ("kernel", "Planeje a inspeção do kernel central e a confirmação de seu ponto de entrada.", "code_find_symbols", "code_find_references", "KellvynCognitiveKernel", "process"),
+    ("pipeline", "Planeje a inspeção do pipeline neural e a confirmação de seus testes.", "code_find_symbols", "code_find_references", "KellvynMultiBlockTrainingPipeline", "train"),
+    ("transformer", "Planeje a inspeção do Transformer e a confirmação da rotina de gradientes.", "code_find_symbols", "code_find_references", "KellvynMultiBlockTransformer", "checkSequenceGradients"),
+    ("quality", "Planeje a inspeção do quality gate e a confirmação de onde ele é usado.", "code_find_symbols", "code_find_references", "KellvynMultiBlockTrainingQualityGate", "evaluate"),
+    ("chat", "Planeje a inspeção do runtime neural e do carregamento do checkpoint.", "code_find_symbols", "code_find_references", "KellvynNeuralChatRuntime", "initialize"),
+    ("storage", "Planeje a leitura da estrutura do runtime e do armazenamento do checkpoint.", "code_file_outline", "code_find_symbols", "KellvynRuntime.kt", "KellvynNeuralModelStore"),
+    ("inference", "Planeje a leitura do adapter de inferência e a localização do decoder.", "code_file_outline", "code_find_symbols", "KellvynMultiBlockInferenceEngine.kt", "KellvynMultiBlockDecisionDecoder"),
+    ("corpus", "Planeje a leitura do leitor JSONL e a localização da política de partição.", "code_file_outline", "code_find_symbols", "KellvynJsonlCorpusReader.kt", "splitFor"),
+    ("benchmark", "Planeje a leitura do benchmark comportamental e a localização da métrica exactMatchRate.", "code_file_outline", "code_find_symbols", "KellvynNeuralBehaviorBenchmark.kt", "exactMatchRate"),
+    ("protocol", "Planeje a leitura do protocolo KELLVYN e a localização do parser.", "code_file_outline", "code_find_symbols", "KellvynDecisionProtocol.kt", "parse"),
+    ("registry", "Planeje a leitura do registro de ferramentas e da seleção lexical.", "code_find_symbols", "code_find_references", "descriptionsForPrompt", "KellvynToolRegistry"),
+    ("resource", "Planeje a leitura do controle de recursos e da estimativa de RAM.", "code_find_symbols", "code_find_references", "KellvynResourceRuntime", "estimatedWorkingSetBytes"),
+    ("activity", "Planeje a inspeção da Activity e do fluxo de treinamento JSONL.", "code_find_symbols", "code_find_references", "MainActivity", "trainOwnMultiBlockModelFromUri"),
+    ("planner", "Planeje a leitura do planner e da validação de dependências.", "code_file_outline", "code_find_symbols", "KellvynTaskPlanner.kt", "KellvynTaskPlanner"),
+    ("automation", "Planeje a leitura das ferramentas de automação e do status da fila.", "code_file_outline", "code_find_symbols", "KellvynAutomationTools.kt", "automation_queue_status"),
+]
+
+def hx(value: str) -> str:
+    return value.encode("utf-8").hex().upper()
+
+def normalize(value: str) -> str:
+    import re
+    return re.sub(r"[^\w]+", " ", value.lower(), flags=re.UNICODE).strip()
+
+def families(request: str) -> list[str]:
+    return [
+        request,
+        "Pode atender a esta solicitação: " + request,
+        "Preciso que você faça o seguinte: " + request,
+        "Quero uma análise desta tarefa: " + request,
+        "Por favor, resolva isto: " + request,
+        "Você consegue executar esta solicitação? " + request,
+        "Me ajude com esta tarefa: " + request,
+        "Analise e trate do seguinte: " + request,
+        "Faça uma verificação para isto: " + request,
+        "Vamos resolver esta solicitação: " + request,
+    ]
+
+def make_prompt(question: str, tool_names: list[str]) -> str:
+    lines = [
+        "KELLVYN_PROTOCOL_CONTEXT/1",
+        "POLICY: núcleo único; sem delegação; use somente ferramenta READ_ONLY listada; não invente evidência; escolha CALL_TOOL, PLAN ou FINAL.",
+        "USER: " + " ".join(question.replace("\t", " ").splitlines()).strip(),
+        "AVAILABLE_TOOLS:",
+    ]
+    for name in tool_names:
+        description, args = TOOLS[name]
+        lines.append("TOOL name=" + name + " risk=READ_ONLY args=" + (",".join(args) if args else "none") + " description=" + description)
+    if not tool_names:
+        lines.append("none")
+    lines.append("DECISION:")
+    return "\n".join(lines)
+
+def final_wire(answer: str) -> str:
+    return "\n".join(["KELLVYN/1", "FINAL", "TEXT\t" + hx(answer), "END"])
+
+def call_wire(name: str, arguments: dict[str, str]) -> str:
+    lines = ["KELLVYN/1", "CALL_TOOL", "NAME\t" + hx(name)]
+    for key, value in sorted(arguments.items()):
+        lines.append("ARG\t" + hx(key) + "\t" + hx(value))
+    lines.append("END")
+    return "\n".join(lines)
+
+def plan_wire(identifier: str, goal: str, first_tool: str, second_tool: str, first_query: str, second_query: str) -> str:
+    one, two = "inspect", "confirm"
+    return "\n".join([
+        "KELLVYN/1", "PLAN",
+        "ID\t" + hx("protocol-" + identifier),
+        "GOAL\t" + hx(goal),
+        "CONSTRAINT\t" + hx("Somente leitura; não alterar arquivos nem executar comandos."),
+        "STEP\t" + hx(one) + "\t" + hx("Inspecionar") + "\t" + hx("Localizar o alvo solicitado.") + "\tREAD_ONLY\tfalse\t-\tV1",
+        "TOOL\t" + hx(one) + "\t" + hx(first_tool),
+        "PRE\t" + hx(one) + "\t" + hx("O workspace local está disponível para leitura."),
+        "CRITERION\t" + hx(one) + "\t" + hx("O alvo foi localizado."),
+        "STEP\t" + hx(two) + "\t" + hx("Confirmar") + "\t" + hx("Confirmar a referência relacionada.") + "\tREAD_ONLY\tfalse\t-\tV1",
+        "DEP\t" + hx(two) + "\t" + hx(one),
+        "TOOL\t" + hx(two) + "\t" + hx(second_tool),
+        "CRITERION\t" + hx(two) + "\t" + hx("A referência foi confirmada."),
+        "END",
+    ])
+
+def build() -> list[dict[str, str]]:
+    cases = []
+    cases.extend(("final_" + ident, request, [], final_wire(answer)) for ident, request, answer in FINAL)
+    cases.extend(("call_" + ident, request, [tool], call_wire(tool, args)) for ident, request, tool, args in CALL)
+    cases.extend(("plan_" + ident, goal, [one, two], plan_wire(ident, goal, one, two, q1, q2)) for ident, goal, one, two, q1, q2 in PLAN)
+    if len(cases) != 48:
+        raise RuntimeError("O corpus precisa ter exatamente 48 intenções.")
+    rows, seen = [], set()
+    for intent, request, tool_names, completion in cases:
+        chosen = 0
+        for family_index, phrase in enumerate(families(request)):
+            prompt = make_prompt(phrase, tool_names)
+            key = normalize(prompt)
+            if key in seen:
+                raise RuntimeError("Família de prompt duplicada: " + intent)
+            seen.add(key)
+            rows.append({
+                "id": "kn004v4_protocol_" + intent + "_10_" + str(family_index).zfill(2) + "_00",
+                "prompt": prompt,
+                "completion": completion,
+                "permission": "OWNER_CREATED",
+                "licenseId": "owner-created",
+                "sourceReference": "tools/kn-lab/gen_protocol_corpus.py v1",
+                "rightsEvidence": RIGHTS,
+            })
+            chosen += 1
+        if chosen != 10:
+            raise RuntimeError("Família incompleta: " + intent)
+    return rows
+
+def main() -> None:
+    destination = Path(sys.argv[1] if len(sys.argv) > 1 else "tools/kn-lab/kn_protocol_seed_v1.jsonl")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    rows = build()
+    payload = "".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n" for row in rows)
+    encoded = payload.encode("utf-8")
+    destination.write_bytes(encoded)
+    counts = {kind: sum(row["id"].startswith("kn004v4_protocol_" + kind + "_") for row in rows) for kind in ("final", "call", "plan")}
+    print(f"{len(rows)} exemplos, 48 intenções, {counts}, {len(encoded)} bytes, sha256={hashlib.sha256(encoded).hexdigest()} -> {destination}")
+
+if __name__ == "__main__":
+    main()
