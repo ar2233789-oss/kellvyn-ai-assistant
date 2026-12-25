@@ -147,7 +147,7 @@ class KellvynCharacterIntentHeadTest {
                 "testAcceptedAccuracy=$testAcceptedAccuracy; " +
                 "validationFingerprint=${calibration?.validationFingerprint}"
         )
-        println(
+        val metricsLine =
             "KN004_INTENT_HEAD_METRICS " +
                 "train=${train.size}; validation=${validation.size}; test=${test.size}; " +
                 "classes=48; features=character-ngrams-2-4; " +
@@ -155,8 +155,18 @@ class KellvynCharacterIntentHeadTest {
                 "validationCoverageAtMargin05=$validationCoverageAtMargin05; " +
                 "validationAcceptedAccuracyAtMargin05=$validationAcceptedAccuracyAtMargin05; " +
                 "testExact=$exactMatchRate; testTokenF1=$meanTokenF1; " +
+                "testAccepted=${testAccepted.size}; " +
+                "testAcceptedAccuracy=$testAcceptedAccuracy; " +
+                "testAcceptedCoverage=${testAccepted.size.toDouble() / test.size.toDouble()}; " +
                 "fingerprint=${head.fingerprint}"
-        )
+        println(metricsLine)
+        System.getenv("KN004_INTENT_HEAD_METRICS_PATH")
+            ?.takeIf { it.isNotBlank() }
+            ?.let { outputPath ->
+                val reportFile = File(outputPath)
+                reportFile.parentFile?.mkdirs()
+                reportFile.writeText(metricsLine + "\n")
+            }
         println(
             "KN004_INTENT_HEAD_MISMATCHES " +
                 (mismatches.ifEmpty { listOf("none") }.joinToString(" || "))
