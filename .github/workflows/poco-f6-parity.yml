@@ -475,12 +475,59 @@ jobs:
           test -n "$COMPOSER_BOUNDS"
           read -r COMPOSER_X COMPOSER_Y <<< "$COMPOSER_BOUNDS"
           ENCODED_PROMPT="$(printf '%s' "$SMOKE_PROMPT" | sed 's/ /%s/g')"
-          adb shell input tap "$COMPOSER_X" "$COMPOSER_Y"
+          # Focus the editor and prove that Android accepted the text before sending.
+          FOCUSED=0
+          for attempt in $(seq 1 8); do
+            adb shell input tap "$COMPOSER_X" "$COMPOSER_Y"
+            sleep 1
+            adb shell uiautomator dump /sdcard/native-focus.xml >/dev/null 2>&1 || true
+            adb pull /sdcard/native-focus.xml out/native-focus.xml >/dev/null 2>&1 || true
+            if python3 - out/native-focus.xml <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          try:
+              root = ET.parse(sys.argv[1]).getroot()
+          except Exception:
+              raise SystemExit(1)
+          raise SystemExit(0 if any(
+              n.attrib.get("class") == "android.widget.EditText" and n.attrib.get("focused") == "true"
+              for n in root.iter("node")
+          ) else 1)
+          PY
+            then
+              FOCUSED=1
+              break
+            fi
+          done
+          if [ "$FOCUSED" != "1" ]; then
+            echo "ADB could not focus the native message editor."
+            cat out/native-focus.xml || true
+            exit 1
+          fi
           adb shell input text "$ENCODED_PROMPT"
-          # The soft keyboard resizes the composer row. Re-read the accessibility
-          # bounds after typing instead of tapping a stale pre-keyboard coordinate.
+          sleep 1
           adb shell uiautomator dump /sdcard/native-compose.xml >/dev/null 2>&1 || true
           adb pull /sdcard/native-compose.xml out/native-compose.xml >/dev/null 2>&1 || true
+          # Never continue with an empty or partially entered prompt.
+          if ! python3 - out/native-compose.xml "$SMOKE_PROMPT" <<'PY'
+          import re, sys, unicodedata, xml.etree.ElementTree as ET
+          def norm(value):
+              value = unicodedata.normalize("NFKD", value.lower())
+              value = "".join(ch for ch in value if not unicodedata.combining(ch))
+              return re.sub(r"[^a-z0-9]+", " ", value).strip()
+          try:
+              root = ET.parse(sys.argv[1]).getroot()
+          except Exception:
+              raise SystemExit(1)
+          expected = norm(sys.argv[2])
+          actual = [norm(n.attrib.get("text", "")) for n in root.iter("node")]
+          raise SystemExit(0 if expected and any(expected in item for item in actual) else 1)
+          PY
+          then
+            echo "The native editor did not retain the full smoke prompt after ADB input."
+            cat out/native-compose.xml || true
+            exit 1
+          fi
+          # The soft keyboard resizes the composer row; read the Send bounds now.
           SEND_BOUNDS="$(python3 - out/native-compose.xml <<'PY'
           import sys, xml.etree.ElementTree as ET
           root = ET.parse(sys.argv[1]).getroot()
