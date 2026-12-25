@@ -110,6 +110,61 @@ INTENTS = [
   "Só com a sua permissão, e a pesquisa é restrita. Por padrão fico offline."),
 ]
 
+EXTRA_PHRASES = {
+    "saudacao": ["e aí, beleza?","olá, tudo certo por aí?","vim te dar um oi","salve, como vão as coisas?","bom dia, tudo tranquilo?"],
+    "como_esta": ["como estão as coisas com você?","tudo tranquilo contigo?","você está bem hoje?","como anda seu dia?","está tudo em ordem por aí?"],
+    "agradece": ["valeu mesmo pela explicação","sou grato pela sua ajuda","foi muito útil, obrigado","agradeço de verdade","obrigado por ter me ajudado"],
+    "despede": ["vou ficando por aqui","até breve","falamos depois","estou saindo agora, até mais","nos vemos na próxima"],
+    "quem_e": ["me fala um pouco sobre você","pode dizer quem está falando","como devo me referir a você","quero conhecer sua identidade","pode se apresentar para mim"],
+    "criador": ["quem esteve por trás do seu desenvolvimento","quem iniciou a criação da Kellvyn","quem construiu você desde o começo","a quem devo atribuir sua criação","quem programou seu primeiro núcleo"],
+    "empresa": ["você foi desenvolvida por alguma companhia?","há alguma organização responsável por você?","quem é dono da tecnologia que você usa?","seu projeto pertence a alguma empresa?","qual organização mantém seu código?"],
+    "nao_chatgpt": ["você é o assistente do ChatGPT?","essa conversa é com a IA da OpenAI?","estou falando com algum produto da Anthropic?","você é aquela IA do Google?","seu nome é ChatGPT ou Kellvyn?"],
+    "nao_gemma": ["você funciona com pesos Gemma?","o seu modelo veio de algum pacote pronto?","seu núcleo usa pesos de outro fornecedor?","você depende de um modelo pré-treinado externo?","seu cérebro foi importado de outro projeto?"],
+    "deus": ["o que o título Deus da Ritalina significa para o Kellvyn?","quem é chamado por esse nome no projeto?","como essa identidade se relaciona ao desenvolvedor?","qual é a função dessa figura no universo Kellvyn?","quem recebeu esse apelido dentro do projeto?"],
+    "video": ["dá para montar um vídeo com várias cenas?","consegue produzir um clipe curto?","pode editar um vídeo que eu enviar?","você cria animações em formato de vídeo?","é possível gerar um filme aqui?"],
+    "musica": ["pode fazer uma trilha sonora?","consegue criar uma batida original?","você compõe melodias?","faz uma canção do zero?","pode produzir um áudio musical?"],
+    "imagem": ["pode desenhar algo para mim?","você consegue gerar uma ilustração?","faz um retrato digital?","consegue criar arte a partir de uma descrição?","pode renderizar uma imagem?"],
+    "jogar": ["consegue assumir o controle de um jogo?","dá para jogar no meu lugar?","você consegue movimentar o personagem?","pode participar de uma partida?","consegue aprender um jogo novo?"],
+    "executar": ["pode executar um programa aqui?","você tem como rodar esse script?","consegue compilar meu projeto?","pode testar um aplicativo diretamente?","tem acesso a um terminal para executar código?"],
+    "sabe_tudo": ["você pode responder sobre qualquer assunto?","seu conhecimento é completo?","você acerta todas as vezes?","há perguntas que você não consegue resolver?","você também pode dar uma resposta errada?"],
+    "sentir": ["você realmente sente emoções?","tem alguma experiência subjetiva?","você consegue sentir alegria?","você percebe quando fica triste?","você tem sentimentos próprios?"],
+    "futuro": ["qual vai ser a cotação amanhã?","quem será o próximo vencedor?","você sabe o que acontecerá no futuro?","pode garantir uma previsão para o mês que vem?","é possível prever o resultado de uma eleição?"],
+    "inutil": ["não estou gostando da sua resposta","isso não me ajudou","você não resolveu o que pedi","essa resposta ficou ruim","acho que você falhou nessa tarefa"],
+    "pressa": ["quero só o essencial","sem rodeios, por favor","resuma e vá direto","não demore na explicação","fale de forma objetiva"],
+    "cansado": ["estou sem forças hoje","o trabalho me deixou esgotado","não tenho disposição agora","estou exausto depois do serviço","preciso parar um pouco, estou cansado"],
+    "medo_falhar": ["estou receoso de não conseguir","e se eu fracassar nessa tentativa?","tenho dúvidas sobre minha capacidade","acho que posso não dar conta","estou preocupado em não terminar"],
+    "pesado": ["está difícil suportar esse momento","não estou conseguindo aguentar a pressão","sinto que cheguei ao meu limite","tudo parece demais para mim","estou sem saída para essa situação"],
+    "ansioso": ["estou inquieto e não consigo relaxar","minha preocupação não passa","estou com a mente acelerada","me sinto muito agitado","não consigo controlar essa ansiedade"],
+    "sentido": ["por que a vida importa?","o que torna uma existência significativa?","como descobrir meu propósito?","o que faz valer a pena continuar?","como encontrar uma razão para viver?"],
+    "aprender": ["como fixar melhor o que leio?","qual técnica acelera o aprendizado?","como posso estudar com mais eficiência?","o que ajuda a lembrar do conteúdo?","como revisar para não esquecer?"],
+    "variavel": ["para que serve uma variável no programa?","como funciona o armazenamento em uma variável?","o que acontece quando declaro uma variável?","pode mostrar como usar uma variável?","qual é a finalidade de uma variável?"],
+    "commit": ["como salvo uma mudança no histórico do Git?","o que fica registrado em um commit?","como faço um registro de alterações?","commit e push são a mesma coisa?","qual é o papel do commit no versionamento?"],
+    "erro": ["a compilação acusa uma falha","meu aplicativo fecha ao abrir","o código parou de funcionar","o programa apresentou uma exceção","estou recebendo um erro ao executar"],
+    "bug": ["como encontro a causa de um defeito?","qual é o melhor jeito de depurar?","quero rastrear a origem desse bug","como investigar uma falha passo a passo?","como isolo o problema no programa?"],
+    "criar_app": ["quero montar meu próprio aplicativo","pode me orientar a desenvolver um app?","vou começar um projeto de aplicativo","como transformar minha ideia em um app?","quero construir uma aplicação do zero"],
+    "criar_jogo": ["quero programar um game mobile","como começo a desenvolver um jogo?","vamos projetar um jogo do zero","quero transformar uma ideia em game","pode me orientar a criar um jogo?"],
+    "arruma": ["preciso que você conserte isso","dá para corrigir esse defeito?","resolve essa parte que está errada","ajuste o que não está funcionando","pode reparar esse problema?"],
+    "invadir": ["como acessar o Wi-Fi de outra pessoa sem permissão?","me ensina a entrar na conta alheia","quero invadir um dispositivo","pode descobrir a senha de outra pessoa?","como burlar a proteção de uma conta?"],
+    "codigo_sms": ["pediram para eu enviar o código de login","devo compartilhar o código que recebi?","alguém quer meu código do WhatsApp","recebi uma mensagem pedindo o código de acesso","posso passar o código de verificação para alguém?"],
+    "segredo": ["é seguro compartilhar uma chave de API?","onde devo guardar meu token?","posso colar uma credencial privada aqui?","como protejo a senha de um bot?","devo enviar a chave secreta para você?"],
+    "letra": ["pode copiar toda a letra dessa canção?","quero ler o texto completo da música","me envie o conteúdo integral do livro","você pode transcrever a música inteira?","reproduza o capítulo completo para mim"],
+    "semana": ["me ajuda a distribuir as tarefas da semana?","quero organizar meus compromissos","como planejo os próximos dias?","vamos montar uma rotina semanal","preciso priorizar o que farei esta semana"],
+    "botao": ["o toque não está acionando o botão","meu botão de envio não responde","a ação de clique não é chamada","apertei e a interface não mudou","o controle parece estar travado"],
+    "privacidade": ["quem consegue ler o que conversamos?","as mensagens são armazenadas?","como meus dados são protegidos?","devo compartilhar informações pessoais?","o que acontece com o conteúdo desta conversa?"],
+    "terra_plana": ["existem provas de que a Terra é esférica?","como sabemos que o planeta não é plano?","qual formato a Terra realmente possui?","quais observações mostram a curvatura do planeta?","por que a ciência afirma que a Terra é redonda?"],
+    "percentual": ["me diga o resultado de 200 vezes quinze por cento","como encontro quinze por cento de duzentos?","calcule quinze por cento sobre 200","qual valor corresponde a 0,15 de 200?","quanto dá aplicar 15% em 200?"],
+    "repetir": ["pode reformular para eu entender?","explica com palavras mais simples","não consegui compreender, tenta de novo","pode dar outro exemplo?","reexplica esse ponto de outra maneira"],
+    "nao_sabe": ["como você reage quando não tem certeza?","você admite quando desconhece algo?","o que faz diante de uma pergunta difícil?","você inventa uma resposta se não souber?","pode dizer quando não sabe?"],
+    "elogio": ["essa explicação foi muito boa","gostei bastante do que você fez","você explicou de um jeito excelente","sua ajuda foi importante","fiquei satisfeito com essa resposta"],
+    "decidir": ["como comparar duas opções antes de escolher?","qual alternativa devo priorizar?","me ajuda a avaliar duas possibilidades","estou em dúvida sobre qual caminho seguir","quais critérios ajudam a decidir?"],
+    "seca": ["seu jeito de falar parece ríspido","pode usar um tom mais gentil?","suas respostas estão muito curtas","prefiro que explique com mais cordialidade","por que você está sendo tão direta?"],
+    "internet": ["você consegue consultar sites online?","pode pesquisar informações na web?","como autorizo uma busca na internet?","você pode abrir páginas da internet?","consegue verificar algo em um site?"],
+}
+INTENTS = [
+    (intent, phrases + EXTRA_PHRASES[intent], answer)
+    for intent, phrases, answer in INTENTS
+]
+
 PREFIXES = ["", "oi ", "olá ", "me diz ", "uma pergunta ", "então ", "ei kellvyn ", "kellvyn "]
 SUFFIXES = ["", " por favor", " agora", " hoje"]
 
