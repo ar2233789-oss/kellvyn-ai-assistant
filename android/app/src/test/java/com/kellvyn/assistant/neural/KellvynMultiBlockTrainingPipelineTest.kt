@@ -46,9 +46,9 @@ class KellvynMultiBlockTrainingPipelineTest {
                 "budget=${selection.report.trainingTargetTokenUpperBound}/" +
                 "${config.maxTotalTrainingSteps / config.epochsPerExample}, " +
                 "reasons=${selection.report.reasons}",
-            selection.examples.size in 900..1_000
+            selection.examples.size in 1_100..1_300
         )
-        assertTrue(selection.report.selectedTrain >= 700)
+        assertTrue(selection.report.selectedTrain >= 1_000)
         assertEquals(48, selection.report.selectedValidation)
         assertEquals(96, selection.report.selectedTest)
         fun intentOf(id: String): String {
@@ -171,7 +171,7 @@ class KellvynMultiBlockTrainingPipelineTest {
             KellvynJsonlCorpusReader.read(input, config = config)
         }
         assertTrue(selection.report.readyForTraining)
-        assertEquals(800, selection.report.selectedTrain)
+        assertEquals(1_041, selection.report.selectedTrain)
         assertEquals(48, selection.report.selectedValidation)
         assertEquals(96, selection.report.selectedTest)
 
