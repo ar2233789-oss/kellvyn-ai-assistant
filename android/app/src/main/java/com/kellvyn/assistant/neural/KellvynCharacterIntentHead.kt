@@ -27,7 +27,7 @@ internal class KellvynCharacterIntentHead private constructor(
     private val maxNgram: Int,
     val fingerprint: String
 ) {
-    private val featureIndices: Map<String, Int> =
+    private val vocabularyIndices: Map<String, Int> =
         vocabulary.withIndex().associate { it.value to it.index }
     internal data class Prediction(
         val answer: String,
@@ -109,15 +109,15 @@ internal class KellvynCharacterIntentHead private constructor(
 
     private fun encodeFeatures(text: String): SparseVector {
         val counts = characterNgramCounts(text, minNgram, maxNgram)
-        val featureIndices = ArrayList<Int>(counts.size)
+        val activeIndices = ArrayList<Int>(counts.size)
         val featureValues = ArrayList<Double>(counts.size)
         var squaredNorm = 0.0
         for ((ngram, count) in counts) {
-            val featureIndex = featureIndices[ngram] ?: continue
+            val featureIndex = vocabularyIndices[ngram] ?: continue
             val termFrequency = 1.0 + ln(count.toDouble())
             val value = termFrequency * idf[featureIndex].toDouble()
             if (value == 0.0) continue
-            featureIndices += featureIndex
+            activeIndices += featureIndex
             featureValues += value
             squaredNorm += value * value
         }
@@ -126,7 +126,7 @@ internal class KellvynCharacterIntentHead private constructor(
         }
         val inverseNorm = 1.0 / sqrt(squaredNorm)
         return SparseVector(
-            featureIndices.toIntArray(),
+            activeIndices.toIntArray(),
             DoubleArray(featureValues.size) { featureValues[it] * inverseNorm },
             1.0
         )
