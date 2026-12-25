@@ -472,7 +472,16 @@ jobs:
                   break
           PY
           )"
-          SEND_BOUNDS="$(python3 - out/native-ui.xml <<'PY'
+          test -n "$COMPOSER_BOUNDS"
+          read -r COMPOSER_X COMPOSER_Y <<< "$COMPOSER_BOUNDS"
+          ENCODED_PROMPT="$(printf '%s' "$SMOKE_PROMPT" | sed 's/ /%s/g')"
+          adb shell input tap "$COMPOSER_X" "$COMPOSER_Y"
+          adb shell input text "$ENCODED_PROMPT"
+          # The soft keyboard resizes the composer row. Re-read the accessibility
+          # bounds after typing instead of tapping a stale pre-keyboard coordinate.
+          adb shell uiautomator dump /sdcard/native-compose.xml >/dev/null 2>&1 || true
+          adb pull /sdcard/native-compose.xml out/native-compose.xml >/dev/null 2>&1 || true
+          SEND_BOUNDS="$(python3 - out/native-compose.xml <<'PY'
           import sys, xml.etree.ElementTree as ET
           root = ET.parse(sys.argv[1]).getroot()
           for node in root.iter("node"):
@@ -484,12 +493,12 @@ jobs:
                   break
           PY
           )"
-          test -n "$COMPOSER_BOUNDS" && test -n "$SEND_BOUNDS"
-          read -r COMPOSER_X COMPOSER_Y <<< "$COMPOSER_BOUNDS"
+          if [ -z "$SEND_BOUNDS" ]; then
+            echo "Could not find the Send button after the soft keyboard resized the native UI."
+            cat out/native-compose.xml || true
+            exit 1
+          fi
           read -r SEND_X SEND_Y <<< "$SEND_BOUNDS"
-          ENCODED_PROMPT="$(printf '%s' "$SMOKE_PROMPT" | sed 's/ /%s/g')"
-          adb shell input tap "$COMPOSER_X" "$COMPOSER_Y"
-          adb shell input text "$ENCODED_PROMPT"
           adb shell input tap "$SEND_X" "$SEND_Y"
           RESPONSE_READY=0
           for attempt in $(seq 1 30); do
