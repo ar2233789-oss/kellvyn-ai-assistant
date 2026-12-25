@@ -1,6 +1,7 @@
 package com.kellvyn.assistant
 
 import com.kellvyn.assistant.neural.KellvynBpeTokenizer
+import com.kellvyn.assistant.neural.KellvynCharacterIntentBundle
 import com.kellvyn.assistant.neural.KellvynMultiBlockTransformer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -17,7 +18,8 @@ import kotlin.math.max
 internal class KellvynMultiBlockInferenceEngine(
     private val model: KellvynMultiBlockTransformer,
     private val tokenizer: KellvynBpeTokenizer,
-    private val config: Config = Config()
+    private val config: Config = Config(),
+    private val intentHeadBundle: KellvynCharacterIntentBundle? = null
 ) : KellvynInferenceEngine {
 
     data class Config(
@@ -52,6 +54,10 @@ internal class KellvynMultiBlockInferenceEngine(
     ): KellvynModelDecision = withContext(Dispatchers.Default) {
         val coroutine = currentCoroutineContext()
         coroutine.ensureActive()
+        val latestUserText = history.lastOrNull { it.role == KellvynMessageRole.USER }?.content
+        if (!latestUserText.isNullOrBlank()) {
+            calibratedIntentDecision(latestUserText)?.let { return@withContext it }
+        }
         val boundedPrompt = buildBoundedPrompt(history, availableTools)
         val encodedPrompt = tokenizer.encode(boundedPrompt)
         require(encodedPrompt.isNotEmpty()) { "O prompt KN-004 não produziu tokens." }
@@ -82,6 +88,23 @@ internal class KellvynMultiBlockInferenceEngine(
         // The reference decoder returns the bounded token sequence when EOS is not emitted.
         // The behavioral gate still rejects low-quality/truncated answers by exact/F1 scores.
         return@withContext decodeGeneratedTokens(generated)
+    }
+
+    /**
+     * Returns a learned fixed-intent answer only when the local head passes its
+     * VALIDATION-calibrated margin and feature-coverage requirements. Open questions abstain.
+     */
+    internal fun calibratedIntentDecision(userText: String): KellvynModelDecision.Final? {
+        val bundle = intentHeadBundle ?: return null
+        if (userText.isBlank() ||
+            userText.toByteArray(Charsets.UTF_8).size !in 1..8_000
+        ) return null
+        val prediction = bundle.head.predict(userText)
+        return if (bundle.calibration.accepts(prediction)) {
+            KellvynModelDecision.Final(prediction.answer)
+        } else {
+            null
+        }
     }
 
     /**
