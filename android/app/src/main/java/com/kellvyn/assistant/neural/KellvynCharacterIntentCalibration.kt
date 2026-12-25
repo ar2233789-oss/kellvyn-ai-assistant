@@ -41,10 +41,14 @@ internal data class KellvynCharacterIntentCalibration(
         get() = validationCorrectCount.toDouble() / validationAcceptedCount.toDouble()
 
     fun accepts(prediction: KellvynCharacterIntentHead.Prediction): Boolean =
-        prediction.margin >= minimumMargin
+        prediction.matchedFeatureCount >= MINIMUM_MATCHED_FEATURES &&
+            prediction.featureCoverage >= MINIMUM_FEATURE_COVERAGE &&
+            prediction.margin >= minimumMargin
 
     companion object {
         const val MINIMUM_VALIDATION_EXAMPLES = 20
+        const val MINIMUM_MATCHED_FEATURES = 3
+        const val MINIMUM_FEATURE_COVERAGE = 0.15
 
         /**
          * Selects the lowest margin threshold that satisfies both validation constraints,
@@ -94,18 +98,22 @@ internal data class KellvynCharacterIntentCalibration(
             }
 
             val minimumAccepted = ceil(validationExamples.size * minimumCoverage).toInt()
-            val threshold = evaluated
+            val eligible = evaluated.filter {
+                it.prediction.matchedFeatureCount >= MINIMUM_MATCHED_FEATURES &&
+                    it.prediction.featureCoverage >= MINIMUM_FEATURE_COVERAGE
+            }
+            val threshold = eligible
                 .map { it.prediction.margin }
                 .distinct()
                 .sorted()
                 .firstOrNull { candidate ->
-                    val accepted = evaluated.filter { it.prediction.margin >= candidate }
+                    val accepted = eligible.filter { it.prediction.margin >= candidate }
                     accepted.size >= minimumAccepted &&
                         accepted.count { it.correct }.toDouble() / accepted.size.toDouble() >=
                         minimumAcceptedAccuracy
                 } ?: return null
 
-            val accepted = evaluated.filter { it.prediction.margin >= threshold }
+            val accepted = eligible.filter { it.prediction.margin >= threshold }
             val fingerprint = fingerprintValidation(validationExamples)
             return KellvynCharacterIntentCalibration(
                 minimumMargin = threshold,
