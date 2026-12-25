@@ -39,6 +39,9 @@ internal class KellvynNeuralTrainingController(
         val headFingerprint: String?,
         val trainingFingerprint: String?,
         val calibration: KellvynCharacterIntentCalibration?,
+        val testExactMatchRate: Double = 0.0,
+        val testAcceptedAccuracy: Double = 0.0,
+        val testCoverage: Double = 0.0,
         val detail: String
     )
 
@@ -177,6 +180,50 @@ internal class KellvynNeuralTrainingController(
             )
         }
 
+        // TEST is read only: it cannot adjust the classifier or calibration threshold.
+        // It is the final independent promotion gate for the restricted intent-only mode.
+        val testResults = reservedTest.map { example ->
+            trainingContext.ensureActive()
+            val question = example.prompt
+                .removePrefix("Pergunta: ")
+                .removeSuffix(" Resposta:")
+            val prediction = head.predict(question)
+            prediction to (normalizeIntentText(prediction.answer) == normalizeIntentText(example.completion))
+        }
+        val testExactMatchRate = testResults.count { it.second }.toDouble() /
+            testResults.size.toDouble()
+        val acceptedTest = testResults.filter { calibration.accepts(it.first) }
+        val testAcceptedAccuracy = if (acceptedTest.isEmpty()) 0.0 else
+            acceptedTest.count { it.second }.toDouble() / acceptedTest.size.toDouble()
+        val testCoverage = acceptedTest.size.toDouble() / testResults.size.toDouble()
+
+        if (
+            testExactMatchRate < MINIMUM_INTENT_TEST_EXACT_MATCH ||
+            acceptedTest.isEmpty() ||
+            testAcceptedAccuracy < MINIMUM_INTENT_TEST_ACCEPTED_ACCURACY ||
+            testCoverage < MINIMUM_INTENT_TEST_COVERAGE
+        ) {
+            return@withContext IntentHeadOutcome(
+                installed = false,
+                trainingExampleCount = training.size,
+                validationExampleCount = validation.size,
+                reservedTestExampleCount = reservedTest.size,
+                headFingerprint = head.fingerprint,
+                trainingFingerprint = head.trainingFingerprint,
+                calibration = calibration,
+                testExactMatchRate = testExactMatchRate,
+                testAcceptedAccuracy = testAcceptedAccuracy,
+                testCoverage = testCoverage,
+                detail = "TEST recusou o cabeçalho: exact=" +
+                    "%.4f".format(java.util.Locale.US, testExactMatchRate) +
+                    "; precisão aceita=" +
+                    "%.4f".format(java.util.Locale.US, testAcceptedAccuracy) +
+                    "; cobertura=" +
+                    "%.4f".format(java.util.Locale.US, testCoverage) +
+                    ". O bundle anterior foi preservado."
+            )
+        }
+
         trainingContext.ensureActive()
         val bundle = KellvynCharacterIntentBundle(head, calibration)
         modelStore.saveCharacterIntentBundle(bundle)
@@ -188,8 +235,23 @@ internal class KellvynNeuralTrainingController(
             headFingerprint = head.fingerprint,
             trainingFingerprint = head.trainingFingerprint,
             calibration = calibration,
-            detail = "Cabeçalho de intenção instalado com limiar VALIDATION; exemplos TEST permaneceram intocados."
+            testExactMatchRate = testExactMatchRate,
+            testAcceptedAccuracy = testAcceptedAccuracy,
+            testCoverage = testCoverage,
+            detail = "Cabeçalho instalado após TRAIN, calibração VALIDATION e gate TEST independente."
         )
+    }
+
+    private fun normalizeIntentText(value: String): String =
+        value.lowercase(java.util.Locale.ROOT)
+            .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+            .trim()
+            .replace(Regex("\\s+"), " ")
+
+    private companion object {
+        const val MINIMUM_INTENT_TEST_EXACT_MATCH = 0.68
+        const val MINIMUM_INTENT_TEST_ACCEPTED_ACCURACY = 0.80
+        const val MINIMUM_INTENT_TEST_COVERAGE = 0.10
     }
 
     suspend fun trainAndInstall(
