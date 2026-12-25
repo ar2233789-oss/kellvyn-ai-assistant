@@ -66,7 +66,30 @@ class KellvynCharacterIntentHeadTest {
                     accepted.count { it.second }.toDouble() / accepted.size.toDouble()
             }
 
+        // Calibrate abstention from VALIDATION only. Choose the lowest score margin
+        // that achieves at least 90% accepted accuracy while retaining at least five
+        // calibration examples. TEST is not consulted when selecting this threshold.
+        val calibratedMargin = validationResults
+            .map { it.first.margin }
+            .distinct()
+            .sorted()
+            .firstOrNull { threshold ->
+                val accepted = validationResults.filter { it.first.margin >= threshold }
+                accepted.size >= 5 &&
+                    accepted.count { it.second }.toDouble() / accepted.size.toDouble() >= 0.90
+            } ?: Double.POSITIVE_INFINITY
+        val calibratedValidationAccepted = validationResults.filter {
+            it.first.margin >= calibratedMargin
+        }
+        val calibratedValidationCoverage = calibratedValidationAccepted.size.toDouble() /
+            validationResults.size.toDouble()
+        val calibratedValidationAccuracy = calibratedValidationAccepted.let { accepted ->
+            if (accepted.isEmpty()) 0.0 else
+                accepted.count { it.second }.toDouble() / accepted.size.toDouble()
+        }
+
         var exactMatches = 0
+        val testResults = mutableListOf<Pair<KellvynCharacterIntentHead.Prediction, Boolean>>()
         var tokenF1Total = 0.0
         val mismatches = mutableListOf<String>()
         for (example in test) {
@@ -76,7 +99,9 @@ class KellvynCharacterIntentHeadTest {
             val prediction = head.predict(question)
             val expected = normalize(example.completion)
             val actual = normalize(prediction.answer)
-            if (actual == expected) {
+            val isExact = actual == expected
+            testResults += prediction to isExact
+            if (isExact) {
                 exactMatches++
             } else {
                 mismatches +=
@@ -87,6 +112,14 @@ class KellvynCharacterIntentHeadTest {
         }
         val exactMatchRate = exactMatches.toDouble() / test.size.toDouble()
         val meanTokenF1 = tokenF1Total / test.size.toDouble()
+        val calibratedTestAccepted = testResults.filter {
+            it.first.margin >= calibratedMargin
+        }
+        val calibratedTestCoverage = calibratedTestAccepted.size.toDouble() / test.size.toDouble()
+        val calibratedTestAccuracy = calibratedTestAccepted.let { accepted ->
+            if (accepted.isEmpty()) 0.0 else
+                accepted.count { it.second }.toDouble() / accepted.size.toDouble()
+        }
         println(
             "KN004_INTENT_HEAD_METRICS " +
                 "train=${train.size}; validation=${validation.size}; test=${test.size}; " +
@@ -94,6 +127,11 @@ class KellvynCharacterIntentHeadTest {
                 "validationExact=$validationAccuracy; " +
                 "validationCoverageAtMargin05=$validationCoverageAtMargin05; " +
                 "validationAcceptedAccuracyAtMargin05=$validationAcceptedAccuracyAtMargin05; " +
+                "calibratedMargin90=$calibratedMargin; " +
+                "calibratedValidationCoverage=$calibratedValidationCoverage; " +
+                "calibratedValidationAcceptedAccuracy=$calibratedValidationAccuracy; " +
+                "calibratedTestCoverage=$calibratedTestCoverage; " +
+                "calibratedTestAcceptedAccuracy=$calibratedTestAccuracy; " +
                 "testExact=$exactMatchRate; testTokenF1=$meanTokenF1; " +
                 "fingerprint=${head.fingerprint}"
         )
