@@ -651,7 +651,7 @@ internal object KellvynJsonlCorpusReader {
             val intent = idParts.subList(1, idParts.lastIndex - 2).joinToString("_")
             if (familyCount >= 4 && familyIndex in 0 until familyCount && intent.isNotBlank()) {
                 val familyOrder = (0 until familyCount).sortedBy { familyIndexCandidate ->
-                    sha256("$seed\\u0000$intent\\u0000" + familyIndexCandidate.toString().padStart(2, '0'))
+                    sha256("$seed\u0000$intent\u0000" + familyIndexCandidate.toString().padStart(2, '0'))
                 }
                 val familyRank = familyOrder.indexOf(familyIndex)
                 return when {
@@ -771,7 +771,7 @@ internal object KellvynJsonlCorpusReader {
     }
 
     private const val MAX_LICENSE_SUMMARY_ENTRIES = 32
-    private const val SPLIT_POLICY_VERSION = "sha256-kn004v4-intent-two-test-one-validation-seed64-v5"
+    private const val SPLIT_POLICY_VERSION = "sha256-kn004v4-intent-two-test-one-validation-seed64-nul-v6"
     private const val MAX_JSONL_LINE_CHARS = 500_000
     private const val MAX_EXAMPLE_BYTES = 65_536
     private const val BASE_VOCABULARY_SIZE = 256
