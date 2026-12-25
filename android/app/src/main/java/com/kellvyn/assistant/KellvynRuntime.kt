@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import com.kellvyn.assistant.neural.KellvynCharacterIntentBundle
 import com.kellvyn.assistant.neural.KellvynNeuralModelStore
+import com.kellvyn.assistant.neural.KellvynNeuralTrainingController
 import com.kellvyn.assistant.neural.KellvynJsonlCorpusReader
 import com.kellvyn.assistant.neural.KellvynNeuralChatRuntime
 import com.kellvyn.assistant.neural.KellvynTrainingConfig
@@ -121,6 +122,7 @@ internal class KellvynRuntime(context: Context) {
         File(appContext.filesDir, "neural")
     )
     private val neuralChatRuntime = KellvynNeuralChatRuntime(neuralModelStore)
+    private val neuralTrainingController = KellvynNeuralTrainingController(neuralModelStore)
     @Volatile private var characterIntentHeadReady: Boolean = false
     private val readinessPreferences = appContext.getSharedPreferences(
         "kellvyn-kn004-readiness",
@@ -455,12 +457,37 @@ internal class KellvynRuntime(context: Context) {
         if (!audit.readyForTraining) {
             return auditSummary + "\nTREINAMENTO NÃO INICIADO: o corpus não passou pela auditoria."
         }
+        val intentHeadSummary = try {
+            val outcome = neuralTrainingController.trainAndInstallCharacterIntentHead(
+                selection.examples
+            )
+            if (outcome.installed) {
+                refreshCentralKernel()
+                initializationJob?.join()
+                val calibration = requireNotNull(outcome.calibration)
+                buildString {
+                    appendLine("CABEÇALHO DE INTENÇÃO LOCAL INSTALADO")
+                    appendLine("TRAIN=" + outcome.trainingExampleCount + "; VALIDATION=" + outcome.validationExampleCount + "; TEST reservado=" + outcome.reservedTestExampleCount)
+                    appendLine("Fingerprint: " + outcome.headFingerprint)
+                    appendLine("Precisão aceita em VALIDATION: " + "%.1f".format(Locale.US, calibration.validationAcceptedAccuracy * 100.0) + "%")
+                    appendLine("Cobertura em VALIDATION: " + "%.1f".format(Locale.US, calibration.validationCoverage * 100.0) + "%")
+                    appendLine("TEST não foi usado no treino nem na calibração.")
+                }
+            } else {
+                "CABEÇALHO DE INTENÇÃO NÃO INSTALADO: " + outcome.detail + "\n"
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            "CABEÇALHO DE INTENÇÃO NÃO ATUALIZADO: " + (error.message?.take(500) ?: "falha sem detalhe") + "\n"
+        }
         val (manifest, trainingSummary) = trainOwnMultiBlockModelWithReport(
             examples = selection.examples,
             config = config,
             createdAtMillis = createdAtMillis
         )
         return auditSummary + "\n" +
+            intentHeadSummary +
             "MANIFESTO: passos=${manifest.totalTrainingSteps}; contexto=${manifest.contextLength}; profundidade=${manifest.depth}; parâmetros aproximados conforme configuração.\n" +
             trainingSummary
     }
