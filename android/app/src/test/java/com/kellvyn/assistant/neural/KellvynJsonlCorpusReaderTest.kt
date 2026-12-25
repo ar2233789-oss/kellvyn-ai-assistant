@@ -168,7 +168,7 @@ class KellvynJsonlCorpusReaderTest {
         val intentZero = result.examples.filter { it.id.startsWith("kn004v4_intent0_") }
         fun familyIndices(split: KellvynTrainingSplit): Set<String> =
             intentZero.filter { it.split == split }
-                .map { it.id.substringBeforeLast('_').substringAfterLast('_') }
+                .map { it.id.split('_')[4] }
                 .toSet()
         assertEquals(setOf("01", "02"), familyIndices(KellvynTrainingSplit.TEST))
         assertEquals(setOf("07"), familyIndices(KellvynTrainingSplit.VALIDATION))
