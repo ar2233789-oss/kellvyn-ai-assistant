@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: kn004-autoregressive-${{ github.ref }}
+  group: kn004-autoregressive-final-v2-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
