@@ -16,13 +16,13 @@ internal data class KellvynMultiBlockTrainingConfig(
     val depth: Int = 4,
     val seed: Long = 7L,
     val maxMerges: Int = 192,
-    val epochsPerExample: Int = 40,
+    val epochsPerExample: Int = 32,
     val learningRate: Float = 0.003f,
     val weightDecay: Float = 0.01f,
     val maxTotalTrainingSteps: Long = 3_000_000L,
     /** Hard upper bound for estimated training working set before any model weights are allocated. */
     val maxTrainingWorkingSetBytes: Long = 128L * 1024L * 1024L,
-    val batchSize: Int = 8,
+    val batchSize: Int = 4,
     val shuffleSeed: Long = 11L,
     val learningRateSchedule: String = "WARMUP_COSINE"
 ) {
@@ -121,7 +121,7 @@ internal data class KellvynRestoredMultiBlockBundle(
  * BPE is trained only on TRAIN. Validation/test never update parameters.
  */
 internal object KellvynMultiBlockTrainingPipeline {
-    private const val MAX_EXAMPLES = 1_000
+    private const val MAX_EXAMPLES = 1_500
     private const val MAX_EXAMPLE_BYTES = 65_536
     private const val MAX_TOTAL_BYTES = 500_000L
     private const val MAX_STEPS_PER_EXAMPLE = 50_000L
