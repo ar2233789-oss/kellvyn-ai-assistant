@@ -684,6 +684,9 @@ internal class KellvynCharacterIntentHead private constructor(
                 .joinToString(" ")
         }
 
+        internal fun answersMatch(actual: String, expected: String): Boolean =
+            normalizeAnswer(actual) == normalizeAnswer(expected)
+
         private fun normalizeAnswer(value: String): String =
             value.lowercase(Locale.ROOT)
                 .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
