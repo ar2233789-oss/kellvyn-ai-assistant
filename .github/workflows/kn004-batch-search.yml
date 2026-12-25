@@ -1,0 +1,49 @@
+name: KN-004 optimizer update search
+
+on:
+  push:
+    branches:
+      - experiment/kn004-batch-search-20261225
+    paths:
+      - ".github/workflows/kn004-batch-search.yml"
+      - "tools/kn-lab/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kn004-batch-search-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  batch-four-experiment:
+    name: Compare sequence-batch optimizer update density
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout isolated KN-004 experiment
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install deterministic simulation dependency
+        run: python -m pip install --disable-pip-version-check "numpy>=1.26,<3"
+
+      - name: Generate the unchanged deterministic seed corpus
+        run: python tools/kn-lab/gen_corpus.py tools/kn-lab/kn_seed_pt_v1.jsonl
+
+      - name: Verify simulator gradient parity
+        run: python tools/kn-lab/sim_tf.py --check
+
+      - name: Baseline profile reference
+        run: |
+          echo "Reference on the same corpus: batch=8, epochs=40, d=64, f=128, L=4, merges=192, lr=0.003"
+          echo "Known baseline from the matching simulator family is approximately 30% exact / 0.386 token-F1."
+          echo "The reference is informational only; no threshold or TEST-derived tuning is permitted."
+
+      - name: Evaluate batch size 4 with the same TRAIN/VALIDATION/TEST and epochs
+        run: python tools/kn-lab/sim_tf.py --corpus tools/kn-lab/kn_seed_pt_v1.jsonl --d 64 --f 128 --layers 4 --merges 192 --epochs 40 --batch 4 --lr 0.003
+
