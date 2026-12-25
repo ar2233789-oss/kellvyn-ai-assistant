@@ -89,6 +89,44 @@ class KellvynMultiBlockInferenceEngineTest {
     }
 
     @Test
+    fun defaultInferenceUsesUnpenalizedGreedyTokensForBytePairFragments() {
+        val config = KellvynMultiBlockInferenceEngine.Config()
+        assertEquals(0.0f, config.repetitionPenalty, 0.0f)
+
+        val tokenizer = KellvynBpeTokenizer.train(listOf("a a"), maxMerges = 0)
+        val model = KellvynMultiBlockTransformer.create(
+            KellvynMultiBlockTransformer.Config(
+                vocabularySize = tokenizer.vocabularySize,
+                contextLength = 32,
+                embeddingSize = 8,
+                headCount = 1,
+                feedForwardSize = 12,
+                depth = 1
+            )
+        )
+        val engine = KellvynMultiBlockInferenceEngine(model, tokenizer, config)
+        val probabilities = FloatArray(tokenizer.vocabularySize)
+        probabilities[' '.code] = 0.42f
+        probabilities['a'.code] = 0.41f
+        probabilities['b'.code] = 0.17f
+
+        // A repeated space/letter is common in UTF-8 byte fallback and must not be
+        // suppressed by a whole-answer cumulative penalty.
+        assertEquals(
+            ' '.code,
+            engine.selectToken(
+                probabilities = probabilities,
+                generatedCounts = IntArray(tokenizer.vocabularySize).also {
+                    it[' '.code] = 12
+                    it['a'.code] = 8
+                },
+                temperature = config.temperature,
+                repetitionPenalty = config.repetitionPenalty
+            )
+        )
+    }
+
+    @Test
     fun greedySelectionMatchesSharedSamplerTemperatureAndRepetitionOrder() {
         val tokenizer = KellvynBpeTokenizer.train(listOf("a b"), maxMerges = 0)
         val model = KellvynMultiBlockTransformer.create(
