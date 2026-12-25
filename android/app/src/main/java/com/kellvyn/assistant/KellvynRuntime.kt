@@ -2,7 +2,9 @@ package com.kellvyn.assistant
 
 import android.content.Context
 import android.net.Uri
+import com.kellvyn.assistant.neural.KellvynCharacterIntentBundle
 import com.kellvyn.assistant.neural.KellvynNeuralModelStore
+import com.kellvyn.assistant.neural.KellvynNeuralTrainingController
 import com.kellvyn.assistant.neural.KellvynJsonlCorpusReader
 import com.kellvyn.assistant.neural.KellvynNeuralChatRuntime
 import com.kellvyn.assistant.neural.KellvynTrainingConfig
@@ -24,6 +26,7 @@ import com.kellvyn.assistant.neural.KellvynMultiBlockTransformer
 import com.kellvyn.assistant.neural.KellvynRestoredMultiBlockBundle
 import com.kellvyn.assistant.workspace.ProjectWorkspaceStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -119,6 +122,9 @@ internal class KellvynRuntime(context: Context) {
         File(appContext.filesDir, "neural")
     )
     private val neuralChatRuntime = KellvynNeuralChatRuntime(neuralModelStore)
+    private val neuralTrainingController = KellvynNeuralTrainingController(neuralModelStore)
+    @Volatile private var characterIntentHeadReady: Boolean = false
+    @Volatile private var intentOnlyMode: Boolean = false
     private val readinessPreferences = appContext.getSharedPreferences(
         "kellvyn-kn004-readiness",
         Context.MODE_PRIVATE
@@ -452,12 +458,45 @@ internal class KellvynRuntime(context: Context) {
         if (!audit.readyForTraining) {
             return auditSummary + "\nTREINAMENTO NÃO INICIADO: o corpus não passou pela auditoria."
         }
+        val intentHeadSummary = try {
+            val outcome = runHeavyTask(
+                taskId = "training-kn004-intent-head-" + System.currentTimeMillis(),
+                estimatedWorkingSetBytes = 32L * 1024L * 1024L
+            ) {
+                neuralTrainingController.trainAndInstallCharacterIntentHead(
+                    selection.examples
+                )
+            }
+            if (outcome.installed) {
+                refreshCentralKernel()
+                initializationJob?.join()
+                val calibration = requireNotNull(outcome.calibration)
+                buildString {
+                    appendLine("CABEÇALHO DE INTENÇÃO LOCAL INSTALADO")
+                    appendLine("TRAIN=" + outcome.trainingExampleCount + "; VALIDATION=" + outcome.validationExampleCount + "; TEST reservado=" + outcome.reservedTestExampleCount)
+                    appendLine("Fingerprint: " + outcome.headFingerprint)
+                    appendLine("Precisão aceita em VALIDATION: " + "%.1f".format(Locale.US, calibration.validationAcceptedAccuracy * 100.0) + "%")
+                    appendLine("Cobertura em VALIDATION: " + "%.1f".format(Locale.US, calibration.validationCoverage * 100.0) + "%")
+                    appendLine("Correspondência exata em TEST: " + "%.1f".format(Locale.US, outcome.testExactMatchRate * 100.0) + "%")
+                    appendLine("Precisão das respostas aceitas em TEST: " + "%.1f".format(Locale.US, outcome.testAcceptedAccuracy * 100.0) + "%")
+                    appendLine("Cobertura de respostas aceitas em TEST: " + "%.1f".format(Locale.US, outcome.testCoverage * 100.0) + "%")
+                    appendLine("TEST foi usado apenas como gate final; não foi usado no treino nem na calibração.")
+                }
+            } else {
+                "CABEÇALHO DE INTENÇÃO NÃO INSTALADO: " + outcome.detail + "\n"
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            "CABEÇALHO DE INTENÇÃO NÃO ATUALIZADO: " + (error.message?.take(500) ?: "falha sem detalhe") + "\n"
+        }
         val (manifest, trainingSummary) = trainOwnMultiBlockModelWithReport(
             examples = selection.examples,
             config = config,
             createdAtMillis = createdAtMillis
         )
         return auditSummary + "\n" +
+            intentHeadSummary +
             "MANIFESTO: passos=${manifest.totalTrainingSteps}; contexto=${manifest.contextLength}; profundidade=${manifest.depth}; parâmetros aproximados conforme configuração.\n" +
             trainingSummary
     }
@@ -481,7 +520,7 @@ internal class KellvynRuntime(context: Context) {
                 val summary = try {
                     trainOwnMultiBlockModelFromJsonl(input)
                 } finally {
-                    withContext(Dispatchers.IO) { input.close() }
+                    withContext(NonCancellable + Dispatchers.IO) { input.close() }
                 }
                 listener.onComplete(summary)
             } catch (cancelled: CancellationException) {
@@ -514,6 +553,14 @@ internal class KellvynRuntime(context: Context) {
         } ?: return null
         val contextLength = bundle.model.config.contextLength
         if (contextLength < 128) return null
+        val intentHeadBundle = withContext(Dispatchers.IO) {
+            try {
+                neuralModelStore.loadCharacterIntentBundle()
+            } catch (_: Exception) {
+                null
+            }
+        }
+        characterIntentHeadReady = intentHeadBundle != null
         val quality = KellvynMultiBlockTrainingQualityGate.evaluate(bundle.manifest)
         if (!quality.eligibleForProtocolBenchmark) return null
         val safeDefault = KellvynMultiBlockInferenceEngine.Config(
@@ -526,7 +573,8 @@ internal class KellvynRuntime(context: Context) {
         return KellvynMultiBlockInferenceEngine(
             model = bundle.model,
             tokenizer = bundle.tokenizer,
-            config = config ?: safeDefault
+            config = config ?: safeDefault,
+            intentHeadBundle = intentHeadBundle
         )
     }
 
@@ -601,7 +649,7 @@ internal class KellvynRuntime(context: Context) {
     fun approveProjectFileDeletion(projectId: String, path: String): String =
         projectWriteApprovalGate.approveDelete(projectId, path)
 
-    /** Builds the local workspace tool catalogue. Specialist delegation filters this to READ_ONLY. */
+    /** Builds the shared local tool catalogue for the single central decision loop. */
     fun createProjectWorkspaceToolRegistry(
         activeProjectId: String? = null
     ): KellvynToolRegistry {
@@ -727,7 +775,6 @@ internal class KellvynRuntime(context: Context) {
             taskCheckpoints = taskCheckpointRepository,
             taskBroker = taskBroker,
             networkReadEnabled = { KellvynWebAccessGate.isEnabled(appContext) },
-            specialistProfiles = activeSpecialistProfileRegistry(),
             traceSessionFactory = {
                 KellvynAgentLabTraceSession.create(agentLabTraceRecorder)
             },
@@ -976,17 +1023,21 @@ internal class KellvynRuntime(context: Context) {
 
     private fun initializeCentralKernel() {
         if (centralKernel != null || initializationJob?.isActive == true) return
+        intentOnlyMode = false
+        characterIntentHeadReady = false
         initializationJob = chatScope.launch {
             try {
                 initializationDetail = "Validando checkpoint KN-004 local..."
                 val status = withContext(Dispatchers.IO) { neuralChatRuntime.initialize() }
                 if (!status.ready) {
                     neuralChatRuntime.unload()
+                    if (initializeIntentOnlyKernelIfAvailable()) return@launch
                     initializationDetail = status.detail
                     return@launch
                 }
                 if (!status.qualityApprovedForBenchmark) {
                     neuralChatRuntime.unload()
+                    if (initializeIntentOnlyKernelIfAvailable()) return@launch
                     initializationDetail = status.qualityReasons.joinToString(" ")
                         .ifBlank { "O checkpoint KN-004 não passou pelo gate numérico." }
                     return@launch
@@ -999,32 +1050,70 @@ internal class KellvynRuntime(context: Context) {
                     approvedFingerprint != status.modelFingerprint
                 ) {
                     neuralChatRuntime.unload()
+                    if (initializeIntentOnlyKernelIfAvailable()) return@launch
                     initializationDetail =
                         "O checkpoint passou pela checagem numérica, mas ainda não foi aprovado " +
                         "pelo benchmark comportamental TEST deste mesmo conjunto de pesos."
                     return@launch
                 }
                 // Release the benchmark loader before loading the same weights into the
-                // central tool-calling engine; never keep two inference copies resident.
+                // central Q/A inference engine; never keep two inference copies resident.
                 neuralChatRuntime.unload()
                 val kernel = withContext(Dispatchers.IO) {
                     createOwnMultiBlockCognitiveKernel()
                 }
                 if (kernel == null) {
+                    if (initializeIntentOnlyKernelIfAvailable()) return@launch
                     initializationDetail =
                         "Não foi possível montar o kernel central a partir do checkpoint aprovado."
                     return@launch
                 }
                 centralKernel = kernel
-                initializationDetail = "KN-004 aprovado e carregado para a conversa principal."
+                intentOnlyMode = false
+                initializationDetail = if (characterIntentHeadReady) {
+                    "KN-004 Q/A aprovado e carregado com cabeçalho de intenção calibrado. Ferramentas e planos aguardam treinamento do protocolo."
+                } else {
+                    "KN-004 Q/A aprovado e carregado. Ferramentas e planos aguardam treinamento do protocolo."
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 centralKernel = null
-                initializationDetail = error.message?.take(500)
-                    ?: "Falha ao inicializar o kernel KN-004."
+                intentOnlyMode = false
+                val fallbackStarted = try {
+                    initializeIntentOnlyKernelIfAvailable()
+                } catch (_: Exception) {
+                    false
+                }
+                if (!fallbackStarted) {
+                    initializationDetail = error.message?.take(500)
+                        ?: "Falha ao inicializar o kernel KN-004."
+                }
             }
         }
+    }
+
+    /**
+     * Starts a safe, classifier-only mode when no generative KN-004 checkpoint is approved.
+     * The calibrated local head answers only covered intents and explicitly abstains otherwise.
+     */
+    private suspend fun initializeIntentOnlyKernelIfAvailable(): Boolean {
+        val bundle = withContext(Dispatchers.IO) {
+            try {
+                neuralModelStore.loadCharacterIntentBundle()
+            } catch (_: Exception) {
+                null
+            }
+        } ?: return false
+        centralKernel = createCentralCognition(
+            inference = KellvynCharacterIntentInferenceEngine(bundle)
+        )
+        characterIntentHeadReady = true
+        intentOnlyMode = true
+        initializationDetail =
+            "KN-004 em modo restrito: cabeçalho local de intenção calibrado ativo. " +
+            "Perguntas fora das intenções reconhecidas recebem abstenção; a geração aberta aguarda aprovação do Transformer."
+        return true
     }
 
     private fun refreshCentralKernel() {
@@ -1036,6 +1125,27 @@ internal class KellvynRuntime(context: Context) {
     fun reply(prompt: String, attachmentUri: Uri?, attachmentName: String?, listener: Listener) {
         if (prompt.isBlank()) {
             listener.onError("A mensagem está vazia.")
+            return
+        }
+        if (KellvynLocalTrainingRequest.isExplicit(prompt)) {
+            if (attachmentUri == null || !KellvynLocalTrainingRequest.isJsonlFile(attachmentName)) {
+                listener.onError(
+                    "Para treinar o KN-004, anexe um arquivo .jsonl em + → Imagem ou arquivo " +
+                        "e envie novamente com o comando 'Treinar cérebro local'."
+                )
+                return
+            }
+            trainOwnMultiBlockModelFromUri(
+                uri = attachmentUri,
+                listener = object : TrainingListener {
+                    override fun onStatus(message: String) = listener.onStatus(message)
+
+                    override fun onComplete(summary: String) =
+                        listener.onComplete(summary, "KN-004 • treinamento local")
+
+                    override fun onError(message: String) = listener.onError(message)
+                }
+            )
             return
         }
         if (activeTrainingJob?.isActive == true) {
@@ -1055,7 +1165,13 @@ internal class KellvynRuntime(context: Context) {
         }
         activeReplyJob = chatScope.launch {
             try {
-                listener.onStatus("KN-004: planejando e executando com ferramentas locais...")
+                listener.onStatus(
+                    if (intentOnlyMode) {
+                        "KN-004: reconhecendo intenções conhecidas localmente..."
+                    } else {
+                        "KN-004: gerando uma resposta local..."
+                    }
+                )
                 var effectivePrompt = prompt
                 if (attachmentUri != null) {
                     val taskId = "chat-${System.currentTimeMillis()}"
@@ -1125,6 +1241,8 @@ internal class KellvynRuntime(context: Context) {
         chatScope.cancel()
         conversationContext.clear()
         neuralChatRuntime.unload()
+        centralKernel = null
+        intentOnlyMode = false
         memoryRepository.close()
     }
 

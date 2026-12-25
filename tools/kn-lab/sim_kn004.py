@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Simulador em Python/numpy do treino do KN-004 (aproximação fiel da lógica do Kotlin).
+"""Simulador em Python/numpy do treino KN-004 com RNG e ordem de inicialização Kotlin; atualizações NumPy ainda são aproximadas.
 
 Reproduz: BPE com fallback de bytes + EOS, Transformer pré-LayerNorm com atenção causal, RoPE, SwiGLU,
 perda só nos tokens da resposta, UM passo AdamW por token-alvo (batch 1), clipping 1.0, e os portões
 (numérico + comportamental: acerto exato e F1 em TEST, decodificação gulosa). Serve para saber, em
 segundos, se um corpus/configuração tem chance de passar antes de treinar no celular.
-Não é bit a bit idêntico ao Kotlin (inicialização e detalhes de empate podem diferir).
+Não é bit a bit idêntico ao Kotlin: os pesos iniciais são iguais após arredondamento Float32, mas as atualizações NumPy em precisão dupla ainda diferem da aritmética Float32 do app.
 
 Checagem da retropropagação: python3 sim_kn004.py --check
 """
@@ -13,14 +13,140 @@ import json, re, math, hashlib, time, sys, argparse
 from collections import Counter
 import numpy as np
 
-SEED = 20261120
+SPLIT_SEED = 64  # Fixed intent-stratified family holdout salt.
 
 def norm(s): return re.sub(r"[\W_]+", " ", s.lower()).strip()
 
-def split_of(prompt):
-    h = hashlib.sha256(f"{SEED}\0{norm(prompt)}".encode()).hexdigest()
-    v = int(h[:8], 16) % 100
-    return "TRAIN" if v < 80 else "VALIDATION" if v < 90 else "TEST"
+
+class JavaRandom:
+    """java.util.Random compatible 48-bit LCG (nextInt and nextDouble)."""
+    MULTIPLIER = 0x5DEECE66D
+    ADDEND = 0xB
+    MASK = (1 << 48) - 1
+
+    def __init__(self, seed):
+        self.state = (int(seed) ^ self.MULTIPLIER) & self.MASK
+
+    def next(self, bits):
+        self.state = (self.state * self.MULTIPLIER + self.ADDEND) & self.MASK
+        return self.state >> (48 - bits)
+
+    def next_int(self, bound):
+        if bound <= 0:
+            raise ValueError("bound must be positive")
+        if (bound & -bound) == bound:
+            return (bound * self.next(31)) >> 31
+        while True:
+            bits = self.next(31)
+            value = bits % bound
+            if bits - value + (bound - 1) < (1 << 31):
+                return value
+
+    def next_double(self):
+        # Same 26+27-bit construction used by java.util.Random.nextDouble().
+        return ((self.next(26) << 27) + self.next(27)) / float(1 << 53)
+
+    def shuffle(self, values):
+        for index in range(len(values), 1, -1):
+            swap = self.next_int(index)
+            values[index - 1], values[swap] = values[swap], values[index - 1]
+
+
+def kotlin_float_array(size, random, limit):
+    """Mirror FloatArray(size) { ((nextDouble()*2-1)*limit).toFloat() }."""
+    rounded_limit = float(np.float32(limit))
+    values = (
+        np.float32((random.next_double() * 2.0 - 1.0) * rounded_limit)
+        for _ in range(size)
+    )
+    # Keep Float32-rounded Kotlin values in float64 arrays for stable NumPy gradients.
+    return np.fromiter(values, dtype=np.float32, count=size).astype(np.float64)
+
+
+def kotlin_initialization_check():
+    model = KN(V=8, d=8, H=2, f=12, L=1, seed=7)
+    expected = np.array([
+        0.2825474739074707,
+        0.3051691949367523,
+        -0.18578192591667175,
+        0.48656314611434937,
+        0.2549639046192169,
+        -0.18136662244796753,
+        -0.46450158953666687,
+        0.4285542964935303,
+    ], dtype=np.float64)
+    actual = model.P["E"][0]
+    if not np.array_equal(actual, expected):
+        raise AssertionError(
+            "KN-004 initial embeddings differ from java.util.Random(7): "
+            f"actual={actual.tolist()} expected={expected.tolist()}"
+        )
+
+
+def family_key(prompt, record_id=None):
+    if record_id:
+        parts = record_id.split("_")
+        if parts[0] in ("kn004v2", "kn004v3", "kn004v4") and len(parts) >= 4 and re.fullmatch(r"\d{2}", parts[-1]) and re.fullmatch(r"\d{2}", parts[-2]):
+            return "_".join(parts[:-1])
+    return norm(prompt)
+
+
+def split_of(prompt, record_id=None):
+    if record_id:
+        parts = record_id.split("_")
+        is_v4 = (
+            parts[0] == "kn004v4" and len(parts) >= 5 and
+            re.fullmatch(r"\d{2}", parts[-3]) and
+            re.fullmatch(r"\d{2}", parts[-2]) and
+            re.fullmatch(r"\d{2}", parts[-1])
+        )
+        if is_v4:
+            family_count = int(parts[-3])
+            family_index = int(parts[-2])
+            intent = "_".join(parts[1:-3])
+            if family_count >= 4 and 0 <= family_index < family_count and intent:
+                order = sorted(
+                    range(family_count),
+                    key=lambda item: hashlib.sha256(
+                        f"{SPLIT_SEED}\0{intent}\0{item:02d}".encode()
+                    ).hexdigest()
+                )
+                rank = order.index(family_index)
+                if rank < 2:
+                    return "TEST"
+                if rank == 2:
+                    return "VALIDATION"
+                return "TRAIN"
+
+        is_v3 = (
+            parts[0] == "kn004v3" and len(parts) >= 5 and
+            re.fullmatch(r"\d{2}", parts[-3]) and
+            re.fullmatch(r"\d{2}", parts[-2]) and
+            re.fullmatch(r"\d{2}", parts[-1])
+        )
+        if is_v3:
+            family_count = int(parts[-3])
+            family_index = int(parts[-2])
+            intent = "_".join(parts[1:-3])
+            if family_count >= 3 and 0 <= family_index < family_count and intent:
+                order = sorted(
+                    range(family_count),
+                    key=lambda item: hashlib.sha256(
+                        f"{SPLIT_SEED}\0{intent}\0{item:02d}".encode()
+                    ).hexdigest()
+                )
+                rank = order.index(family_index)
+                held_out = max(1, family_count // 10)
+                if rank < held_out:
+                    return "TEST"
+                if rank < 2 * held_out:
+                    return "VALIDATION"
+                return "TRAIN"
+    key = family_key(prompt, record_id)
+    digest = hashlib.sha256(f"{SPLIT_SEED}\0{key}".encode()).hexdigest()
+    shard = int(digest[:8], 16) % 100
+    return "TRAIN" if shard < 80 else "VALIDATION" if shard < 90 else "TEST"
+
 
 # ---------------- BPE ----------------
 class BPE:
@@ -63,14 +189,26 @@ class BPE:
 class KN:
     def __init__(self, V, d=32, H=4, f=64, L=2, seed=7):
         self.V, self.d, self.H, self.f, self.L, self.hd = V, d, H, f, L, d // H
-        r = np.random.default_rng(seed)
-        xav = lambda i, o: r.uniform(-1, 1, (i, o)) * math.sqrt(6 / (i + o))
-        P = {"E": r.uniform(-1, 1, (V, d)) * math.sqrt(3 / d)}
+        r = JavaRandom(seed)
+
+        def random_array(size, limit):
+            return kotlin_float_array(size, r, limit).reshape(-1)
+
+        def xavier(input_size, output_size):
+            limit = math.sqrt(6.0 / (input_size + output_size))
+            return random_array(input_size * output_size, limit).reshape(input_size, output_size)
+
+        P = {"E": random_array(V * d, math.sqrt(3.0 / d)).reshape(V, d)}
         for l in range(L):
-            for n in ("q", "k", "v", "o"): P[f"W{n}{l}"] = xav(d, d)
-            P[f"g1{l}"] = np.ones(d); P[f"b1{l}"] = np.zeros(d); P[f"g2{l}"] = np.ones(d); P[f"b2{l}"] = np.zeros(d)
-            P[f"Wg{l}"] = xav(d, f); P[f"Wu{l}"] = xav(d, f); P[f"Wd{l}"] = xav(f, d)
-        P["Wout"] = xav(d, V); P["bout"] = np.zeros(V)
+            for n in ("q", "k", "v", "o"):
+                P[f"W{n}{l}"] = xavier(d, d)
+            P[f"g1{l}"] = np.ones(d); P[f"b1{l}"] = np.zeros(d)
+            P[f"g2{l}"] = np.ones(d); P[f"b2{l}"] = np.zeros(d)
+            P[f"Wg{l}"] = xavier(d, f)
+            P[f"Wu{l}"] = xavier(d, f)
+            P[f"Wd{l}"] = xavier(f, d)
+        P["Wout"] = xavier(d, V)
+        P["bout"] = np.zeros(V)
         self.P = P
         self.m = {k: np.zeros_like(v) for k, v in P.items()}; self.v = {k: np.zeros_like(v) for k, v in P.items()}; self.t = 0
         hd = self.hd; self.inv = 10000.0 ** (-2.0 * np.arange(hd // 2) / hd)
@@ -144,6 +282,7 @@ class KN:
 
 def grad_check():
     m = KN(V=20, d=8, H=2, f=12, L=2, seed=3); ids = [1, 5, 7, 2, 9]; tgt = 4
+    kotlin_initialization_check()
     loss, G = m.loss_grad(ids, tgt); worst = 0
     rng = np.random.default_rng(0)
     for k in m.P:
@@ -153,11 +292,120 @@ def grad_check():
     return worst
 
 # ---------------- Dados, treino, portões ----------------
-def load(path):
-    rows = [json.loads(l) for l in open(path, encoding="utf-8")]
-    for r in rows: r["split"] = split_of(r["prompt"])
-    rank = lambda r: hashlib.sha256(f"{SEED}\0{r['id']}".encode()).hexdigest()
-    return sorted(rows, key=rank)
+def load(path, epochs=40, merges=192, max_examples=1_000, max_retained_utf8_bytes=480_000):
+    """Mirror KellvynJsonlCorpusReader: ranked candidates, quotas and resource budgets."""
+    if epochs < 1 or merges < 0 or max_examples < 3 or max_retained_utf8_bytes < 6:
+        raise ValueError("epochs, merges, max_examples or byte budget are invalid")
+    rows = [json.loads(line) for line in open(path, encoding="utf-8")]
+    for row in rows:
+        row["split"] = split_of(row["prompt"], row.get("id"))
+
+    def candidate_rank(row):
+        content_hash = hashlib.sha256(
+            (row["prompt"] + "\0" + row["completion"]).encode()
+        ).hexdigest()
+        row["_content_hash"] = content_hash
+        return hashlib.sha256(
+            f"{SPLIT_SEED}\0{row['id']}\0{content_hash}".encode()
+        ).hexdigest()
+
+    ordered = sorted(rows, key=candidate_rank)
+    train_quota = max_examples * 80 // 100
+    validation_quota = max_examples * 10 // 100
+    test_quota = max_examples - train_quota - validation_quota
+
+    validation_bytes = max_retained_utf8_bytes // 6
+    test_bytes = max_retained_utf8_bytes // 6
+    train_bytes = max_retained_utf8_bytes - validation_bytes - test_bytes
+    train_target_budget = 3_000_000 // epochs
+    tokenizer_training_budget = (40_000_000 // merges) if merges > 0 else (1 << 62)
+    max_tokenizer_input_bytes = min(
+        65_536,
+        (40_000_000 // merges) if merges > 0 else 65_536
+    )
+    max_steps_per_example = 50_000 // epochs
+
+    specs = {
+        "TRAIN": (train_quota, train_bytes, train_target_budget, tokenizer_training_budget, False),
+        "VALIDATION": (validation_quota, validation_bytes, 1 << 62, 1 << 62, True),
+        "TEST": (test_quota, test_bytes, 1 << 62, 1 << 62, True),
+    }
+    selected = {name: [] for name in specs}
+    usage = {name: [0, 0, 0] for name in specs}
+    heldout_families = {name: set() for name in ("VALIDATION", "TEST")}
+    heldout_test_prompts = set()
+
+    for row in ordered:
+        split = row["split"]
+        if split not in specs:
+            continue
+        quota, byte_budget, target_budget, tokenizer_budget, unique_by_family = specs[split]
+
+        family = family_key(row["prompt"], row.get("id"))
+        prompt_hash = norm(row["prompt"])
+        if unique_by_family:
+            if family in heldout_families[split]:
+                continue
+            if split == "TEST" and prompt_hash in heldout_test_prompts:
+                continue
+
+        prompt_bytes = len(row["prompt"].encode("utf-8"))
+        completion_bytes = len(row["completion"].encode("utf-8"))
+        if prompt_bytes > max_tokenizer_input_bytes or completion_bytes > max_tokenizer_input_bytes:
+            continue
+        if completion_bytes + 1 > max_steps_per_example:
+            continue
+
+        retained_bytes = sum(
+            len(str(row[field]).encode("utf-8"))
+            for field in (
+                "id", "prompt", "completion", "permission", "licenseId",
+                "sourceReference", "rightsEvidence"
+            )
+        )
+        target_bytes = completion_bytes + 1 if split == "TRAIN" else 0
+        tokenizer_bytes = prompt_bytes + completion_bytes if split == "TRAIN" else 0
+        if (retained_bytes > byte_budget or target_bytes > target_budget or
+                tokenizer_bytes > tokenizer_budget):
+            continue
+
+        used = usage[split]
+        if (len(selected[split]) >= quota or
+                used[0] + retained_bytes > byte_budget or
+                used[1] + target_bytes > target_budget or
+                used[2] + tokenizer_bytes > tokenizer_budget):
+            # Rows are ranked ascending; the current row is lower priority than all retained rows.
+            continue
+
+        selected[split].append(row)
+        used[0] += retained_bytes
+        used[1] += target_bytes
+        used[2] += tokenizer_bytes
+        if unique_by_family:
+            heldout_families[split].add(family)
+            if split == "TEST":
+                heldout_test_prompts.add(prompt_hash)
+
+    flattened = [row for name in specs for row in selected[name]]
+    flattened.sort(key=candidate_rank)
+    unique = []
+    seen_ids = set()
+    seen_content = set()
+    seen_test_prompts = set()
+    for row in flattened:
+        if row["id"] in seen_ids or row["_content_hash"] in seen_content:
+            continue
+        if row["split"] == "TEST":
+            prompt_hash = norm(row["prompt"])
+            if prompt_hash in seen_test_prompts:
+                continue
+            seen_test_prompts.add(prompt_hash)
+        seen_ids.add(row["id"])
+        seen_content.add(row["_content_hash"])
+        row.pop("_content_hash", None)
+        unique.append(row)
+    return unique
+
 
 def examples_tokens(rows, tok, ctx):
     out = []
@@ -195,7 +443,7 @@ def f1(a, b):
 
 def run(path, d, f, L, merges, epochs, lr, ctx=256, log=True):
     """Treino ATUAL do app: um passo AdamW por token-alvo, na ordem dos exemplos."""
-    rows = load(path)
+    rows = load(path, epochs=epochs, merges=merges)
     tr = [r for r in rows if r["split"] == "TRAIN"]; va = [r for r in rows if r["split"] == "VALIDATION"]; te = [r for r in rows if r["split"] == "TEST"]
     tok = BPE.train([r["prompt"] for r in tr] + [r["completion"] for r in tr], merges)
     model = KN(tok.vocab, d=d, H=4, f=f, L=L)

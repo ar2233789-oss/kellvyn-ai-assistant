@@ -1,21 +1,30 @@
 package com.kellvyn.assistant.neural
 
 import java.security.MessageDigest
+import java.util.Collections
+import java.util.Random
+import kotlin.math.PI
+import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.max
 
 internal data class KellvynMultiBlockTrainingConfig(
     val contextLength: Int = 256,
-    val embeddingSize: Int = 32,
+    val embeddingSize: Int = 64,
     val headCount: Int = 4,
-    val feedForwardSize: Int = 64,
-    val depth: Int = 2,
-    val seed: Long = 20261120L,
-    val maxMerges: Int = 64,
-    val epochsPerExample: Int = 1,
+    val feedForwardSize: Int = 128,
+    val depth: Int = 4,
+    val seed: Long = 7L,
+    val maxMerges: Int = 192,
+    val epochsPerExample: Int = 32,
     val learningRate: Float = 0.003f,
     val weightDecay: Float = 0.01f,
-    val maxTotalTrainingSteps: Long = 100_000L,
+    val maxTotalTrainingSteps: Long = 3_000_000L,
     /** Hard upper bound for estimated training working set before any model weights are allocated. */
-    val maxTrainingWorkingSetBytes: Long = 128L * 1024L * 1024L
+    val maxTrainingWorkingSetBytes: Long = 128L * 1024L * 1024L,
+    val batchSize: Int = 4,
+    val shuffleSeed: Long = 11L,
+    val learningRateSchedule: String = "WARMUP_COSINE"
 ) {
     init {
         require(contextLength in 1..2048)
@@ -29,8 +38,10 @@ internal data class KellvynMultiBlockTrainingConfig(
         require(epochsPerExample in 1..10_000)
         require(learningRate.isFinite() && learningRate in 0.000001f..0.05f)
         require(weightDecay.isFinite() && weightDecay in 0.0f..0.1f)
-        require(maxTotalTrainingSteps in 1..1_000_000L)
+        require(maxTotalTrainingSteps in 1..3_000_000L)
         require(maxTrainingWorkingSetBytes in 16L * 1024L * 1024L..1024L * 1024L * 1024L)
+        require(batchSize in 1..64)
+        require(learningRateSchedule in setOf("CONSTANT", "WARMUP_COSINE"))
     }
 
     companion object {
@@ -74,7 +85,10 @@ internal data class KellvynMultiBlockTrainingManifest(
     val finalValidationLoss: Double,
     val heldOutTestLoss: Double,
     val totalTrainingSteps: Long,
-    val vocabularySize: Int
+    val vocabularySize: Int,
+    val batchSize: Int = 1,
+    val shuffleSeed: Long = 0L,
+    val learningRateSchedule: String = "CONSTANT"
 ) {
     init {
         require(createdAtMillis > 0L)
@@ -85,6 +99,8 @@ internal data class KellvynMultiBlockTrainingManifest(
         require(heldOutTestLoss.isFinite() && heldOutTestLoss > 0.0)
         require(totalTrainingSteps > 0L)
         require(vocabularySize >= 256)
+        require(batchSize in 1..64)
+        require(learningRateSchedule in setOf("CONSTANT", "WARMUP_COSINE"))
     }
 }
 
@@ -105,7 +121,7 @@ internal data class KellvynRestoredMultiBlockBundle(
  * BPE is trained only on TRAIN. Validation/test never update parameters.
  */
 internal object KellvynMultiBlockTrainingPipeline {
-    private const val MAX_EXAMPLES = 1_000
+    private const val MAX_EXAMPLES = 1_500
     private const val MAX_EXAMPLE_BYTES = 65_536
     private const val MAX_TOTAL_BYTES = 500_000L
     private const val MAX_STEPS_PER_EXAMPLE = 50_000L
@@ -230,16 +246,70 @@ internal object KellvynMultiBlockTrainingPipeline {
         }
 
         val initialValidationLoss = meanCompletionLoss(validationEncoded)
-        for (example in trainEncoded) {
+        fun fitsOneSequence(example: EncodedExample): Boolean =
+            example.prompt.size.toLong() + example.completion.size.toLong() - 1L <=
+                config.contextLength.toLong()
+
+        // Precompute deterministic per-epoch order so warmup/cosine knows the exact
+        // optimizer-update count before the first weight is changed.
+        val shuffleRandom = Random(config.shuffleSeed)
+        val epochOrders = List(config.epochsPerExample) {
+            trainEncoded.indices.toMutableList().also { Collections.shuffle(it, shuffleRandom) }
+        }
+        val optimizerUpdates = epochOrders.sumOf { order ->
+            order.chunked(config.batchSize).sumOf { indices ->
+                val batch = indices.map(trainEncoded::get)
+                if (batch.all(::fitsOneSequence)) {
+                    1L
+                } else {
+                    batch.sumOf { example ->
+                        if (fitsOneSequence(example)) 1L else example.completion.size.toLong()
+                    }
+                }
+            }
+        }
+        require(optimizerUpdates > 0L)
+        var optimizerStep = 0L
+
+        for (order in epochOrders) {
             cancellationCheck()
-            model.trainCompletion(
-                promptTokenIds = example.prompt,
-                completionTokenIds = example.completion,
-                epochs = config.epochsPerExample,
-                learningRate = config.learningRate,
-                weightDecay = config.weightDecay,
-                cancellationCheck = cancellationCheck
-            )
+            for (indices in order.chunked(config.batchSize)) {
+                cancellationCheck()
+                val batch = indices.map(trainEncoded::get)
+                if (batch.all(::fitsOneSequence)) {
+                    val learningRate = scheduledLearningRate(
+                        config, optimizerStep, optimizerUpdates
+                    )
+                    model.trainCompletionSequenceBatch(
+                        examples = batch.map { it.prompt to it.completion },
+                        learningRate = learningRate,
+                        weightDecay = config.weightDecay,
+                        cancellationCheck = cancellationCheck
+                    )
+                    optimizerStep += 1L
+                } else {
+                    // Preserve every long completion via the bounded rolling-context path.
+                    // Samples that fit remain single-update teacher-forced examples.
+                    for (example in batch) {
+                        cancellationCheck()
+                        val learningRate = scheduledLearningRate(
+                            config, optimizerStep, optimizerUpdates
+                        )
+                        val stepsBefore = model.trainingSteps
+                        model.trainCompletionSequenceEpoch(
+                            promptTokenIds = example.prompt,
+                            completionTokenIds = example.completion,
+                            learningRate = learningRate,
+                            weightDecay = config.weightDecay,
+                            cancellationCheck = cancellationCheck
+                        )
+                        optimizerStep += model.trainingSteps - stepsBefore
+                    }
+                }
+            }
+        }
+        check(optimizerStep == optimizerUpdates) {
+            "Contagem de updates KN-004 divergiu: esperado=$optimizerUpdates, real=$optimizerStep."
         }
         cancellationCheck()
         val finalValidationLoss = meanCompletionLoss(validationEncoded)
@@ -274,9 +344,32 @@ internal object KellvynMultiBlockTrainingPipeline {
             finalValidationLoss = finalValidationLoss,
             heldOutTestLoss = heldOutTestLoss,
             totalTrainingSteps = model.trainingSteps,
-            vocabularySize = tokenizer.vocabularySize
+            vocabularySize = tokenizer.vocabularySize,
+            batchSize = config.batchSize,
+            shuffleSeed = config.shuffleSeed,
+            learningRateSchedule = config.learningRateSchedule
         )
         return KellvynMultiBlockTrainingResult(tokenizer, model, manifest)
+    }
+
+    internal fun scheduledLearningRate(
+        config: KellvynMultiBlockTrainingConfig,
+        step: Long,
+        totalSteps: Long
+    ): Float {
+        require(totalSteps > 0L && step in 0 until totalSteps)
+        if (config.learningRateSchedule == "CONSTANT") return config.learningRate
+        val warmupSteps = max(1L, ceil(totalSteps.toDouble() * 0.05).toLong())
+        if (step < warmupSteps) {
+            return config.learningRate * ((step + 1L).toFloat() / warmupSteps.toFloat())
+        }
+        // There are (totalSteps - warmupSteps) decay updates, hence one fewer
+        // interval between the first full-rate point and the final floor point.
+        val decayIntervals = max(1L, totalSteps - warmupSteps - 1L)
+        val progress = ((step - warmupSteps).toDouble() / decayIntervals.toDouble())
+            .coerceIn(0.0, 1.0)
+        val cosineFactor = 0.1 + 0.9 * 0.5 * (1.0 + cos(PI * progress))
+        return (config.learningRate.toDouble() * cosineFactor).toFloat()
     }
 
     private fun sha256(text: String): String =

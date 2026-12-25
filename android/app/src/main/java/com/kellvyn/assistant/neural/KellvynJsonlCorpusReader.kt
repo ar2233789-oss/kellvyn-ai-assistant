@@ -5,6 +5,9 @@ import java.io.InputStreamReader
 import java.io.PushbackReader
 import java.security.DigestInputStream
 import java.security.MessageDigest
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
+import java.nio.charset.StandardCharsets
 import java.util.PriorityQueue
 
 /**
@@ -12,13 +15,17 @@ import java.util.PriorityQueue
  *
  * Input contract: one JSON object per line with exactly these string fields:
  * id, prompt, completion, permission, licenseId, sourceReference, rightsEvidence.
- * The source does not choose TRAIN/VALIDATION/TEST; the split is assigned deterministically
- * from the normalized prompt so duplicate prompts cannot be separated across partitions.
+ * The source does not choose TRAIN/VALIDATION/TEST. Versioned corpus IDs encode phrase families.
+ * The v4 policy holds out two families per intent for TEST and one for VALIDATION; the rest is TRAIN.
+ * Every held-out family contributes one deterministic representative record to its partition.
  *
  * The reader scans the whole file but retains only a bounded, deterministic sample. It never
  * logs raw records and does not close the caller-owned InputStream.
  */
 internal object KellvynJsonlCorpusReader {
+    /** Fixed family-split salt; independent from the neural weight initialization seed (7). */
+    internal const val FAMILY_SPLIT_SEED: Long = 64L
+
     data class LicenseCount(
         val licenseId: String,
         val records: Long
@@ -82,6 +89,7 @@ internal object KellvynJsonlCorpusReader {
 
     private data class Candidate(
         val rank: String,
+        val familyKey: String,
         val promptHash: String,
         val contentHash: String,
         val retainedBytes: Long,
@@ -100,10 +108,12 @@ internal object KellvynJsonlCorpusReader {
         val byteBudget: Long,
         val targetBudget: Long = Long.MAX_VALUE,
         val tokenizerTrainingBudget: Long = Long.MAX_VALUE,
+        val uniqueByFamily: Boolean = false,
         val queue: PriorityQueue<Candidate> = PriorityQueue(
             16,
             Comparator { left, right -> right.rank.compareTo(left.rank) }
         ),
+        val familyCandidates: MutableMap<String, Candidate> = linkedMapOf(),
         var retainedBytes: Long = 0L,
         var targetTokens: Long = 0L,
         var tokenizerTrainingBytes: Long = 0L
@@ -112,8 +122,8 @@ internal object KellvynJsonlCorpusReader {
     fun read(
         input: InputStream,
         config: KellvynMultiBlockTrainingConfig = KellvynMultiBlockTrainingConfig(),
-        samplingSeed: Long = config.seed,
-        maxExamples: Int = 1_000,
+        samplingSeed: Long = FAMILY_SPLIT_SEED,
+        maxExamples: Int = 1_440,
         maxRetainedUtf8Bytes: Long = 480_000L,
         maxSourceUtf8Bytes: Long = 512L * 1024L * 1024L,
         maxLines: Long = 10_000_000L,
@@ -122,7 +132,7 @@ internal object KellvynJsonlCorpusReader {
         minimumTestExamples: Int = KellvynNeuralBehaviorBenchmark.MINIMUM_EXAMPLES,
         cancellationCheck: () -> Unit = {}
     ): Selection {
-        require(maxExamples in 3..1_000)
+        require(maxExamples in 3..1_500)
         require(maxExamples >= minimumTrainExamples + minimumValidationExamples + minimumTestExamples)
         require(maxRetainedUtf8Bytes in 1L..500_000L)
         require(maxSourceUtf8Bytes in 1L..(2L * 1024L * 1024L * 1024L))
@@ -178,11 +188,13 @@ internal object KellvynJsonlCorpusReader {
             ),
             KellvynTrainingSplit.VALIDATION to Bucket(
                 quota = validationQuota,
-                byteBudget = validationBytes
+                byteBudget = validationBytes,
+                uniqueByFamily = true
             ),
             KellvynTrainingSplit.TEST to Bucket(
                 quota = testQuota,
-                byteBudget = testBytes
+                byteBudget = testBytes,
+                uniqueByFamily = true
             )
         )
 
@@ -240,8 +252,11 @@ internal object KellvynJsonlCorpusReader {
                 val sourceReference = fields.getValue("sourceReference")
                 val rightsEvidence = fields.getValue("rightsEvidence")
 
+                val completionForSensitivityScan =
+                    decodeProtocolCompletionForSensitivityScan(completion) ?: completion
                 val allText = listOf(
-                    id, prompt, completion, permission.name, licenseId, sourceReference, rightsEvidence
+                    id, prompt, completionForSensitivityScan, permission.name,
+                    licenseId, sourceReference, rightsEvidence
                 )
                 if (allText.any { KellvynTrainingInputGuard.containsSensitiveMaterial(it) }) {
                     sensitiveRecords++
@@ -276,7 +291,7 @@ internal object KellvynJsonlCorpusReader {
                     id = id,
                     prompt = prompt,
                     completion = completion,
-                    split = splitFor(prompt, samplingSeed),
+                    split = splitFor(id, prompt, samplingSeed),
                     provenance = provenance
                 )
             } catch (_: IllegalArgumentException) {
@@ -326,6 +341,7 @@ internal object KellvynJsonlCorpusReader {
             val rank = sha256("$samplingSeed\u0000${record.id}\u0000$contentHash")
             val candidate = Candidate(
                 rank = rank,
+                familyKey = phraseFamilyKey(record.id, record.prompt),
                 promptHash = promptHash,
                 contentHash = contentHash,
                 retainedBytes = retainedBytes,
@@ -474,6 +490,18 @@ internal object KellvynJsonlCorpusReader {
             candidate.tokenizerTrainingBytes > bucket.tokenizerTrainingBudget
         ) return
 
+        if (bucket.uniqueByFamily) {
+            val previous = bucket.familyCandidates[candidate.familyKey]
+            if (previous != null && previous.rank <= candidate.rank) return
+            if (previous != null) {
+                bucket.queue.remove(previous)
+                bucket.retainedBytes -= previous.retainedBytes
+                bucket.targetTokens -= previous.targetTokenUpperBound
+                bucket.tokenizerTrainingBytes -= previous.tokenizerTrainingBytes
+            }
+            bucket.familyCandidates[candidate.familyKey] = candidate
+        }
+
         bucket.queue += candidate
         bucket.retainedBytes += candidate.retainedBytes
         bucket.targetTokens += candidate.targetTokenUpperBound
@@ -486,6 +514,9 @@ internal object KellvynJsonlCorpusReader {
             bucket.tokenizerTrainingBytes > bucket.tokenizerTrainingBudget
         ) {
             val removed = bucket.queue.remove()
+            if (bucket.uniqueByFamily && bucket.familyCandidates[removed.familyKey] == removed) {
+                bucket.familyCandidates.remove(removed.familyKey)
+            }
             bucket.retainedBytes -= removed.retainedBytes
             bucket.targetTokens -= removed.targetTokenUpperBound
             bucket.tokenizerTrainingBytes -= removed.tokenizerTrainingBytes
@@ -548,14 +579,140 @@ internal object KellvynJsonlCorpusReader {
         }
     }
 
-    private fun splitFor(prompt: String, seed: Long): KellvynTrainingSplit {
-        val hash = sha256("$seed\u0000${normalizePrompt(prompt)}")
+    /**
+     * KELLVYN/1 payloads encode user-visible text as hex. Scan decoded meaning rather than
+     * the hex alphabet: a byte sequence may coincidentally resemble a Brazilian phone number.
+     * Every payload field is still decoded with strict UTF-8, so encoded secrets/PII remain
+     * visible to the same conservative guard. Malformed envelopes fall back to the raw scan.
+     */
+    private fun decodeProtocolCompletionForSensitivityScan(completion: String): String? {
+        val normalized = completion.replace("\r\n", "\n")
+        val lines = normalized.split('\n')
+        if (lines.size < 4 || lines.first() != "KELLVYN/1" || lines.last() != "END") {
+            return null
+        }
+
+        val decoded = StringBuilder(completion.length)
+        var decodedPayloadFields = 0
+        for (lineIndex in lines.indices) {
+            val line = lines[lineIndex]
+            val fields = line.split('\t')
+            for (fieldIndex in fields.indices) {
+                val field = fields[fieldIndex]
+                val isPayloadField = lineIndex in 2 until lines.lastIndex &&
+                    fieldIndex > 0 &&
+                    field.length >= 2 &&
+                    field.length % 2 == 0 &&
+                    field.all { character ->
+                        character in '0'..'9' || character in 'a'..'f' || character in 'A'..'F'
+                    }
+
+                if (isPayloadField) {
+                    val bytes = ByteArray(field.length / 2)
+                    for (byteIndex in bytes.indices) {
+                        val start = byteIndex * 2
+                        bytes[byteIndex] = field.substring(start, start + 2).toInt(16).toByte()
+                    }
+                    val decodedField = try {
+                        StandardCharsets.UTF_8.newDecoder()
+                            .onMalformedInput(CodingErrorAction.REPORT)
+                            .onUnmappableCharacter(CodingErrorAction.REPORT)
+                            .decode(ByteBuffer.wrap(bytes))
+                            .toString()
+                    } catch (_: Exception) {
+                        return null
+                    }
+                    decoded.append(decodedField)
+                    decodedPayloadFields++
+                } else {
+                    decoded.append(field)
+                }
+                decoded.append('\n')
+            }
+        }
+        return decoded.toString().takeIf { decodedPayloadFields > 0 }
+    }
+
+    private fun splitFor(
+        id: String,
+        prompt: String,
+        seed: Long
+    ): KellvynTrainingSplit {
+        val idParts = id.split('_')
+        val isVersionFourFamilyId =
+            idParts.size >= 5 &&
+                idParts[0] == "kn004v4" &&
+                idParts[idParts.lastIndex - 2].matches(Regex("\\d{2}")) &&
+                idParts[idParts.lastIndex - 1].matches(Regex("\\d{2}")) &&
+                idParts.last().matches(Regex("\\d{2}"))
+        if (isVersionFourFamilyId) {
+            val familyCount = idParts[idParts.lastIndex - 2].toInt()
+            val familyIndex = idParts[idParts.lastIndex - 1].toInt()
+            val intent = idParts.subList(1, idParts.lastIndex - 2).joinToString("_")
+            if (familyCount >= 4 && familyIndex in 0 until familyCount && intent.isNotBlank()) {
+                val familyOrder = (0 until familyCount).sortedBy { familyIndexCandidate ->
+                    sha256("$seed\u0000$intent\u0000" + familyIndexCandidate.toString().padStart(2, '0'))
+                }
+                val familyRank = familyOrder.indexOf(familyIndex)
+                return when {
+                    familyRank < 2 -> KellvynTrainingSplit.TEST
+                    familyRank == 2 -> KellvynTrainingSplit.VALIDATION
+                    else -> KellvynTrainingSplit.TRAIN
+                }
+            }
+        }
+
+        val isVersionThreeFamilyId =
+            idParts.size >= 5 &&
+                idParts[0] == "kn004v3" &&
+                idParts[idParts.lastIndex - 2].matches(Regex("\\d{2}")) &&
+                idParts[idParts.lastIndex - 1].matches(Regex("\\d{2}")) &&
+                idParts.last().matches(Regex("\\d{2}"))
+        if (isVersionThreeFamilyId) {
+            val familyCount = idParts[idParts.lastIndex - 2].toInt()
+            val familyIndex = idParts[idParts.lastIndex - 1].toInt()
+            val intent = idParts.subList(1, idParts.lastIndex - 2).joinToString("_")
+            if (familyCount >= 3 && familyIndex in 0 until familyCount && intent.isNotBlank()) {
+                val familyOrder = (0 until familyCount).sortedBy { familyIndexCandidate ->
+                    sha256("$seed\\u0000$intent\\u0000" + familyIndexCandidate.toString().padStart(2, '0'))
+                }
+                val familyRank = familyOrder.indexOf(familyIndex)
+                val heldOutFamilies = maxOf(1, familyCount / 10)
+                return when {
+                    familyRank < heldOutFamilies -> KellvynTrainingSplit.TEST
+                    familyRank < 2 * heldOutFamilies -> KellvynTrainingSplit.VALIDATION
+                    else -> KellvynTrainingSplit.TRAIN
+                }
+            }
+        }
+
+        // v2 IDs and owner-provided corpora remain supported.
+        val isVersionTwoFamilyId =
+            idParts.size >= 4 &&
+                idParts[0] == "kn004v2" &&
+                idParts[idParts.lastIndex - 1].matches(Regex("\\d{2}")) &&
+                idParts.last().matches(Regex("\\d{2}"))
+        val familyKey = if (isVersionTwoFamilyId) {
+            id.substringBeforeLast('_')
+        } else {
+            normalizePrompt(prompt)
+        }
+        val hash = sha256("$seed\\u0000$familyKey")
         val shard = hash.substring(0, 8).toLong(16) % 100L
         return when {
             shard < 80L -> KellvynTrainingSplit.TRAIN
             shard < 90L -> KellvynTrainingSplit.VALIDATION
             else -> KellvynTrainingSplit.TEST
         }
+    }
+
+    private fun phraseFamilyKey(id: String, prompt: String): String {
+        val parts = id.split('_')
+        val versioned = parts.size >= 4 &&
+            parts[0] in setOf("kn004v2", "kn004v3", "kn004v4") &&
+            parts[parts.lastIndex - 1].matches(Regex("\\d{2}")) &&
+            parts.last().matches(Regex("\\d{2}"))
+        return if (versioned) id.substringBeforeLast('_') else normalizePrompt(prompt)
     }
 
     private fun normalizePrompt(value: String): String =
@@ -614,7 +771,7 @@ internal object KellvynJsonlCorpusReader {
     }
 
     private const val MAX_LICENSE_SUMMARY_ENTRIES = 32
-    private const val SPLIT_POLICY_VERSION = "sha256-normalized-prompt-80-10-10-v1"
+    private const val SPLIT_POLICY_VERSION = "sha256-kn004v4-intent-two-test-one-validation-seed64-nul-v6"
     private const val MAX_JSONL_LINE_CHARS = 500_000
     private const val MAX_EXAMPLE_BYTES = 65_536
     private const val BASE_VOCABULARY_SIZE = 256

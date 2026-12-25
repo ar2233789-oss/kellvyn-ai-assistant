@@ -7,9 +7,20 @@ Verificação matemática:  python3 sim_tf.py --check
   - perda de uma passada == média das perdas por token do treino atual (devem ser iguais)
 Treino:                  python3 sim_tf.py --epochs 50 --merges 192
 """
-import math, time, sys, argparse, random
+import math, time, sys, argparse
 import numpy as np
 from sim_kn004 import *
+
+def scheduled_learning_rate(learning_rate, step, total_steps):
+    warmup_steps = max(1, math.ceil(total_steps * 0.05))
+    if step < warmup_steps:
+        return learning_rate * (step + 1) / warmup_steps
+    decay_intervals = max(1, total_steps - warmup_steps - 1)
+    progress = (step - warmup_steps) / decay_intervals
+    progress = min(1.0, max(0.0, progress))
+    factor = 0.1 + 0.9 * 0.5 * (1.0 + math.cos(math.pi * progress))
+    return learning_rate * factor
+
 
 class KNTF(KN):
     def loss_grad_tf(self, ids, n_prompt):
@@ -62,13 +73,26 @@ def tf_check():
     m2 = KNTF(V=20, d=8, H=2, f=12, L=2, seed=3); per = []
     for i in range(npmt, len(ids)):
         l, _ = m2.loss_grad(ids[:i], ids[i]); per.append(l)
+    kotlin_initialization_check()
+    shuffled = list(range(10))
+    JavaRandom(11).shuffle(shuffled)
+    assert shuffled == [1, 5, 4, 0, 6, 7, 9, 3, 2, 8]
+    assert abs(scheduled_learning_rate(0.003, 0, 100) - 0.0006) < 1.0e-12
+    assert abs(scheduled_learning_rate(0.003, 4, 100) - 0.003) < 1.0e-12
+    assert abs(scheduled_learning_rate(0.003, 99, 100) - 0.0003) < 1.0e-12
     return worst, abs(np.mean(per) - loss)
 
-def fit(tr, d, f, L, merges, epochs, lr=0.003, batch=8, seed=11, ctx=256, log=None):
-    """Treina com teacher forcing; devolve (modelo, tokenizer)."""
+def fit(tr, d, f, L, merges, epochs, lr=0.003, batch=8, seed=11, ctx=256, log=None, validation=None):
+    """Treina com teacher forcing; devolve modelo, tokenizer e loss inicial de validação."""
     tok = BPE.train([r["prompt"] for r in tr] + [r["completion"] for r in tr], merges)
-    m = KNTF(tok.vocab, d=d, H=4, f=f, L=L); X = examples_tokens(tr, tok, ctx); rng = random.Random(seed)
-    nb = math.ceil(len(X) / batch); total = nb * epochs; step = 0; warm = max(1, int(0.05 * total)); t0 = time.time()
+    m = KNTF(tok.vocab, d=d, H=4, f=f, L=L)
+    X = examples_tokens(tr, tok, ctx)
+    rng = JavaRandom(seed)
+    initial_validation_loss = (
+        mean_loss(m, examples_tokens(validation, tok, ctx), ctx)
+        if validation is not None else None
+    )
+    nb = math.ceil(len(X) / batch); total = nb * epochs; step = 0; t0 = time.time()
     for ep in range(epochs):
         order = list(range(len(X))); rng.shuffle(order); eloss = 0.0
         for b in range(nb):
@@ -79,11 +103,11 @@ def fit(tr, d, f, L, merges, epochs, lr=0.003, batch=8, seed=11, ctx=256, log=No
                 else:
                     for k in acc: acc[k] += G[k]
             for k in acc: acc[k] /= len(idx)
-            lr_t = lr * (step + 1) / warm if step < warm else lr * (0.1 + 0.9 * 0.5 * (1 + math.cos(math.pi * (step - warm) / max(1, total - warm))))
+            lr_t = scheduled_learning_rate(lr, step, total)
             m.step(acc, lr=lr_t); step += 1; eloss += bl / len(idx)
         if log and ((ep + 1) % max(1, epochs // 6) == 0 or ep == epochs - 1):
             print(f"  época {ep+1}/{epochs} perda treino={eloss/nb:.3f} | {time.time()-t0:.0f}s", flush=True)
-    return m, tok
+    return m, tok, initial_validation_loss
 
 def evaluate(m, tok, rows, ctx=256):
     em = 0; f1s = 0.0
@@ -92,15 +116,34 @@ def evaluate(m, tok, rows, ctx=256):
     return em / len(rows), f1s / len(rows)
 
 def run_tf(path, d, f, L, merges, epochs, lr, batch, ctx=256):
-    rows = load(path)
+    rows = load(path, epochs=epochs, merges=merges)
     tr = [r for r in rows if r["split"] == "TRAIN"]; va = [r for r in rows if r["split"] == "VALIDATION"]; te = [r for r in rows if r["split"] == "TEST"]
     print(f"TF d={d} f={f} L={L} merges={merges} epochs={epochs} batch={batch} lr={lr} | treino={len(tr)} val={len(va)} teste={len(te)}", flush=True)
-    t0 = time.time(); m, tok = fit(tr, d, f, L, merges, epochs, lr, batch, ctx=ctx, log=True)
+    if any(row.get("id", "").startswith("kn004v4_") for row in rows):
+        def intent_of(row):
+            parts = row["id"].split("_")
+            return "_".join(parts[1:-3])
+        for name, partition in (("TRAIN", tr), ("VALIDATION", va), ("TEST", te)):
+            represented = {intent_of(row) for row in partition}
+            if len(represented) != 48:
+                raise AssertionError(
+                    f"Kotlin selector parity: {name} represents {len(represented)} of 48 intents"
+                )
+        minimum_train = 700 if epochs == 40 else 100
+        if not (minimum_train <= len(tr) <= 800 and len(va) == 48 and len(te) == 96):
+            raise AssertionError(
+                f"Kotlin selector parity failed for epochs={epochs}: expected TRAIN "
+                f"{minimum_train}..800, VALIDATION 48, TEST 96; "
+                f"got {len(tr)}/{len(va)}/{len(te)}"
+            )
+    t0 = time.time()
+    m, tok, v0 = fit(tr, d, f, L, merges, epochs, lr, batch, ctx=ctx, log=True, validation=va)
     Xva, Xte = examples_tokens(va, tok, ctx), examples_tokens(te, tok, ctx)
     v1, t1 = mean_loss(m, Xva, ctx), mean_loss(m, Xte, ctx); base = math.log(tok.vocab)
     em, f1s = evaluate(m, tok, te, ctx)
-    gate_num = v1 < 0.9 * base and abs(t1 - v1) <= 0.5; gate_beh = len(te) >= 20 and em >= 0.6 and f1s >= 0.8
-    print(f"  V={tok.vocab} params={m.nparams():,} | perda val={v1:.3f} teste={t1:.3f} | ln(V)={base:.3f} | portão numérico: {'PASSA' if gate_num else 'FALHA'}")
+    gate_num = v1 < 0.9 * base and v1 <= 0.95 * v0 and abs(t1 - v1) <= 0.5
+    gate_beh = len(te) >= 20 and em >= 0.6 and f1s >= 0.8
+    print(f"  V={tok.vocab} params={m.nparams():,} | val inicial={v0:.3f} final={v1:.3f} teste={t1:.3f} | ln(V)={base:.3f} | portão numérico: {'PASSA' if gate_num else 'FALHA'}")
     print(f"  TEST n={len(te)}: acerto exato={em:.1%} F1={f1s:.3f} | portão comportamental: {'PASSA' if gate_beh else 'FALHA'} | total {time.time()-t0:.0f}s")
 
 if __name__ == "__main__":
