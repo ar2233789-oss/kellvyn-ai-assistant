@@ -280,7 +280,7 @@ internal object KellvynMultiBlockDecisionDecoder {
     fun decode(output: String): KellvynModelDecision {
         val normalized = output.trim()
         require(normalized.isNotEmpty()) { "A saída neural KN-004 está vazia." }
-        require(normalized.startsWith("KELLVYN/1\\n")) {
+        require(normalized.startsWith("KELLVYN/1\n")) {
             "A saída neural KN-004 não respeita o protocolo KELLVYN/1."
         }
         val decision = when (val parsed = KellvynDecisionProtocol.parse(normalized)) {
