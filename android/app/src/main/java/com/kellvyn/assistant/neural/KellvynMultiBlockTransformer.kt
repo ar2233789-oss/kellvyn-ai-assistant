@@ -1156,7 +1156,7 @@ internal class KellvynMultiBlockTransformer private constructor(
      */
     internal inner class GenerationSession internal constructor(
         prefixTokenIds: IntArray,
-        private val copyFrom: GenerationSession? = null
+        copyFrom: GenerationSession? = null
     ) {
         private val outputTokens = ArrayList<Int>(prefixTokenIds.size + 64)
         private val contextTokens = ArrayList<Int>(config.contextLength)
