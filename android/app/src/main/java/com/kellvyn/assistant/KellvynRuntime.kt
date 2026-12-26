@@ -386,6 +386,15 @@ internal class KellvynRuntime(context: Context) {
                                 "Checkpoint de recuperação salvo."
                         )
                     }
+                    epochProgressCallback = { completed, total, updates, samplingProbability ->
+                        val percent = (completed * 100 / total).coerceIn(0, 100)
+                        onProgress?.invoke(
+                            "KN-004 em treinamento: época ${completed}/${total} (${percent}%); " +
+                                "updates=${updates}; exposição às próprias previsões=" +
+                                "${"%.0f".format(Locale.US, samplingProbability * 100.0)}%. " +
+                                "O checkpoint de recuperação é salvo nos marcos do treino."
+                        )
+                    }
                 )
                 candidate to (resumeCandidate != null)
             }
