@@ -17,7 +17,7 @@ import java.util.PriorityQueue
  * id, prompt, completion, permission, licenseId, sourceReference, rightsEvidence.
  * The source does not choose TRAIN/VALIDATION/TEST. Versioned corpus IDs encode phrase families.
  * The v4 policy holds out two families per intent for TEST and one for VALIDATION; the rest is TRAIN.
- * Every held-out family contributes one deterministic representative record to its partition.
+ * Every original variant in each held-out family is retained in its partition.
  *
  * The reader scans the whole file but retains only a bounded, deterministic sample. It never
  * logs raw records and does not close the caller-owned InputStream.
@@ -123,7 +123,7 @@ internal object KellvynJsonlCorpusReader {
         input: InputStream,
         config: KellvynMultiBlockTrainingConfig = KellvynMultiBlockTrainingConfig(),
         samplingSeed: Long = FAMILY_SPLIT_SEED,
-        maxExamples: Int = 1_000,
+        maxExamples: Int = 1_500,
         maxRetainedUtf8Bytes: Long = 480_000L,
         maxSourceUtf8Bytes: Long = 512L * 1024L * 1024L,
         maxLines: Long = 10_000_000L,
@@ -132,22 +132,22 @@ internal object KellvynJsonlCorpusReader {
         minimumTestExamples: Int = KellvynNeuralBehaviorBenchmark.MINIMUM_EXAMPLES,
         cancellationCheck: () -> Unit = {}
     ): Selection {
-        require(maxExamples in 3..1_000)
+        require(maxExamples in 3..1_500)
         require(maxExamples >= minimumTrainExamples + minimumValidationExamples + minimumTestExamples)
         require(maxRetainedUtf8Bytes in 1L..500_000L)
         require(maxSourceUtf8Bytes in 1L..(2L * 1024L * 1024L * 1024L))
         require(maxLines > 0L)
         require(minimumTrainExamples > 0 && minimumValidationExamples > 0 && minimumTestExamples > 0)
 
-        val trainQuota = maxExamples * 80 / 100
-        val validationQuota = maxExamples * 10 / 100
+        val trainQuota = maxExamples * 65 / 100
+        val validationQuota = maxExamples * 15 / 100
         val testQuota = maxExamples - trainQuota - validationQuota
         require(trainQuota >= minimumTrainExamples)
         require(validationQuota >= minimumValidationExamples)
         require(testQuota >= minimumTestExamples)
 
-        val validationBytes = maxRetainedUtf8Bytes / 6L
-        val testBytes = maxRetainedUtf8Bytes / 6L
+        val validationBytes = maxRetainedUtf8Bytes / 5L
+        val testBytes = maxRetainedUtf8Bytes / 5L
         val trainBytes = maxRetainedUtf8Bytes - validationBytes - testBytes
         val trainTargetBudget = config.maxTotalTrainingSteps / config.epochsPerExample.toLong()
         val tokenizerTrainingBudget = if (config.maxMerges == 0) {
@@ -189,12 +189,12 @@ internal object KellvynJsonlCorpusReader {
             KellvynTrainingSplit.VALIDATION to Bucket(
                 quota = validationQuota,
                 byteBudget = validationBytes,
-                uniqueByFamily = true
+                uniqueByFamily = false
             ),
             KellvynTrainingSplit.TEST to Bucket(
                 quota = testQuota,
                 byteBudget = testBytes,
-                uniqueByFamily = true
+                uniqueByFamily = false
             )
         )
 
@@ -771,7 +771,7 @@ internal object KellvynJsonlCorpusReader {
     }
 
     private const val MAX_LICENSE_SUMMARY_ENTRIES = 32
-    private const val SPLIT_POLICY_VERSION = "sha256-kn004v4-intent-two-test-one-validation-seed64-nul-v6"
+    private const val SPLIT_POLICY_VERSION = "sha256-kn004v4-intent-all-heldout-variants-65-15-20-seed64-nul-v7"
     private const val MAX_JSONL_LINE_CHARS = 500_000
     private const val MAX_EXAMPLE_BYTES = 65_536
     private const val BASE_VOCABULARY_SIZE = 256
