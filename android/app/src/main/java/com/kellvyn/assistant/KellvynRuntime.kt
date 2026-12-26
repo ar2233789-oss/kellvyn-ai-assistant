@@ -21,6 +21,7 @@ import com.kellvyn.assistant.neural.KellvynMultiBlockTrainingConfig
 import com.kellvyn.assistant.neural.KellvynMultiBlockTrainingManifest
 import com.kellvyn.assistant.neural.KellvynMultiBlockTrainingPipeline
 import com.kellvyn.assistant.neural.KellvynMultiBlockTrainingQualityGate
+import com.kellvyn.assistant.neural.KellvynNeuralBehaviorBenchmark
 import com.kellvyn.assistant.neural.KellvynMultiBlockTransformer
 import com.kellvyn.assistant.neural.KellvynRestoredMultiBlockBundle
 import com.kellvyn.assistant.workspace.ProjectWorkspaceStore
