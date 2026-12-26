@@ -786,11 +786,15 @@ internal class KellvynRuntime(context: Context) {
         val safeDefault = KellvynMultiBlockInferenceEngine.Config(
             maxGenerationTokens = minOf(1_024, maxOf(256, contextLength * 2))
         )
+        // Once the joint KELLVYN/1 Transformer has passed both held-out gates, it owns
+        // every decision. The legacy closed-set head is retained only for restricted recovery
+        // when the protocol-capable Transformer is not yet approved.
+        val restrictedIntentHead = matchingHead.takeUnless { transformerApproved }
         return KellvynMultiBlockInferenceEngine(
             model = bundle.model,
             tokenizer = bundle.tokenizer,
             config = config ?: safeDefault,
-            intentHead = matchingHead,
+            intentHead = restrictedIntentHead,
             transformerFallbackEnabled = transformerApproved
         )
     }
