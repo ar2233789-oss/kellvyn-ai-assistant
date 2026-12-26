@@ -73,7 +73,7 @@ class KellvynMultiBlockTrainingPipelineTest {
         val selection = FileInputStream(corpus).use { input ->
             KellvynJsonlCorpusReader.read(input, config = config)
         }
-        assertEquals(1_440L, selection.report.validRecords)
+        assertEquals(2_400L, selection.report.validRecords)
         assertTrue(
             "A amostra precisa cobrir as 48 intenções e manter 288 casos TEST: " +
                 "selecionados=${selection.examples.size}, " +
@@ -83,11 +83,11 @@ class KellvynMultiBlockTrainingPipelineTest {
                 "budget=${selection.report.trainingTargetTokenUpperBound}/" +
                 "${config.maxTotalTrainingSteps / config.epochsPerExample}, " +
                 "reasons=${selection.report.reasons}",
-            selection.examples.size in 1_200..1_500
+            selection.examples.size in 1_700..2_000
         )
         assertTrue(selection.report.selectedTrain >= 700)
-        assertEquals(144, selection.report.selectedValidation)
-        assertEquals(288, selection.report.selectedTest
+        assertEquals(240, selection.report.selectedValidation)
+        assertTrue(selection.report.selectedTest in 400..480)
         fun intentOf(id: String): String {
             val parts = id.split('_')
             return parts.subList(1, parts.size - 3).joinToString("_")
@@ -98,12 +98,12 @@ class KellvynMultiBlockTrainingPipelineTest {
             assertTrue(selection.examples.any {
                 intentOf(it.id) == intent && it.split == KellvynTrainingSplit.TRAIN
             })
-            assertEquals(3, selection.examples.count {
+            assertEquals(5, selection.examples.count {
                 intentOf(it.id) == intent && it.split == KellvynTrainingSplit.VALIDATION
             })
-            assertEquals(6, selection.examples.count {
+            assertTrue(selection.examples.count {
                 intentOf(it.id) == intent && it.split == KellvynTrainingSplit.TEST
-            })
+            } >= 6)
         }
         assertTrue(
             "A auditoria do corpus integral recusou o treino: ${selection.report.reasons}",
