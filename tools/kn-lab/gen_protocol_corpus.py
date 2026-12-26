@@ -8,11 +8,11 @@ from pathlib import Path
 
 RIGHTS = "Exemplos sintéticos originais criados para o projeto Kellvyn; sem material de terceiros."
 TOOLS = {
-    "code_find_symbols": ("Busca definições Kotlin/Java por nome.", ["project_id", "query"]),
-    "code_find_references": ("Busca referências Kotlin/Java.", ["project_id", "identifier"]),
-    "code_file_outline": ("Lê a estrutura de um arquivo Kotlin/Java.", ["project_id", "path"]),
-    "automation_queue_status": ("Consulta a fila local.", []),
-    "automation_task_status": ("Consulta estado resumido de uma tarefa.", ["task_id"]),
+    "code_find_symbols": ("Busca definições Kotlin/Java por nome em um projeto privado, sem executar código.", ["project_id", "query"]),
+    "code_find_references": ("Busca chamadas e referências reconhecidas pelo indexador Kotlin/Java.", ["project_id", "identifier"]),
+    "code_file_outline": ("Retorna pacote, imports, declarações e referências reconhecidas de um arquivo Kotlin/Java.", ["project_id", "path"]),
+    "automation_queue_status": ("Consulta quantas tarefas locais estão aguardando execução ou liberação de recursos.", []),
+    "automation_task_status": ("Consulta estado, tentativas e resultado resumido de uma tarefa persistente sem revelar seu payload.", ["task_id"]),
 }
 FINAL = [
     ("greeting", "Responda a uma saudação de forma natural e breve.", "Olá! Estou aqui. Diga o que você precisa resolver."),
@@ -97,10 +97,16 @@ def make_prompt(question: str, tool_names: list[str]) -> str:
         "USER: " + " ".join(question.replace("\t", " ").splitlines()).strip(),
         "AVAILABLE_TOOLS:",
     ]
-    # Runtime receives the same bounded read-only allowlist for FINAL, CALL_TOOL and PLAN.
-    # The target decision, not a hidden change in available tools, determines what gets used.
-    for name, (description, args) in TOOLS.items():
-        lines.append("TOOL name=" + name + " risk=READ_ONLY args=" + (",".join(sorted(args)) if args else "none") + " description=" + description)
+    for name in tool_names:
+        if name not in TOOLS:
+            raise ValueError("unknown read-only tool: " + name)
+        _, args = TOOLS[name]
+        lines.append(
+            "TOOL name=" + name + " risk=READ_ONLY args=" +
+            (",".join(sorted(args)) if args else "none")
+        )
+    if not tool_names:
+        lines.append("none")
     lines.append("DECISION:")
     return "\n".join(lines)
 
@@ -134,9 +140,10 @@ def plan_wire(identifier: str, goal: str, first_tool: str, second_tool: str, fir
 
 def build() -> list[dict[str, str]]:
     cases = []
-    cases.extend(("final_" + ident, request, [], final_wire(answer)) for ident, request, answer in FINAL)
-    cases.extend(("call_" + ident, request, [tool], call_wire(tool, args)) for ident, request, tool, args in CALL)
-    cases.extend(("plan_" + ident, goal, [one, two], plan_wire(ident, goal, one, two, q1, q2)) for ident, goal, one, two, q1, q2 in PLAN)
+    available = list(TOOLS)
+    cases.extend(("final_" + ident, request, available, final_wire(answer)) for ident, request, answer in FINAL)
+    cases.extend(("call_" + ident, request, available, call_wire(tool, args)) for ident, request, tool, args in CALL)
+    cases.extend(("plan_" + ident, goal, available, plan_wire(ident, goal, one, two, q1, q2)) for ident, goal, one, two, q1, q2 in PLAN)
     if len(cases) != 48:
         raise RuntimeError("O corpus precisa ter exatamente 48 intenções.")
     rows, seen = [], set()

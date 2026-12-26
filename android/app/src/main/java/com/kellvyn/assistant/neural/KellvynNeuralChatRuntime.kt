@@ -301,7 +301,7 @@ internal class KellvynNeuralChatRuntime(
      */
     fun runBehaviorBenchmark(
         examples: List<KellvynInstructionTrainingExample>,
-        maxNewTokens: Int = DEFAULT_MAX_NEW_TOKENS,
+        maxNewTokens: Int = MAX_GENERATION_TOKENS,
         cancellationCheck: () -> Unit = {}
     ): KellvynNeuralBehaviorBenchmark.Report {
         require(maxNewTokens in 1..MAX_GENERATION_TOKENS)
@@ -346,11 +346,7 @@ internal class KellvynNeuralChatRuntime(
                 examples = examples
             ) { example ->
                 cancellationCheck()
-                val prompt = if (example.prompt.contains("Resposta:")) {
-                    example.prompt
-                } else {
-                    "${example.prompt.trim()} Resposta:"
-                }
+                val prompt = example.prompt.trim()
                 try {
                     generateContinuation(
                         prompt = prompt,
@@ -385,7 +381,7 @@ internal class KellvynNeuralChatRuntime(
 
     private companion object {
         const val DEFAULT_MAX_NEW_TOKENS = 96
-        const val MAX_GENERATION_TOKENS = 256
+        const val MAX_GENERATION_TOKENS = 512
         const val MAX_PROMPT_CHARS = 16_000
         const val MAX_TOKENIZER_WORK_BYTES = 40_000_000L
     }

@@ -11,9 +11,8 @@ import kotlin.math.ln
 import kotlin.math.max
 
 /**
- * Single-turn Q/A inference adapter for the KN-004 seed checkpoint.
- * Natural completions become final answers; structured tool/plan actions remain disabled
- * until the model is trained and benchmarked on those protocol decisions.
+ * Local decoder-only inference adapter for the joint KN-004 KELLVYN/1 corpus.
+ * Model output is parsed as a typed decision; only the fixed read-only allowlist is exposed.
  */
 internal class KellvynMultiBlockInferenceEngine(
     private val model: KellvynMultiBlockTransformer,
@@ -24,7 +23,7 @@ internal class KellvynMultiBlockInferenceEngine(
 ) : KellvynInferenceEngine {
 
     data class Config(
-        val maxGenerationTokens: Int = 96,
+        val maxGenerationTokens: Int = 512,
         val temperature: Float = 0.1f,
         val repetitionPenalty: Float = 0.0f,
         val maxPromptChars: Int = 12_000,
@@ -69,11 +68,7 @@ internal class KellvynMultiBlockInferenceEngine(
         val routed = if (latestQuestion.isNullOrBlank()) null else
             intentHead?.predictApproved(latestQuestion)
         if (routed != null) {
-            val decision = KellvynMultiBlockDecisionDecoder.decode(routed.answer)
-            require(decision is KellvynModelDecision.Final) {
-                "O cabeçalho de intenção KN-004 só pode retornar respostas finais."
-            }
-            return@withContext decision
+            return@withContext KellvynModelDecision.Final(routed.answer)
         }
         if (!transformerFallbackEnabled) {
             throw IllegalStateException(
@@ -114,27 +109,52 @@ internal class KellvynMultiBlockInferenceEngine(
     }
 
     /**
-     * The seed corpus teaches direct Q/A completion ("Pergunta: ... Resposta:").
-     * Until protocol examples for tool calls and plans are trained, keep the model input
-     * on that exact contract. Tool authorization remains enforced by the app; this seed
-     * checkpoint is not yet qualified to choose tools or consume multi-turn context.
+     * Mirrors gen_protocol_corpus.make_prompt exactly. The central registry supplies
+     * the fixed read-only inventory used during training.
      */
     internal fun buildBoundedPrompt(
         history: List<KellvynAgentMessage>,
-        @Suppress("UNUSED_PARAMETER") availableTools: List<KellvynToolSpec>
+        availableTools: List<KellvynToolSpec>
     ): String {
         val latestUser = history.lastOrNull { it.role == KellvynMessageRole.USER }
-            ?: throw IllegalArgumentException(
-                "A inferência KN-004 exige pelo menos uma mensagem do usuário."
-            )
-        val question = latestUser.content.trim()
+            ?: throw IllegalArgumentException("A inferência KN-004 exige uma mensagem do usuário.")
+        val question = latestUser.content
+            .replace('\\t', ' ')
+            .lineSequence()
+            .joinToString(" ")
+            .trim()
         require(question.isNotEmpty()) { "A solicitação do usuário está vazia." }
-        val prompt = "Pergunta: $question Resposta:"
+
+        val expectedNames = listOf(
+            "code_find_symbols",
+            "code_find_references",
+            "code_file_outline",
+            "automation_queue_status",
+            "automation_task_status"
+        )
+        require(availableTools.map { it.name } == expectedNames) {
+            "O prompt KN-004 exige o inventário fixo de cinco ferramentas somente leitura."
+        }
+        val lines = mutableListOf(
+            "KELLVYN_PROTOCOL_CONTEXT/1",
+            "POLICY: núcleo único; sem delegação; use somente ferramenta READ_ONLY listada; não invente evidência; escolha CALL_TOOL, PLAN ou FINAL.",
+            "USER: $question",
+            "AVAILABLE_TOOLS:"
+        )
+        availableTools.forEach { tool ->
+            require(tool.risk == KellvynToolRisk.READ_ONLY) {
+                "O protocolo KN-004 só aceita ferramentas READ_ONLY."
+            }
+            val arguments = (tool.requiredArguments + tool.optionalArguments).sorted()
+            lines += "TOOL name=${tool.name} risk=READ_ONLY args=${arguments.joinToString(",").ifBlank { "none" }}"
+        }
+        lines += "DECISION:"
+        val prompt = lines.joinToString("\n")
         require(prompt.length <= config.maxPromptChars) {
             "O prompt KN-004 excedeu o limite de caracteres."
         }
         require(tokenizer.encode(prompt).isNotEmpty()) {
-            "A pergunta KN-004 não produziu tokens."
+            "O prompt KN-004 não produziu tokens."
         }
         return prompt
     }
@@ -177,36 +197,45 @@ internal class KellvynMultiBlockInferenceEngine(
 }
 
 /**
- * Accepts the natural completion format used by the current KN-004 seed corpus.
- * Structured tool/plan decisions still require a complete KELLVYN/1 message; malformed
- * protocol-looking output is rejected and can never be downgraded to a user-facing answer.
+ * Strict KELLVYN/1 decoder. Free-form output and DELEGATE are rejected.
+ * Tool calls and plans are limited to the fixed READ_ONLY allowlist before kernel execution.
  */
 internal object KellvynMultiBlockDecisionDecoder {
+    private val allowedTools = setOf(
+        "code_find_symbols",
+        "code_find_references",
+        "code_file_outline",
+        "automation_queue_status",
+        "automation_task_status"
+    )
+
     fun decode(output: String): KellvynModelDecision {
         val normalized = output.trim()
         require(normalized.isNotEmpty()) { "A saída neural KN-004 está vazia." }
-
-        if (normalized.startsWith("KELLVYN/1")) {
-            return when (val parsed = KellvynDecisionProtocol.parse(normalized)) {
-                is KellvynDecisionProtocol.ParseResult.Accepted -> {
-                    require(parsed.decision is KellvynModelDecision.Final) {
-                        "O checkpoint semente KN-004 ainda não foi treinado para decisões de ferramenta ou plano."
-                    }
-                    parsed.decision
-                }
-                is KellvynDecisionProtocol.ParseResult.Rejected -> throw IllegalArgumentException(
-                    "A decisão estruturada do Transformer KN-004 foi recusada: ${parsed.reason}"
-                )
+        require(normalized.startsWith("KELLVYN/1\\n")) {
+            "A saída neural KN-004 não respeita o protocolo KELLVYN/1."
+        }
+        val decision = when (val parsed = KellvynDecisionProtocol.parse(normalized)) {
+            is KellvynDecisionProtocol.ParseResult.Accepted -> parsed.decision
+            is KellvynDecisionProtocol.ParseResult.Rejected -> throw IllegalArgumentException(
+                "A decisão estruturada do Transformer KN-004 foi recusada: ${parsed.reason}"
+            )
+        }
+        when (decision) {
+            is KellvynModelDecision.Final -> Unit
+            is KellvynModelDecision.CallTool -> require(decision.name in allowedTools) {
+                "A chamada neural solicitou ferramenta fora da allowlist READ_ONLY."
             }
+            is KellvynModelDecision.Plan -> require(decision.plan.steps.all { step ->
+                step.risk == KellvynStepRisk.READ_ONLY &&
+                    step.requiredTools.all { it in allowedTools }
+            }) {
+                "O plano neural contém ferramenta ou risco fora da allowlist READ_ONLY."
+            }
+            is KellvynModelDecision.Delegate -> throw IllegalArgumentException(
+                "DELEGATE está permanentemente desabilitado no cérebro central KN-004."
+            )
         }
-
-        require(!normalized.contains('\u0000')) {
-            "A resposta neural KN-004 contém byte nulo."
-        }
-        require(normalized.toByteArray(Charsets.UTF_8).size <= 8_000) {
-            "A resposta neural KN-004 excedeu o limite de bytes."
-        }
-        return KellvynModelDecision.Final(normalized)
+        return decision
     }
 }
-

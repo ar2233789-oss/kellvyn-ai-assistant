@@ -928,10 +928,12 @@ internal class KellvynCentralExecutionEngine(
             val executeWithTimeout: suspend () -> KellvynModelDecision = {
                 try {
                     withTimeout(config.modelTimeoutMs) {
-                        inference.next(
-                            history,
+                        val promptTools = if (inference is KellvynMultiBlockInferenceEngine) {
+                            tools.descriptionsForKn004Protocol()
+                        } else {
                             tools.descriptionsForPrompt(history, config.maxToolsInModelPrompt)
-                        )
+                        }
+                        inference.next(history, promptTools)
                     }
                 } catch (timeout: TimeoutCancellationException) {
                     currentCoroutineContext().ensureActive()
@@ -1370,6 +1372,28 @@ internal class KellvynToolRegistry(tools: List<KellvynAgentTool>) {
     fun find(name: String): KellvynAgentTool? = registered[name]
     fun names(): Set<String> = registered.keys
     fun descriptions(): List<KellvynToolSpec> = registered.values.map { it.spec }
+    /**
+     * Fixed protocol allowlist used by the trained KN-004 decision format.
+     * Every entry must exist and remain READ_ONLY in the active central registry.
+     */
+    fun descriptionsForKn004Protocol(): List<KellvynToolSpec> {
+        val names = listOf(
+            "code_find_symbols",
+            "code_find_references",
+            "code_file_outline",
+            "automation_queue_status",
+            "automation_task_status"
+        )
+        return names.map { name ->
+            val spec = registered[name]?.spec
+                ?: throw IllegalStateException("Ferramenta protocolada não registrada: $name")
+            require(spec.risk == KellvynToolRisk.READ_ONLY) {
+                "A ferramenta protocolada deixou de ser somente leitura: $name"
+            }
+            spec
+        }
+    }
+
 
     /**
      * Returns a bounded, deterministic tool shortlist for the single neural decision loop.

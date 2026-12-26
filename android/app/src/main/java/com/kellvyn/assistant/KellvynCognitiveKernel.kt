@@ -4,9 +4,8 @@ package com.kellvyn.assistant
  * The single central decision loop for Kellvyn.
  *
  * Tool, memory, planning and verification modules remain kernel-owned capabilities.
- * No specialist coordinator is reachable from this execution path. The current seed model
- * is qualified only for direct final answers; tool/plan protocol decisions are rejected until
- * matching training examples and held-out tests are added.
+ * No specialist coordinator is reachable from this execution path. The trained protocol adapter
+ * exposes only the fixed read-only tool allowlist; every decision still passes kernel validation.
  *
  * The central execution engine owns the task lifecycle directly. Compatibility aliases
  * remain only for older integrations outside this kernel; this kernel does not depend

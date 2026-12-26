@@ -494,6 +494,12 @@ internal class KellvynRuntime(context: Context) {
     private suspend fun trainAndPersistCharacterIntentHead(
         examples: List<KellvynInstructionTrainingExample>
     ): IntentHeadTrainingReport = withContext(Dispatchers.Default) {
+        if (examples.any { it.id.startsWith("kn004v4_protocol_") }) {
+            return@withContext IntentHeadTrainingReport(
+                false, 0.0, 0.0, 0.0,
+                "Cabeçalho de intenção separado não treinado: o corpus conjunto usa decisões KELLVYN/1; o Transformer central responde por FINAL, CALL_TOOL e PLAN."
+            )
+        }
         val train = examples.filter { it.split == com.kellvyn.assistant.neural.KellvynTrainingSplit.TRAIN }
         val validation = examples.filter { it.split == com.kellvyn.assistant.neural.KellvynTrainingSplit.VALIDATION }
         val test = examples.filter { it.split == com.kellvyn.assistant.neural.KellvynTrainingSplit.TEST }
