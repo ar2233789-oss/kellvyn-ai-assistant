@@ -2,6 +2,7 @@ package com.kellvyn.assistant
 
 import com.kellvyn.assistant.neural.KellvynBpeTokenizer
 import com.kellvyn.assistant.neural.KellvynCharacterIntentHead
+import com.kellvyn.assistant.neural.KellvynDecoderStrategy
 import com.kellvyn.assistant.neural.KellvynMultiBlockTransformer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -29,7 +30,11 @@ internal class KellvynMultiBlockInferenceEngine(
         val maxPromptChars: Int = 12_000,
         val maxToolsInPrompt: Int = 6,
         val maxToolDescriptionChars: Int = 80,
-        val maxMessageChars: Int = 2_000
+        val maxMessageChars: Int = 2_000,
+        val decoderStrategy: KellvynDecoderStrategy = KellvynDecoderStrategy.GREEDY,
+        val beamWidth: Int = 4,
+        val beamCandidatesPerBeam: Int = 8,
+        val beamLengthPenalty: Double = 0.6
     ) {
         init {
             require(maxGenerationTokens in 1..1_024)
@@ -39,6 +44,9 @@ internal class KellvynMultiBlockInferenceEngine(
             require(maxToolsInPrompt in 0..64)
             require(maxToolDescriptionChars in 16..400)
             require(maxMessageChars in 128..8_000)
+            require(beamWidth in 1..16)
+            require(beamCandidatesPerBeam in 1..64)
+            require(beamLengthPenalty.isFinite() && beamLengthPenalty in 0.0..2.0)
         }
     }
 
@@ -87,27 +95,36 @@ internal class KellvynMultiBlockInferenceEngine(
         val eos = requireNotNull(tokenizer.endOfSequenceTokenId) {
             "O tokenizer KN-004 não possui token EOS dedicado."
         }
-        val session = model.newGenerationSession(prefix)
-        val generated = ArrayList<Int>(config.maxGenerationTokens)
-        val generatedCounts = IntArray(tokenizer.vocabularySize)
-        for (index in 0 until config.maxGenerationTokens) {
-            coroutine.ensureActive()
-            val token = selectToken(
-                probabilities = session.nextTokenProbabilities(),
-                generatedCounts = generatedCounts,
-                temperature = config.temperature,
-                repetitionPenalty = config.repetitionPenalty
-            )
-            if (token == eos) {
-                break
+        val generated = if (config.decoderStrategy == KellvynDecoderStrategy.BEAM_SEARCH) {
+            model.generateBeamSearch(
+                prefixTokenIds = prefix,
+                maxNewTokens = config.maxGenerationTokens,
+                endTokenId = eos,
+                beamWidth = config.beamWidth,
+                candidatesPerBeam = config.beamCandidatesPerBeam,
+                lengthPenalty = config.beamLengthPenalty,
+                cancellationCheck = { coroutine.ensureActive() }
+            ).toList()
+        } else {
+            val session = model.newGenerationSession(prefix)
+            val tokens = ArrayList<Int>(config.maxGenerationTokens)
+            val generatedCounts = IntArray(tokenizer.vocabularySize)
+            for (index in 0 until config.maxGenerationTokens) {
+                coroutine.ensureActive()
+                val token = selectToken(
+                    probabilities = session.nextTokenProbabilities(),
+                    generatedCounts = generatedCounts,
+                    temperature = config.temperature,
+                    repetitionPenalty = config.repetitionPenalty
+                )
+                if (token == eos) break
+                tokens += token
+                generatedCounts[token] += 1
+                session.appendToken(token)
             }
-            generated += token
-            generatedCounts[token] += 1
-            session.appendToken(token)
+            tokens
         }
         coroutine.ensureActive()
-        // The reference decoder returns the bounded token sequence when EOS is not emitted.
-        // The behavioral gate still rejects low-quality/truncated answers by exact/F1 scores.
         return@withContext decodeGeneratedTokens(generated)
     }
 

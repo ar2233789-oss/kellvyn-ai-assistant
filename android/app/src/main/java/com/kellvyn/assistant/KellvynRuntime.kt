@@ -438,6 +438,9 @@ internal class KellvynRuntime(context: Context) {
                 examples = examples.filter {
                     it.split == com.kellvyn.assistant.neural.KellvynTrainingSplit.TEST
                 },
+                validationExamples = examples.filter {
+                    it.split == com.kellvyn.assistant.neural.KellvynTrainingSplit.VALIDATION
+                },
                 onGenerated = { example, output ->
                     if (example.id.startsWith("kn004v4_protocol_")) {
                         protocolGenerated[example.id] = output
@@ -534,9 +537,13 @@ internal class KellvynRuntime(context: Context) {
             neuralModelStore.saveMultiBlock(trained)
             neuralModelStore.deleteMultiBlockTrainingCandidate()
         }
+        val approvedDecoderStrategy =
+            neuralChatRuntime.approvedDecoderStrategy(behavior.modelFingerprint)
+                ?: KellvynDecoderStrategy.GREEDY
         readinessPreferences.edit()
             .putString(KEY_APPROVED_FINGERPRINT, behavior.modelFingerprint)
             .putString(KEY_PROTOCOL_APPROVED_FINGERPRINT, behavior.modelFingerprint)
+            .putString(KEY_APPROVED_DECODER_STRATEGY, approvedDecoderStrategy.name)
             .putInt(KEY_APPROVED_TEST_COUNT, behavior.sampleCount)
             .putFloat(KEY_APPROVED_EXACT_RATE, behavior.exactMatchRate.toFloat())
             .putFloat(KEY_APPROVED_TOKEN_F1, behavior.meanTokenF1.toFloat())
@@ -554,6 +561,7 @@ internal class KellvynRuntime(context: Context) {
             appendLine("Amostras TEST: ${behavior.sampleCount}")
             appendLine("Correspondência exata: ${"%.1f".format(Locale.US, behavior.exactMatchRate * 100.0)}%")
             appendLine("F1 médio: ${"%.3f".format(Locale.US, behavior.meanTokenF1)}")
+            appendLine("Decodificador aprovado: $approvedDecoderStrategy")
             appendLine(intentHeadReport.summary)
             protocolGate?.let {
                 appendLine("Gate KELLVYN/1 TEST: parse=${"%.1f".format(Locale.US, it.parseRate * 100.0)}%; decisões válidas=${"%.1f".format(Locale.US, it.validDecisionRate * 100.0)}%.")
@@ -882,6 +890,13 @@ internal class KellvynRuntime(context: Context) {
         val safeDefault = KellvynMultiBlockInferenceEngine.Config(
             maxGenerationTokens = minOf(1_024, maxOf(256, contextLength * 2))
         )
+        val approvedDecoderStrategy = if (transformerApproved) {
+            readinessPreferences.getString(KEY_APPROVED_DECODER_STRATEGY, null)
+                ?.let { runCatching { KellvynDecoderStrategy.valueOf(it) }.getOrNull() }
+                ?: KellvynDecoderStrategy.GREEDY
+        } else {
+            KellvynDecoderStrategy.GREEDY
+        }
         // Once the joint KELLVYN/1 Transformer has passed both held-out gates, it owns
         // every decision. The legacy closed-set head is retained only for restricted recovery
         // when the protocol-capable Transformer is not yet approved.
@@ -889,7 +904,7 @@ internal class KellvynRuntime(context: Context) {
         return KellvynMultiBlockInferenceEngine(
             model = bundle.model,
             tokenizer = bundle.tokenizer,
-            config = config ?: safeDefault,
+            config = (config ?: safeDefault).copy(decoderStrategy = approvedDecoderStrategy),
             intentHead = restrictedIntentHead,
             transformerFallbackEnabled = transformerApproved
         )
@@ -1638,6 +1653,7 @@ internal class KellvynRuntime(context: Context) {
         const val KEY_APPROVED_TEST_COUNT = "kn004.behavior.test_count"
         const val KEY_APPROVED_EXACT_RATE = "kn004.behavior.exact_rate"
         const val KEY_APPROVED_TOKEN_F1 = "kn004.behavior.token_f1"
+        const val KEY_APPROVED_DECODER_STRATEGY = "kn004.behavior.decoder_strategy"
         const val KEY_APPROVED_AT_MILLIS = "kn004.behavior.approved_at"
     }
 }

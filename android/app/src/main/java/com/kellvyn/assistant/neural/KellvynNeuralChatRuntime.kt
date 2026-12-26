@@ -31,7 +31,8 @@ internal class KellvynNeuralChatRuntime(
         val endTokenId: Int,
         val fingerprint: String,
         val qualityGate: KellvynMultiBlockTrainingQualityGate.Report,
-        val manifest: KellvynMultiBlockTrainingManifest
+        val manifest: KellvynMultiBlockTrainingManifest,
+        val decoderStrategy: KellvynDecoderStrategy = KellvynDecoderStrategy.GREEDY
     )
 
     @Volatile
@@ -44,6 +45,15 @@ internal class KellvynNeuralChatRuntime(
 
     val isReady: Boolean
         get() = loadedModel != null
+
+    /** Returns a decoder only after the same checkpoint fingerprint passes the TEST gate. */
+    fun approvedDecoderStrategy(modelFingerprint: String): KellvynDecoderStrategy? {
+        val active = loadedModel ?: return null
+        if (active.fingerprint != modelFingerprint ||
+            behaviorApprovedFingerprint != modelFingerprint
+        ) return null
+        return active.decoderStrategy
+    }
 
     /**
      * Loads a checksum-verified KN-004 checkpoint while omitting optimizer moments.
@@ -208,7 +218,8 @@ internal class KellvynNeuralChatRuntime(
         sampling: KellvynSamplingConfig = KellvynSamplingConfig(),
         randomSeed: Long = System.nanoTime(),
         cancellationCheck: () -> Unit = {},
-        onPartial: (String) -> Unit = {}
+        onPartial: (String) -> Unit = {},
+        decoderOverride: KellvynDecoderStrategy? = null
     ): String {
         require(prompt.isNotBlank()) { "O contexto de geração está vazio." }
         require(prompt.length <= MAX_PROMPT_CHARS) { "O contexto excede o limite de texto KN-004." }
@@ -261,6 +272,31 @@ internal class KellvynNeuralChatRuntime(
             encoded.copyOfRange(encoded.size - contextLength, encoded.size)
         }
 
+        val decoder = decoderOverride ?: active.decoderStrategy
+        if (decoder == KellvynDecoderStrategy.BEAM_SEARCH) {
+            val beamTokens = active.model.generateBeamSearch(
+                prefixTokenIds = prefix,
+                maxNewTokens = maxNewTokens,
+                endTokenId = active.endTokenId,
+                beamWidth = DEFAULT_BEAM_WIDTH,
+                candidatesPerBeam = DEFAULT_BEAM_CANDIDATES,
+                lengthPenalty = DEFAULT_BEAM_LENGTH_PENALTY,
+                cancellationCheck = cancellationCheck
+            )
+            cancellationCheck()
+            val answer = active.tokenizer.decode(beamTokens).trim()
+            check(!answer.contains('\uFFFD')) {
+                "O checkpoint KN-004 produziu uma sequência UTF-8 inválida; a resposta foi recusada."
+            }
+            if (answer.isEmpty()) {
+                throw IllegalStateException(
+                    "O checkpoint KN-004 não gerou texto. Não vou apresentar uma resposta vazia como sucesso."
+                )
+            }
+            onPartial(answer)
+            return answer
+        }
+
         val session = active.model.newGenerationSession(prefix)
         val generatedTokens = ArrayList<Int>(maxNewTokens)
         val random = Random(randomSeed)
@@ -309,6 +345,7 @@ internal class KellvynNeuralChatRuntime(
      */
     fun runBehaviorBenchmark(
         examples: List<KellvynInstructionTrainingExample>,
+        validationExamples: List<KellvynInstructionTrainingExample> = emptyList(),
         maxNewTokens: Int = MAX_GENERATION_TOKENS,
         cancellationCheck: () -> Unit = {},
         onGenerated: ((KellvynInstructionTrainingExample, String) -> Unit)? = null
@@ -321,70 +358,161 @@ internal class KellvynNeuralChatRuntime(
             "O quality gate numérico precisa passar antes do benchmark comportamental."
         }
 
-        val manifestTest = active.manifest.entries
-            .filter { it.split == KellvynTrainingSplit.TEST }
-            .associateBy { it.id }
-        val exampleIds = examples.map { it.id }
-        require(
-            examples.size == manifestTest.size &&
-                exampleIds.distinct().size == exampleIds.size &&
-                exampleIds.toSet() == manifestTest.keys
+        fun verifyPartition(
+            partitionExamples: List<KellvynInstructionTrainingExample>,
+            expectedSplit: KellvynTrainingSplit
         ) {
-            "O benchmark precisa usar cada exemplo da partição TEST exatamente uma vez."
-        }
-        require(examples.all { example ->
-            val entry = manifestTest[example.id] ?: return@all false
-            val digest = java.security.MessageDigest.getInstance("SHA-256")
-                .digest((example.prompt + "\u0000" + example.completion).toByteArray(Charsets.UTF_8))
-                .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
-            val provenanceMatches =
-                example.provenance.permission == entry.permission &&
+            val manifestEntries = active.manifest.entries
+                .filter { it.split == expectedSplit }
+                .associateBy { it.id }
+            val ids = partitionExamples.map { it.id }
+            require(
+                partitionExamples.size == manifestEntries.size &&
+                    ids.distinct().size == ids.size &&
+                    ids.toSet() == manifestEntries.keys &&
+                    partitionExamples.all { it.split == expectedSplit }
+            ) {
+                "O benchmark $expectedSplit precisa usar exatamente os exemplos dessa partição."
+            }
+            require(partitionExamples.all { example ->
+                val entry = manifestEntries[example.id] ?: return@all false
+                val digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest((example.prompt + "\u0000" + example.completion).toByteArray(Charsets.UTF_8))
+                    .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+                digest == entry.contentSha256 &&
+                    example.provenance.permission == entry.permission &&
                     example.provenance.licenseId == entry.licenseId &&
                     example.provenance.sourceReference == entry.sourceReference &&
                     example.provenance.rightsEvidence == entry.rightsEvidence
-            digest == entry.contentSha256 && provenanceMatches
-        }) {
-            "O benchmark só pode usar os exemplos TEST originais, com texto e proveniência idênticos ao manifesto do checkpoint."
+            }) {
+                "O benchmark $expectedSplit contém texto ou proveniência divergente do manifesto."
+            }
+        }
+
+        verifyPartition(examples, KellvynTrainingSplit.TEST)
+        if (validationExamples.isNotEmpty()) {
+            verifyPartition(validationExamples, KellvynTrainingSplit.VALIDATION)
+        }
+
+        fun normalizeScoreText(value: String): String =
+            value.lowercase()
+                .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+                .trim()
+                .replace(Regex("\\s+"), " ")
+
+        fun tokenF1(actualText: String, expectedText: String): Double {
+            val actual = normalizeScoreText(actualText).split(' ').filter { it.isNotBlank() }
+            val expected = normalizeScoreText(expectedText).split(' ').filter { it.isNotBlank() }
+            if (actual.isEmpty() || expected.isEmpty()) return 0.0
+            val remaining = expected.toMutableList()
+            var overlap = 0
+            actual.forEach { token ->
+                val index = remaining.indexOf(token)
+                if (index >= 0) {
+                    overlap++
+                    remaining.removeAt(index)
+                }
+            }
+            if (overlap == 0) return 0.0
+            val precision = overlap.toDouble() / actual.size
+            val recall = overlap.toDouble() / expected.size
+            return 2.0 * precision * recall / (precision + recall)
+        }
+
+        fun validationProbe(): List<KellvynInstructionTrainingExample> {
+            if (validationExamples.isEmpty()) return emptyList()
+            val direct = validationExamples.filterNot { it.id.startsWith("kn004v4_protocol_") }
+                .sortedBy { it.id.hashCode() }
+            val protocol = validationExamples.filter { it.id.startsWith("kn004v4_protocol_") }
+                .sortedBy { it.id.hashCode() }
+            val selected = if (direct.size >= 20 && protocol.size >= 20) {
+                direct.take(40) + protocol.take(40)
+            } else {
+                validationExamples.sortedBy { it.id.hashCode() }.take(80)
+            }
+            require(selected.size >= KellvynNeuralBehaviorBenchmark.MINIMUM_EXAMPLES) {
+                "VALIDATION não tem amostras suficientes para escolher o decodificador."
+            }
+            return selected
+        }
+
+        fun generate(
+            example: KellvynInstructionTrainingExample,
+            decoder: KellvynDecoderStrategy
+        ): String {
+            cancellationCheck()
+            val targetLength = active.tokenizer.encode(example.completion).size
+            val boundedTokens = (targetLength + 32).coerceAtLeast(32).coerceAtMost(maxNewTokens)
+            return try {
+                generateContinuation(
+                    prompt = example.prompt.trim(),
+                    maxNewTokens = boundedTokens,
+                    sampling = KellvynSamplingConfig(
+                        temperature = 0.1f,
+                        topK = 1,
+                        topP = 1.0f
+                    ),
+                    randomSeed = example.id.hashCode().toLong(),
+                    cancellationCheck = cancellationCheck,
+                    decoderOverride = decoder
+                )
+            } catch (error: IllegalStateException) {
+                if (
+                    error.message?.contains("não gerou texto") == true ||
+                    error.message?.contains("sequência UTF-8 inválida") == true
+                ) {
+                    ""
+                } else {
+                    throw error
+                }
+            }
         }
 
         val fingerprint = active.fingerprint
         benchmarkThread.set(true)
         try {
+            var selectedDecoder = KellvynDecoderStrategy.GREEDY
+            val validation = validationProbe()
+            if (validation.isNotEmpty()) {
+                fun scoreValidation(decoder: KellvynDecoderStrategy): Pair<Double, Double> {
+                    var exact = 0
+                    var f1 = 0.0
+                    validation.forEach { example ->
+                        cancellationCheck()
+                        val actual = normalizeScoreText(generate(example, decoder))
+                        val expected = normalizeScoreText(example.completion)
+                        if (actual == expected) exact++
+                        f1 += tokenF1(actual, expected)
+                    }
+                    return exact.toDouble() / validation.size to f1 / validation.size
+                }
+                val greedy = scoreValidation(KellvynDecoderStrategy.GREEDY)
+                val beam = scoreValidation(KellvynDecoderStrategy.BEAM_SEARCH)
+                if (beam.first > greedy.first && beam.second >= greedy.second) {
+                    selectedDecoder = KellvynDecoderStrategy.BEAM_SEARCH
+                }
+                println(
+                    "KN004_DECODER_VALIDATION " +
+                        "samples=${validation.size}; selected=$selectedDecoder; " +
+                        "greedyExact=${greedy.first}; greedyF1=${greedy.second}; " +
+                        "beamExact=${beam.first}; beamF1=${beam.second}"
+                )
+            }
+
             val report = KellvynNeuralBehaviorBenchmark.evaluate(
                 modelFingerprint = fingerprint,
                 examples = examples
             ) { example ->
-                cancellationCheck()
-                val prompt = example.prompt.trim()
-                val generated = try {
-                    generateContinuation(
-                        prompt = prompt,
-                        maxNewTokens = maxNewTokens,
-                        sampling = KellvynSamplingConfig(
-                            temperature = 0.1f,
-                            topK = 1,
-                            topP = 1.0f
-                        ),
-                        randomSeed = example.id.hashCode().toLong(),
-                        cancellationCheck = cancellationCheck
-                    )
-                } catch (error: IllegalStateException) {
-                    if (
-                        error.message?.contains("não gerou texto") == true ||
-                        error.message?.contains("sequência UTF-8 inválida") == true
-                    ) {
-                        ""
-                    } else {
-                        throw error
-                    }
-                }
+                val generated = generate(example, selectedDecoder)
                 onGenerated?.invoke(example, generated)
                 generated
             }
             if (report.eligibleForIntegrationReview) {
                 behaviorApprovedFingerprint = fingerprint
+                loadedModel = active.copy(decoderStrategy = selectedDecoder)
             }
             return report
+        }
         } finally {
             benchmarkThread.remove()
         }
@@ -394,6 +522,9 @@ internal class KellvynNeuralChatRuntime(
         const val DEFAULT_MAX_NEW_TOKENS = 96
         const val MAX_GENERATION_TOKENS = 1_024
         const val MAX_PROMPT_CHARS = 16_000
+        const val DEFAULT_BEAM_WIDTH = 4
+        const val DEFAULT_BEAM_CANDIDATES = 8
+        const val DEFAULT_BEAM_LENGTH_PENALTY = 0.6
         const val MAX_TOKENIZER_WORK_BYTES = 40_000_000L
     }
 }

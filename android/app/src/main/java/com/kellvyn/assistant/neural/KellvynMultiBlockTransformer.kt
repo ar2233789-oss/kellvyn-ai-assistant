@@ -1026,7 +1026,8 @@ internal class KellvynMultiBlockTransformer private constructor(
         endTokenId: Int? = null,
         beamWidth: Int = 4,
         candidatesPerBeam: Int = 8,
-        lengthPenalty: Double = 0.6
+        lengthPenalty: Double = 0.6,
+        cancellationCheck: (() -> Unit)? = null
     ): IntArray {
         require(prefixTokenIds.isNotEmpty())
         require(prefixTokenIds.all { it in 0 until config.vocabularySize })
@@ -1086,8 +1087,10 @@ internal class KellvynMultiBlockTransformer private constructor(
         val completed = mutableListOf<FinishedBeam>()
 
         for (step in 0 until maxNewTokens) {
+            cancellationCheck?.invoke()
             val expansions = ArrayList<Expansion>(active.size * (candidatesPerBeam + 1))
             for (beam in active) {
+                cancellationCheck?.invoke()
                 val probabilities = beam.session.nextTokenProbabilities()
                 val candidates = probabilities.indices.sortedWith(
                     compareByDescending<Int> { probabilities[it] }.thenBy { it }

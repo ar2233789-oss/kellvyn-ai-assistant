@@ -1,6 +1,7 @@
 package com.kellvyn.assistant
 
 import com.kellvyn.assistant.neural.KellvynBpeTokenizer
+import com.kellvyn.assistant.neural.KellvynDecoderStrategy
 import com.kellvyn.assistant.neural.KellvynMultiBlockTransformer
 import com.kellvyn.assistant.neural.KellvynSamplingConfig
 import com.kellvyn.assistant.neural.KellvynTokenSampler
@@ -11,6 +12,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class KellvynMultiBlockInferenceEngineTest {
+    @Test
+    fun approvedDecoderConfigKeepsGreedyDefaultAndBoundsBeamSearch() {
+        assertEquals(
+            KellvynDecoderStrategy.GREEDY,
+            KellvynMultiBlockInferenceEngine.Config().decoderStrategy
+        )
+        val beam = KellvynMultiBlockInferenceEngine.Config(
+            decoderStrategy = KellvynDecoderStrategy.BEAM_SEARCH,
+            beamWidth = 4,
+            beamCandidatesPerBeam = 8,
+            beamLengthPenalty = 0.6
+        )
+        assertEquals(KellvynDecoderStrategy.BEAM_SEARCH, beam.decoderStrategy)
+        assertEquals(4, beam.beamWidth)
+        assertEquals(8, beam.beamCandidatesPerBeam)
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun freeFormTextIsNotAcceptedAsAProtocolDecision() {
         KellvynMultiBlockDecisionDecoder.decode("A resposta aprendida.")
