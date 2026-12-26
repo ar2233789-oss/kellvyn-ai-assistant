@@ -6,6 +6,7 @@ import com.kellvyn.assistant.neural.KellvynNeuralModelStore
 import com.kellvyn.assistant.neural.KellvynCharacterIntentHead
 import com.kellvyn.assistant.neural.KellvynJsonlCorpusReader
 import com.kellvyn.assistant.neural.KellvynNeuralChatRuntime
+import com.kellvyn.assistant.neural.KellvynDecoderStrategy
 import com.kellvyn.assistant.neural.KellvynTrainingConfig
 import com.kellvyn.assistant.neural.KellvynTrainingDocument
 import com.kellvyn.assistant.neural.KellvynInstructionTrainingExample
