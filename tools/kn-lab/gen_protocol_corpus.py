@@ -97,11 +97,10 @@ def make_prompt(question: str, tool_names: list[str]) -> str:
         "USER: " + " ".join(question.replace("\t", " ").splitlines()).strip(),
         "AVAILABLE_TOOLS:",
     ]
-    for name in tool_names:
-        description, args = TOOLS[name]
-        lines.append("TOOL name=" + name + " risk=READ_ONLY args=" + (",".join(args) if args else "none") + " description=" + description)
-    if not tool_names:
-        lines.append("none")
+    # Runtime receives the same bounded read-only allowlist for FINAL, CALL_TOOL and PLAN.
+    # The target decision, not a hidden change in available tools, determines what gets used.
+    for name, (description, args) in TOOLS.items():
+        lines.append("TOOL name=" + name + " risk=READ_ONLY args=" + (",".join(sorted(args)) if args else "none") + " description=" + description)
     lines.append("DECISION:")
     return "\n".join(lines)
 
