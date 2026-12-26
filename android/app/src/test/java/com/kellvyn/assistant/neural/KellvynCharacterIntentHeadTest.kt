@@ -51,6 +51,7 @@ class KellvynCharacterIntentHeadTest {
                 .trim()
                 .replace(Regex("\\s+"), " ")
 
+        assertTrue("O cabeçalho precisa persistir recursos lexicais.", head.wordFeatureCount > 0)
         val validationResults = validation.map { example ->
             val question = example.prompt
                 .removePrefix("Pergunta: ")
@@ -365,9 +366,10 @@ class KellvynCharacterIntentHeadTest {
 
         assertTrue(restored.approvedForRouting)
         assertEquals(calibrated.fingerprint, restored.fingerprint)
+        assertEquals(calibrated.wordFeatureCount, restored.wordFeatureCount)
         assertEquals(calibrated.trainingFingerprint, restored.trainingFingerprint)
         assertEquals(12, restored.validationAcceptedExamples)
-        assertEquals(5.0 / 6.0, restored.validationCoverage, 0.000001)
+        assertEquals(0.75, restored.validationCoverage, 0.000001)
         assertEquals(0.90, restored.validationAcceptedAccuracy, 0.000001)
         assertEquals(0.68, restored.heldOutTestExactAccuracy, 0.000001)
         assertTrue(restored.predictApproved("qual é a cor do morango maduro?") != null)

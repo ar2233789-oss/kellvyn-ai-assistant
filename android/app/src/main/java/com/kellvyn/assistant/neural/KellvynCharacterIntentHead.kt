@@ -46,6 +46,10 @@ internal class KellvynCharacterIntentHead private constructor(
 
     private val vocabularyIndices: Map<String, Int> =
         vocabulary.withIndex().associate { it.value to it.index }
+
+    /** Number of persisted lexical features, exposed for deterministic diagnostics. */
+    internal val wordFeatureCount: Int
+        get() = vocabulary.count { it.startsWith(WORD_FEATURE_PREFIX) }
     internal data class Prediction(
         val answer: String,
         val margin: Double,
@@ -263,7 +267,7 @@ internal class KellvynCharacterIntentHead private constructor(
     }
 
     private fun encodeFeatures(text: String): SparseVector {
-        val counts = characterNgramCounts(text, minNgram, maxNgram)
+        val counts = hybridFeatureCounts(text, minNgram, maxNgram)
         val activeIndices = ArrayList<Int>(counts.size)
         val featureValues = ArrayList<Double>(counts.size)
         var squaredNorm = 0.0
@@ -289,7 +293,9 @@ internal class KellvynCharacterIntentHead private constructor(
 
     companion object {
         private const val MAX_TRAINING_EXAMPLES = 1_000
-        private const val MAX_FEATURES = 20_000
+        private const val MAX_FEATURES = 24_000
+        private const val MAX_FEATURE_NAME_BYTES = 32
+        private const val WORD_FEATURE_PREFIX = "\u0001w"
         private const val MAX_QUESTION_BYTES = 8_000
         private const val MIN_CALIBRATION_EXAMPLES = 12
         private const val TARGET_VALIDATION_ACCURACY = 0.90
@@ -333,7 +339,7 @@ internal class KellvynCharacterIntentHead private constructor(
                 require(byteCount in 1..MAX_QUESTION_BYTES)
                 totalQuestionBytes += byteCount.toLong()
                 require(totalQuestionBytes <= 1_000_000L)
-                val counts = characterNgramCounts(
+                val counts = hybridFeatureCounts(
                     example.prompt,
                     config.minNgram,
                     config.maxNgram
@@ -348,7 +354,7 @@ internal class KellvynCharacterIntentHead private constructor(
 
             val vocabulary = documentFrequency.keys.sorted()
             require(vocabulary.isNotEmpty() && vocabulary.size <= MAX_FEATURES) {
-                "O vocabulário de caracteres excedeu o limite do cabeçalho KN-004."
+                "O vocabulário híbrido excedeu o limite do cabeçalho KN-004."
             }
             val featureIndices = HashMap<String, Int>(vocabulary.size)
             vocabulary.forEachIndexed { index, feature -> featureIndices[feature] = index }
@@ -653,7 +659,40 @@ internal class KellvynCharacterIntentHead private constructor(
             )
         }
 
+        /**
+         * Mixes the original character n-grams with word unigrams and adjacent-word bigrams.
+         * Character keys remain unchanged so v2 checkpoints continue to match their features;
+         * word keys use an out-of-band prefix and are simply ignored by old checkpoints.
+         */
+        private fun hybridFeatureCounts(
+            value: String,
+            minNgram: Int,
+            maxNgram: Int
+        ): Map<String, Int> {
+            val normalized = normalizeQuestion(value)
+            if (normalized.isBlank()) return emptyMap()
+            val counts = LinkedHashMap(characterNgramCounts(normalized, minNgram, maxNgram))
+            val words = normalized.split(' ').filter { it.isNotBlank() }
+            fun addWordFeature(feature: String) {
+                if (feature.toByteArray(StandardCharsets.UTF_8).size > MAX_FEATURE_NAME_BYTES) {
+                    return
+                }
+                counts[feature] = (counts[feature] ?: 0) + 1
+            }
+            words.forEach { word ->
+                addWordFeature(WORD_FEATURE_PREFIX + "1:" + word)
+            }
+            for (index in 0 until words.lastIndex) {
+                addWordFeature(WORD_FEATURE_PREFIX + "2:" + words[index] + " " + words[index + 1])
+            }
+            return counts
+        }
+
         private fun characterNgramCounts(
+            value: String,
+            minNgram: Int,
+            maxNgram: Int
+        ): Map<String, Int> {        private fun characterNgramCounts(
             value: String,
             minNgram: Int,
             maxNgram: Int
