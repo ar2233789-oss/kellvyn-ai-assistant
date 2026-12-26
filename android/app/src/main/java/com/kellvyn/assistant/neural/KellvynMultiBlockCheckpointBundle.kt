@@ -23,7 +23,7 @@ internal object KellvynMultiBlockCheckpointBundle {
     private const val MAX_MODEL_BYTES = 128 * 1024 * 1024
     private const val MAX_TOKENIZER_BYTES = 64 * 1024
     private const val MAX_MANIFEST_BYTES = 4 * 1024 * 1024
-    private const val MAX_ENTRIES = 1_500
+    private const val MAX_ENTRIES = 2_000
     private const val MAX_ID_BYTES = 80
     private const val MAX_LICENSE_BYTES = 120
     private const val MAX_REFERENCE_BYTES = 500
