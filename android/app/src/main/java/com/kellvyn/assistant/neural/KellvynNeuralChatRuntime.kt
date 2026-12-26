@@ -302,7 +302,8 @@ internal class KellvynNeuralChatRuntime(
     fun runBehaviorBenchmark(
         examples: List<KellvynInstructionTrainingExample>,
         maxNewTokens: Int = MAX_GENERATION_TOKENS,
-        cancellationCheck: () -> Unit = {}
+        cancellationCheck: () -> Unit = {},
+        onGenerated: ((KellvynInstructionTrainingExample, String) -> Unit)? = null
     ): KellvynNeuralBehaviorBenchmark.Report {
         require(maxNewTokens in 1..MAX_GENERATION_TOKENS)
         val active = loadedModel ?: throw IllegalStateException(
@@ -347,7 +348,7 @@ internal class KellvynNeuralChatRuntime(
             ) { example ->
                 cancellationCheck()
                 val prompt = example.prompt.trim()
-                try {
+                val generated = try {
                     generateContinuation(
                         prompt = prompt,
                         maxNewTokens = maxNewTokens,
@@ -369,6 +370,8 @@ internal class KellvynNeuralChatRuntime(
                         throw error
                     }
                 }
+                onGenerated?.invoke(example, generated)
+                generated
             }
             if (report.eligibleForIntegrationReview) {
                 behaviorApprovedFingerprint = fingerprint

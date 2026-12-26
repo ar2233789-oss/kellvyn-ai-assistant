@@ -408,11 +408,30 @@ internal class KellvynRuntime(context: Context) {
             }
         }
 
+        val protocolTestExamples = examples.filter {
+            it.split == com.kellvyn.assistant.neural.KellvynTrainingSplit.TEST &&
+                it.id.startsWith("kn004v4_protocol_")
+        }
+        val protocolGenerated = linkedMapOf<String, String>()
         val behavior = withContext(Dispatchers.Default) {
             neuralChatRuntime.runBehaviorBenchmark(
                 examples = examples.filter {
                     it.split == com.kellvyn.assistant.neural.KellvynTrainingSplit.TEST
+                },
+                onGenerated = { example, output ->
+                    if (example.id.startsWith("kn004v4_protocol_")) {
+                        protocolGenerated[example.id] = output
+                    }
                 }
+            )
+        }
+        val protocolGate = if (protocolTestExamples.isEmpty()) {
+            null
+        } else {
+            KellvynProtocolBehaviorGate.evaluate(
+                examples = protocolTestExamples,
+                generatedById = protocolGenerated,
+                tools = createProjectWorkspaceToolRegistry()
             )
         }
         if (behavior.modelFingerprint != status.modelFingerprint) {
@@ -431,6 +450,22 @@ internal class KellvynRuntime(context: Context) {
                 append("O checkpoint Transformer anteriormente instalado foi preservado.")
             }
         }
+        if (protocolGate != null && !protocolGate.eligible) {
+            withContext(Dispatchers.IO) {
+                neuralModelStore.saveMultiBlockTrainingCandidate(trained)
+            }
+            neuralChatRuntime.unload()
+            return trained.manifest to buildString {
+                appendLine(if (resumedFromCheckpoint) "TREINO CONTINUADO DO CHECKPOINT ADAMW" else "TREINO NOVO DO ZERO")
+                appendLine("CHECKPOINT TRANSFORMER NÃO INSTALADO")
+                appendLine("O gate específico KELLVYN/1 recusou este candidato.")
+                appendLine("TEST de protocolo: ${protocolGate.sampleCount} amostras; parse=${"%.1f".format(Locale.US, protocolGate.parseRate * 100.0)}%; decisões válidas=${"%.1f".format(Locale.US, protocolGate.validDecisionRate * 100.0)}%.")
+                protocolGate.reasons.forEach { appendLine("- " + it) }
+                appendLine(intentHeadReport.summary)
+                append("O checkpoint Transformer anteriormente instalado foi preservado.")
+            }
+        }
+
         if (!behavior.eligibleForIntegrationReview) {
             withContext(Dispatchers.IO) {
                 neuralModelStore.saveMultiBlockTrainingCandidate(trained)
@@ -477,6 +512,9 @@ internal class KellvynRuntime(context: Context) {
             appendLine("Correspondência exata: ${"%.1f".format(Locale.US, behavior.exactMatchRate * 100.0)}%")
             appendLine("F1 médio: ${"%.3f".format(Locale.US, behavior.meanTokenF1)}")
             appendLine(intentHeadReport.summary)
+            protocolGate?.let {
+                appendLine("Gate KELLVYN/1 TEST: parse=${"%.1f".format(Locale.US, it.parseRate * 100.0)}%; decisões válidas=${"%.1f".format(Locale.US, it.validDecisionRate * 100.0)}%.")
+            }
             appendLine("Passos de treinamento: ${trained.model.trainingSteps}")
             appendLine("Vocabulário: ${trained.tokenizer.vocabularySize}")
             append("Estado do runtime: ${if (runtimeReady) "READY" else initializationDetail}")
