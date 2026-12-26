@@ -35,6 +35,14 @@ internal class KellvynCentralExecutionEngine(
 ) {
     private val taskPlanner = KellvynTaskPlanner()
 
+    private companion object {
+        val PROJECT_SCOPED_READ_ONLY_TOOLS = setOf(
+            "code_find_symbols",
+            "code_find_references",
+            "code_file_outline"
+        )
+    }
+
     /** The central runtime has no specialist/orchestrator dependency, regardless of legacy flags. */
     internal val legacyOrchestrationEnabled: Boolean = false
 
@@ -831,7 +839,28 @@ internal class KellvynCentralExecutionEngine(
                         continue
                     }
 
-                    val invalidArguments = tools.validate(tool, decision.arguments)
+                    // The training corpus uses a fixed synthetic project ID for code tools.
+                    // Never execute that placeholder against a real workspace: bind it to the
+                    // explicitly selected project, or refuse the tool call before validation.
+                    val executionArguments = if (decision.name in PROJECT_SCOPED_READ_ONLY_TOOLS) {
+                        val selectedProject = activeProjectId
+                        if (selectedProject.isNullOrBlank()) {
+                            recordBlockedTool(traceSession, step, decision.name, "NO_ACTIVE_PROJECT")
+                            messages += observation(
+                                "tool:${decision.name}",
+                                false,
+                                "Selecione um projeto ativo antes de pesquisar símbolos, referências ou arquivos."
+                            )
+                            continue
+                        }
+                        decision.arguments.toMutableMap().apply {
+                            put("project_id", selectedProject)
+                        }
+                    } else {
+                        decision.arguments
+                    }
+
+                    val invalidArguments = tools.validate(tool, executionArguments)
                     if (invalidArguments != null) {
                         recordBlockedTool(traceSession, step, decision.name, "INVALID_ARGUMENTS")
                         messages += observation(
@@ -842,7 +871,7 @@ internal class KellvynCentralExecutionEngine(
                         continue
                     }
 
-                    val signature = tools.signature(tool, decision.arguments)
+                    val signature = tools.signature(tool, executionArguments)
                     val repetitions = (repeatedCalls[signature] ?: 0) + 1
                     repeatedCalls[signature] = repetitions
                     if (repetitions > config.maxSameCallRepeats) {
@@ -856,7 +885,7 @@ internal class KellvynCentralExecutionEngine(
                     }
 
                     val allowed = try {
-                        authorization.authorize(tool.spec, decision.arguments, normalizedGoal)
+                        authorization.authorize(tool.spec, executionArguments, normalizedGoal)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
@@ -875,7 +904,7 @@ internal class KellvynCentralExecutionEngine(
                     val result = try {
                         executeTool(
                             tool = tool,
-                            arguments = decision.arguments,
+                            arguments = executionArguments,
                             requestId = "run-${step}-${toolCalls}-${tool.spec.name}",
                             traceSession = traceSession,
                             step = step

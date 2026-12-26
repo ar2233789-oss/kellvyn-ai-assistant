@@ -31,6 +31,86 @@ class KellvynAgentTest {
     }
 
     @Test
+    fun projectScopedProtocolToolUsesTheExplicitActiveProjectInsteadOfTheTrainingPlaceholder() = runBlocking {
+        val model = FakeEngine(
+            KellvynModelDecision.CallTool(
+                "code_file_outline",
+                mapOf(
+                    "project_id" to "kn004-protocolo",
+                    "path" to "src/Main.kt"
+                )
+            ),
+            KellvynModelDecision.Final("Encontrei o arquivo no projeto ativo.")
+        )
+        val spec = KellvynToolSpec(
+            name = "code_file_outline",
+            description = "Lê a estrutura de um arquivo Kotlin/Java.",
+            requiredArguments = setOf("project_id", "path"),
+            argumentSchemas = listOf(
+                KellvynToolArgumentSchema(
+                    "project_id",
+                    KellvynToolArgumentType.TEXT,
+                    maxLength = 61,
+                    pattern = "^[a-z0-9][a-z0-9-]{0,60}$"
+                ),
+                KellvynToolArgumentSchema(
+                    "path",
+                    KellvynToolArgumentType.RELATIVE_PATH,
+                    maxLength = 240
+                )
+            )
+        )
+        val tool = FakeTool(spec, KellvynToolResult(true, "ARQUIVO: src/Main.kt"))
+        val agent = KellvynAgent(
+            inference = model,
+            tools = KellvynToolRegistry(listOf(tool)),
+            activeProjectId = "aurora"
+        )
+
+        val result = agent.run("Leia src/Main.kt no projeto ativo.")
+
+        assertTrue(result is KellvynAgentResult.Completed)
+        assertEquals(1, tool.executions)
+        assertEquals("aurora", tool.lastArguments?.get("project_id"))
+        assertEquals("src/Main.kt", tool.lastArguments?.get("path"))
+    }
+
+    @Test
+    fun projectScopedProtocolToolIsBlockedWhenNoProjectIsActive() = runBlocking {
+        val model = FakeEngine(
+            KellvynModelDecision.CallTool(
+                "code_file_outline",
+                mapOf(
+                    "project_id" to "kn004-protocolo",
+                    "path" to "src/Main.kt"
+                )
+            ),
+            KellvynModelDecision.Final("Selecione um projeto antes de continuar.")
+        )
+        val spec = KellvynToolSpec(
+            name = "code_file_outline",
+            description = "Lê a estrutura de um arquivo Kotlin/Java.",
+            requiredArguments = setOf("project_id", "path")
+        )
+        val tool = FakeTool(spec, KellvynToolResult(true, "não deve executar"))
+        val agent = KellvynAgent(
+            inference = model,
+            tools = KellvynToolRegistry(listOf(tool))
+        )
+
+        val result = agent.run("Leia src/Main.kt.")
+
+        assertTrue(result is KellvynAgentResult.Completed)
+        assertEquals(0, tool.executions)
+        assertTrue(model.historySeen.last().any {
+            it.any { message ->
+                message.content.contains("Selecione um projeto ativo") &&
+                    message.source == "tool:code_file_outline"
+            }
+        })
+    }
+
+    @Test
     fun recordsAgentModelLifecycleAutomaticallyWithoutPersistingConversationContent() = runBlocking {
         val recorder = RecordingTraceRecorder()
         val clock = java.util.concurrent.atomic.AtomicLong(1_000L)
@@ -614,8 +694,10 @@ class KellvynAgentTest {
         private val result: KellvynToolResult
     ) : KellvynAgentTool {
         var executions = 0
+        var lastArguments: Map<String, String>? = null
         override suspend fun execute(arguments: Map<String, String>): KellvynToolResult {
             executions++
+            lastArguments = arguments.toMap()
             return result
         }
     }
