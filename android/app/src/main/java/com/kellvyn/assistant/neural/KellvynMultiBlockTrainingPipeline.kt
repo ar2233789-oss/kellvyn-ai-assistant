@@ -97,7 +97,9 @@ internal data class KellvynMultiBlockTrainingManifest(
     val shuffleSeed: Long = 0L,
     val learningRateSchedule: String = "CONSTANT",
     val scheduledSamplingStartEpochFraction: Float = 1.0f,
-    val scheduledSamplingMaxProbability: Float = 0.0f
+    val scheduledSamplingMaxProbability: Float = 0.0f,
+    val completedEpochs: Int = epochsPerExample,
+    val testEvaluationComplete: Boolean = true
 ) {
     init {
         require(createdAtMillis > 0L)
@@ -114,6 +116,7 @@ internal data class KellvynMultiBlockTrainingManifest(
             scheduledSamplingStartEpochFraction in 0.0f..1.0f)
         require(scheduledSamplingMaxProbability.isFinite() &&
             scheduledSamplingMaxProbability in 0.0f..0.5f)
+        require(completedEpochs in 0..epochsPerExample)
     }
 }
 
@@ -267,20 +270,6 @@ internal object KellvynMultiBlockTrainingPipeline {
         val trainEncoded = encode(train)
         val validationEncoded = encode(validation)
         val testEncoded = encode(test)
-        val startingTrainingSteps = resumeFrom?.model?.trainingSteps ?: 0L
-        val plannedSteps = trainEncoded.sumOf {
-            it.completion.size.toLong() * config.epochsPerExample.toLong()
-        }
-        require(plannedSteps > 0L &&
-            startingTrainingSteps + plannedSteps <= config.maxTotalTrainingSteps) {
-            "O treinamento KN-004 excederia o orçamento total de passos, incluindo o estado salvo."
-        }
-        require(trainEncoded.all {
-            it.completion.size.toLong() * config.epochsPerExample.toLong() <= MAX_STEPS_PER_EXAMPLE
-        }) {
-            "Uma completion excederia o limite de passos por exemplo KN-004."
-        }
-
         val modelConfig = KellvynMultiBlockTransformer.Config(
             vocabularySize = tokenizer.vocabularySize,
             contextLength = config.contextLength,
@@ -315,18 +304,35 @@ internal object KellvynMultiBlockTrainingPipeline {
             return weightedLoss / tokenCount.toDouble()
         }
 
-        val initialValidationLoss = meanCompletionLoss(validationEncoded)
         fun fitsOneSequence(example: EncodedExample): Boolean =
             example.prompt.size.toLong() + example.completion.size.toLong() - 1L <=
                 config.contextLength.toLong()
 
-        // Precompute deterministic per-epoch order so warmup/cosine knows the exact
-        // optimizer-update count before the first weight is changed.
+        val startingTrainingSteps = model.trainingSteps
+        // An incomplete candidate resumes within its original curriculum. A completed
+        // checkpoint starts a new fine-tuning cycle only on an explicit new training run.
+        val startEpoch = if (resumeFrom != null && !resumeFrom.manifest.testEvaluationComplete) {
+            resumeFrom.manifest.completedEpochs
+        } else {
+            0
+        }
+        require(startEpoch in 0..config.epochsPerExample)
+        val initialValidationLoss = if (resumeFrom != null && startEpoch > 0) {
+            resumeFrom.manifest.initialValidationLoss
+        } else {
+            meanCompletionLoss(validationEncoded)
+        }
+        val initialHeldOutTestLoss = if (resumeFrom != null && startEpoch > 0) {
+            resumeFrom.manifest.heldOutTestLoss
+        } else {
+            meanCompletionLoss(testEncoded)
+        }
+
         val shuffleRandom = Random(config.shuffleSeed)
         val epochOrders = List(config.epochsPerExample) {
             trainEncoded.indices.toMutableList().also { Collections.shuffle(it, shuffleRandom) }
         }
-        val optimizerUpdates = epochOrders.sumOf { order ->
+        fun updatesInEpoch(order: List<Int>): Long =
             order.chunked(config.batchSize).sumOf { indices ->
                 val batch = indices.map(trainEncoded::get)
                 if (batch.all(::fitsOneSequence)) {
@@ -337,13 +343,25 @@ internal object KellvynMultiBlockTrainingPipeline {
                     }
                 }
             }
+        val updatesPerEpoch = updatesInEpoch(epochOrders.first())
+        require(updatesPerEpoch > 0L)
+        val optimizerUpdates = updatesPerEpoch * config.epochsPerExample.toLong()
+        val remainingUpdates = updatesPerEpoch * (config.epochsPerExample - startEpoch).toLong()
+        require(startingTrainingSteps + remainingUpdates <= config.maxTotalTrainingSteps) {
+            "O treinamento KN-004 excederia o orçamento total de passos, incluindo a retomada."
         }
-        require(optimizerUpdates > 0L)
-        var optimizerStep = 0L
+        require(trainEncoded.all {
+            it.completion.size.toLong() * config.epochsPerExample.toLong() <= MAX_STEPS_PER_EXAMPLE
+        }) {
+            "Uma completion excederia o limite de passos por exemplo KN-004."
+        }
+        var optimizerStep = updatesPerEpoch * startEpoch.toLong()
 
         fun buildProgressManifest(
             validationLoss: Double,
-            testLoss: Double
+            testLoss: Double,
+            completedEpochs: Int,
+            testEvaluationComplete: Boolean
         ) = KellvynMultiBlockTrainingManifest(
             createdAtMillis = createdAtMillis,
             entries = entries,
@@ -366,11 +384,14 @@ internal object KellvynMultiBlockTrainingPipeline {
             shuffleSeed = config.shuffleSeed,
             learningRateSchedule = config.learningRateSchedule,
             scheduledSamplingStartEpochFraction = config.scheduledSamplingStartEpochFraction,
-            scheduledSamplingMaxProbability = config.scheduledSamplingMaxProbability
+            scheduledSamplingMaxProbability = config.scheduledSamplingMaxProbability,
+            completedEpochs = completedEpochs,
+            testEvaluationComplete = testEvaluationComplete
         )
 
         val checkpointInterval = maxOf(1, (config.epochsPerExample + 3) / 4)
-        for ((epochIndex, order) in epochOrders.withIndex()) {
+        for (epochIndex in startEpoch until config.epochsPerExample) {
+            val order = epochOrders[epochIndex]
             cancellationCheck()
             val scheduledSamplingProbability = scheduledSamplingProbability(config, epochIndex)
             for ((batchIndex, indices) in order.chunked(config.batchSize).withIndex()) {
@@ -421,14 +442,15 @@ internal object KellvynMultiBlockTrainingPipeline {
             ) {
                 cancellationCheck()
                 val checkpointValidationLoss = meanCompletionLoss(validationEncoded)
-                val checkpointTestLoss = meanCompletionLoss(testEncoded)
                 checkpointCallback(
                     KellvynMultiBlockTrainingResult(
                         tokenizer = tokenizer,
                         model = model,
                         manifest = buildProgressManifest(
-                            checkpointValidationLoss,
-                            checkpointTestLoss
+                            validationLoss = checkpointValidationLoss,
+                            testLoss = initialHeldOutTestLoss,
+                            completedEpochs = epochIndex + 1,
+                            testEvaluationComplete = false
                         )
                     )
                 )
@@ -437,16 +459,21 @@ internal object KellvynMultiBlockTrainingPipeline {
         check(optimizerStep == optimizerUpdates) {
             "Contagem de updates KN-004 divergiu: esperado=$optimizerUpdates, real=$optimizerStep."
         }
-        check(model.trainingSteps == startingTrainingSteps + optimizerUpdates) {
+        check(model.trainingSteps == startingTrainingSteps + remainingUpdates) {
             "Estado AdamW KN-004 divergente após treino/retomada: início=$startingTrainingSteps, "
-                + "updates=$optimizerUpdates, final=${model.trainingSteps}."
+                + "updates=$remainingUpdates, final=${model.trainingSteps}."
         }
         cancellationCheck()
         val finalValidationLoss = meanCompletionLoss(validationEncoded)
         val heldOutTestLoss = meanCompletionLoss(testEncoded)
         cancellationCheck()
 
-        val manifest = buildProgressManifest(finalValidationLoss, heldOutTestLoss)
+        val manifest = buildProgressManifest(
+            validationLoss = finalValidationLoss,
+            testLoss = heldOutTestLoss,
+            completedEpochs = config.epochsPerExample,
+            testEvaluationComplete = true
+        )
         return KellvynMultiBlockTrainingResult(tokenizer, model, manifest)
     }
 

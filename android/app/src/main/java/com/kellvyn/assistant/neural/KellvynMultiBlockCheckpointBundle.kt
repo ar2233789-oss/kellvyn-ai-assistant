@@ -17,7 +17,7 @@ import java.security.MessageDigest
  */
 internal object KellvynMultiBlockCheckpointBundle {
     private const val MAGIC = 0x4B564D34 // "KVM4"
-    private const val VERSION = 3
+    private const val VERSION = 4
     private const val CHECKSUM_BYTES = 32
     private const val MAX_BUNDLE_BYTES = 136 * 1024 * 1024
     private const val MAX_MODEL_BYTES = 128 * 1024 * 1024
@@ -172,6 +172,8 @@ internal object KellvynMultiBlockCheckpointBundle {
             writeString(data, manifest.learningRateSchedule, 32)
             data.writeFloat(manifest.scheduledSamplingStartEpochFraction)
             data.writeFloat(manifest.scheduledSamplingMaxProbability)
+            data.writeInt(manifest.completedEpochs)
+            data.writeBoolean(manifest.testEvaluationComplete)
             data.writeInt(manifest.entries.size)
             manifest.entries.forEach { entry ->
                 writeString(data, entry.id, MAX_ID_BYTES)
@@ -213,6 +215,8 @@ internal object KellvynMultiBlockCheckpointBundle {
         val learningRateSchedule = if (formatVersion >= 2) readString(data, 32) else "CONSTANT"
         val scheduledSamplingStartEpochFraction = if (formatVersion >= 3) data.readFloat() else 1.0f
         val scheduledSamplingMaxProbability = if (formatVersion >= 3) data.readFloat() else 0.0f
+        val completedEpochs = if (formatVersion >= 4) data.readInt() else epochs
+        val testEvaluationComplete = if (formatVersion >= 4) data.readBoolean() else true
         val count = data.readInt()
         require(count in 1..MAX_ENTRIES)
         val entries = List(count) {
@@ -256,7 +260,9 @@ internal object KellvynMultiBlockCheckpointBundle {
             shuffleSeed = shuffleSeed,
             learningRateSchedule = learningRateSchedule,
             scheduledSamplingStartEpochFraction = scheduledSamplingStartEpochFraction,
-            scheduledSamplingMaxProbability = scheduledSamplingMaxProbability
+            scheduledSamplingMaxProbability = scheduledSamplingMaxProbability,
+            completedEpochs = completedEpochs,
+            testEvaluationComplete = testEvaluationComplete
         )
     }
 
@@ -268,6 +274,7 @@ internal object KellvynMultiBlockCheckpointBundle {
             manifest.scheduledSamplingStartEpochFraction in 0.0f..1.0f)
         require(manifest.scheduledSamplingMaxProbability.isFinite() &&
             manifest.scheduledSamplingMaxProbability in 0.0f..0.5f)
+        require(manifest.completedEpochs in 0..manifest.epochsPerExample)
         require(manifest.entries.map { it.id }.distinct().size == manifest.entries.size)
         require(manifest.entries.all { entry ->
             entry.id.matches(Regex("[A-Za-z0-9_-]{1,80}")) &&

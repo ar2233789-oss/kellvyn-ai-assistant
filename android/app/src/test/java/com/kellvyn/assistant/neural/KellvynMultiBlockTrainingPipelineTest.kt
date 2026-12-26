@@ -375,6 +375,56 @@ class KellvynMultiBlockTrainingPipelineTest {
     }
 
     @Test
+    fun interruptedTrainingResumesAtNextEpochWithIdenticalSchedulesAndWeights() {
+        val examples = sampleExamples()
+        val config = KellvynMultiBlockTrainingConfig(
+            contextLength = 48,
+            embeddingSize = 8,
+            headCount = 2,
+            feedForwardSize = 12,
+            depth = 2,
+            seed = 8520L,
+            maxMerges = 8,
+            epochsPerExample = 4,
+            batchSize = 1,
+            learningRate = 0.004f,
+            weightDecay = 0.0f,
+            maxTotalTrainingSteps = 10_000L
+        )
+        val uninterrupted = KellvynMultiBlockTrainingPipeline.train(
+            examples = examples,
+            config = config,
+            createdAtMillis = 1_800_000_852_000L
+        )
+        val snapshots = mutableListOf<KellvynMultiBlockTrainingResult>()
+        KellvynMultiBlockTrainingPipeline.train(
+            examples = examples,
+            config = config,
+            createdAtMillis = 1_800_000_852_001L,
+            checkpointCallback = { snapshots += it }
+        )
+        assertEquals(4, snapshots.size)
+        val interrupted = snapshots.first()
+        assertEquals(1, interrupted.manifest.completedEpochs)
+        assertTrue(!interrupted.manifest.testEvaluationComplete)
+        val restored = KellvynMultiBlockCheckpointBundle.readCheckpoint(
+            ByteArrayInputStream(ByteArrayOutputStream().also { output ->
+                KellvynMultiBlockCheckpointBundle.writeCheckpoint(interrupted, output)
+            }.toByteArray())
+        )
+        val resumed = KellvynMultiBlockTrainingPipeline.train(
+            examples = examples,
+            config = config,
+            createdAtMillis = 1_800_000_852_002L,
+            resumeFrom = restored
+        )
+        assertEquals(4, resumed.manifest.completedEpochs)
+        assertTrue(resumed.manifest.testEvaluationComplete)
+        assertEquals(uninterrupted.model.parameterFingerprint(), resumed.model.parameterFingerprint())
+        assertEquals(uninterrupted.model.trainingSteps, resumed.model.trainingSteps)
+    }
+
+    @Test
     fun exactCorpusTrainingResumesFromCheckpointWithAdamWMoments() {
         val examples = sampleExamples()
         val config = KellvynMultiBlockTrainingConfig(
@@ -452,10 +502,13 @@ class KellvynMultiBlockTrainingPipelineTest {
 
         assertEquals(2, checkpoints.size)
         assertEquals(1L, checkpoints.first().model.trainingSteps)
-        assertEquals(result.model.trainingSteps, checkpoints.last().model.trainingSteps)
+        assertEquals(1, checkpoints.first().manifest.completedEpochs)
+        assertTrue(checkpoints.all { !it.manifest.testEvaluationComplete })
+        assertEquals(2, checkpoints.last().manifest.completedEpochs)
         assertTrue(checkpoints.all { it.model.hasTrainingState() })
         assertTrue(checkpoints.all { it.manifest.finalValidationLoss.isFinite() })
         assertTrue(checkpoints.all { it.manifest.heldOutTestLoss.isFinite() })
+        assertTrue(result.manifest.testEvaluationComplete)
     }
 
     @Test
