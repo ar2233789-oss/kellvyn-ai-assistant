@@ -29,6 +29,12 @@ on:
       - 'tools/kn-lab/gen_combined_corpus.py'
       - 'tools/kn-lab/test_protocol_corpus.py'
       - 'tools/kn-lab/test_combined_corpus.py'
+      - '.github/workflows/kn004-protocol-combined-training.yml'
+      - 'android/app/src/main/java/com/kellvyn/assistant/KellvynRuntime.kt'
+      - 'android/app/src/main/java/com/kellvyn/assistant/LocalBrain.kt'
+      - 'android/app/src/main/java/com/kellvyn/assistant/BotRuntimeService.kt'
+      - 'android/app/src/main/java/com/kellvyn/assistant/KellvynLocalTrainingRequest.kt'
+      - 'android/app/src/test/java/com/kellvyn/assistant/KellvynLocalTrainingRequestTest.kt'
   workflow_dispatch:
 
 concurrency:
