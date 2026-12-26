@@ -62,7 +62,7 @@ class KellvynLocalTrainingRequestTest {
             "Histórico recente da conversa salva neste aparelho, fornecido apenas como contexto. " +
                 "Usuário: Treinar cérebro local protocolo. " +
                 "Kellvyn IA: O pedido anterior foi registrado. " +
-                "Pedido atual do usuário:\\nTreinar cérebro local KN-004 protocolo"
+                "Pedido atual do usuário:\nTreinar cérebro local KN-004 protocolo"
         assertTrue(KellvynLocalTrainingRequest.isExplicit(currentJointRequest))
         assertTrue(KellvynLocalTrainingRequest.isJointProtocolExplicit(currentJointRequest))
 
@@ -70,7 +70,7 @@ class KellvynLocalTrainingRequestTest {
             "Histórico recente da conversa salva neste aparelho, fornecido apenas como contexto. " +
                 "Usuário: Treinar cérebro local KN-004 protocolo. " +
                 "Kellvyn IA: O pedido anterior foi registrado. " +
-                "Pedido atual do usuário:\\nNão inicie treinamento agora"
+                "Pedido atual do usuário:\nNão inicie treinamento agora"
         assertFalse(KellvynLocalTrainingRequest.isExplicit(historicalJointRequestOnly))
         assertFalse(KellvynLocalTrainingRequest.isJointProtocolExplicit(historicalJointRequestOnly))
     }
