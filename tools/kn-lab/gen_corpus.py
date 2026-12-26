@@ -116,7 +116,7 @@ SUFFIXES = ["", " por favor", " agora", " hoje"]
 def normalize(s):
     return re.sub(r"[\W_]+", " ", s.lower()).strip()
 
-def build(per_intent=30):
+def build(per_intent=50):
     rows, seen = [], set()
     for iid, phrasings, answer in INTENTS:
         families = []
@@ -156,8 +156,8 @@ def build(per_intent=30):
                         "completion": " " + answer,
                         "permission": "OWNER_CREATED",
                         "licenseId": "owner-created",
-                        "sourceReference": "tools/kn-lab/gen_corpus.py v4",
-                        "rightsEvidence": "Texto original escrito para o projeto Kellvyn a pedido do proprietário; sem material de terceiros.",
+                        "sourceReference": "kn-lab/gen-corpus-v4",
+                        "rightsEvidence": "Texto original do projeto Kellvyn; sem material de terceiros.",
                     })
                     taken += 1
                     progressed = True
