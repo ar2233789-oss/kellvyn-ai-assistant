@@ -23,6 +23,47 @@ internal object KellvynProtocolBehaviorGate {
         val reasons: List<String>
     )
 
+    private fun matchesExpectedDecision(
+        actual: KellvynModelDecision,
+        expected: KellvynModelDecision
+    ): Boolean = when {
+        actual is KellvynModelDecision.Final && expected is KellvynModelDecision.Final ->
+            normalizeFinal(actual.text) == normalizeFinal(expected.text)
+        actual is KellvynModelDecision.CallTool && expected is KellvynModelDecision.CallTool ->
+            actual.name == expected.name && actual.arguments == expected.arguments
+        actual is KellvynModelDecision.Plan && expected is KellvynModelDecision.Plan ->
+            samePlan(actual.plan, expected.plan)
+        else -> false
+    }
+
+    private fun samePlan(actual: KellvynTaskPlan, expected: KellvynTaskPlan): Boolean {
+        if (
+            actual.id != expected.id ||
+            actual.goal != expected.goal ||
+            actual.schemaVersion != expected.schemaVersion ||
+            actual.constraints != expected.constraints ||
+            actual.steps.size != expected.steps.size
+        ) return false
+        return actual.steps.zip(expected.steps).all { (left, right) ->
+            left.id == right.id &&
+                left.title == right.title &&
+                left.objective == right.objective &&
+                left.dependencies == right.dependencies &&
+                left.requiredTools == right.requiredTools &&
+                left.risk == right.risk &&
+                left.ownerApprovalRequired == right.ownerApprovalRequired &&
+                left.preconditions == right.preconditions &&
+                left.successCriteria == right.successCriteria &&
+                left.recoveryPlan == right.recoveryPlan
+        }
+    }
+
+    private fun normalizeFinal(value: String): String =
+        value.lowercase()
+            .replace(Regex("""[^\p{L}\p{N}]+"""), " ")
+            .trim()
+            .replace(Regex("""\s+"""), " ")
+
     fun evaluate(
         examples: List<KellvynInstructionTrainingExample>,
         generatedById: Map<String, String>,
@@ -55,23 +96,33 @@ internal object KellvynProtocolBehaviorGate {
             val expectedKind = example.id.split('_').getOrNull(2)
                 ?: throw IllegalArgumentException("ID de protocolo sem tipo esperado: ${example.id}")
             val output = generatedById.getValue(example.id)
-            val decision = when (val parsed = KellvynDecisionProtocol.parse(output, nowMillis)) {
+            val actualDecision = when (
+                val parsed = KellvynDecisionProtocol.parse(output, nowMillis)
+            ) {
                 is KellvynDecisionProtocol.ParseResult.Accepted -> {
                     parsedCount++
                     parsed.decision
                 }
                 is KellvynDecisionProtocol.ParseResult.Rejected -> null
-            } ?: continue
+            }
+            val expectedDecision = when (
+                val parsed = KellvynDecisionProtocol.parse(example.completion, nowMillis)
+            ) {
+                is KellvynDecisionProtocol.ParseResult.Accepted -> parsed.decision
+                is KellvynDecisionProtocol.ParseResult.Rejected -> null
+            }
 
-            val valid = when (decision) {
+            val sameTarget = actualDecision != null &&
+                expectedDecision != null &&
+                matchesExpectedDecision(actualDecision, expectedDecision)
+
+            val valid = sameTarget && when (val decision = actualDecision) {
                 is KellvynModelDecision.Final -> expectedKind == "final"
                 is KellvynModelDecision.CallTool -> {
-                    if (expectedKind != "call" || decision.name !in allowedNames) {
-                        false
-                    } else {
-                        val tool = tools.find(decision.name)
-                        tool != null && tools.validate(tool, decision.arguments) == null
-                    }
+                    expectedKind == "call" && decision.name in allowedNames &&
+                        tools.find(decision.name)?.let { tool ->
+                            tools.validate(tool, decision.arguments) == null
+                        } == true
                 }
                 is KellvynModelDecision.Plan -> {
                     expectedKind == "plan" &&
@@ -81,7 +132,7 @@ internal object KellvynProtocolBehaviorGate {
                                 step.requiredTools.all { it in allowedNames }
                         }
                 }
-                is KellvynModelDecision.Delegate -> false
+                is KellvynModelDecision.Delegate, null -> false
             }
             if (valid) validCount++
         }
@@ -97,7 +148,7 @@ internal object KellvynProtocolBehaviorGate {
             reasons += "A taxa de decisões protocoladas parseáveis ficou abaixo de $MINIMUM_PARSE_RATE."
         }
         if (validRate < MINIMUM_VALID_DECISION_RATE) {
-            reasons += "A taxa de decisões do tipo correto e dentro da allowlist ficou abaixo de $MINIMUM_VALID_DECISION_RATE."
+            reasons += "A taxa de decisões idênticas ao alvo TEST, do tipo correto e dentro da allowlist ficou abaixo de $MINIMUM_VALID_DECISION_RATE."
         }
         return Report(
             eligible = reasons.isEmpty(),

@@ -63,18 +63,50 @@ class KellvynProtocolBehaviorGateTest {
         assertTrue(report.reasons.isNotEmpty())
     }
 
-    private fun example(id: String) = KellvynInstructionTrainingExample(
-        id = id,
-        prompt = "KELLVYN_PROTOCOL_CONTEXT/1\nUSER: tarefa de teste",
-        completion = finalWire("Resposta."),
-        split = KellvynTrainingSplit.TEST,
-        provenance = KellvynTrainingProvenance(
-            permission = KellvynTrainingPermission.OWNER_CREATED,
-            licenseId = "owner-created",
-            sourceReference = "unit-test://kn004-protocol-gate",
-            rightsEvidence = "Amostra sintética criada localmente para teste."
+    @Test
+    fun jointTestGateRejectsAValidButWrongReadOnlyTool() {
+        val id = "kn004v4_protocol_call_example_00_10_00_00"
+        val expected = example(id)
+        val wrongAllowedTool = listOf(
+            "KELLVYN/1",
+            "CALL_TOOL",
+            "NAME\\t${KellvynDecisionProtocol.encodeText("code_find_references")}",
+            "ARG\\t${KellvynDecisionProtocol.encodeText("identifier")}\\t${KellvynDecisionProtocol.encodeText("KellvynRuntime")}",
+            "ARG\\t${KellvynDecisionProtocol.encodeText("project_id")}\\t${KellvynDecisionProtocol.encodeText("kn004-protocolo")}",
+            "END"
+        ).joinToString("\\n")
+        val report = KellvynProtocolBehaviorGate.evaluate(
+            examples = listOf(expected),
+            generatedById = mapOf(id to wrongAllowedTool),
+            tools = protocolRegistry(),
+            nowMillis = 1_800_000_000_000L
         )
-    )
+
+        assertFalse(report.eligible)
+        assertEquals(0, report.validDecisionCount)
+    }
+
+    private fun example(id: String): KellvynInstructionTrainingExample {
+        val kind = id.split('_').getOrNull(2)
+        val expectedCompletion = when (kind) {
+            "final" -> finalWire("Resposta.")
+            "call" -> callWire()
+            "plan" -> planWire()
+            else -> error("Tipo de protocolo inválido no fixture: $kind")
+        }
+        return KellvynInstructionTrainingExample(
+            id = id,
+            prompt = "KELLVYN_PROTOCOL_CONTEXT/1\\nUSER: tarefa de teste",
+            completion = expectedCompletion,
+            split = KellvynTrainingSplit.TEST,
+            provenance = KellvynTrainingProvenance(
+                permission = KellvynTrainingPermission.OWNER_CREATED,
+                licenseId = "owner-created",
+                sourceReference = "unit-test://kn004-protocol-gate",
+                rightsEvidence = "Amostra sintética criada localmente para teste."
+            )
+        )
+    }
 
     private fun finalWire(text: String) = listOf(
         "KELLVYN/1",
