@@ -35,6 +35,55 @@ class KellvynMultiBlockTrainingPipelineTest {
     }
 
     @Test
+    fun longCompletionStillUsesOneMiniBatchUpdatePerEpoch() {
+        val examples = listOf(
+            instruction(
+                "train-long",
+                "Oi?",
+                "Esta completion é deliberadamente maior que a janela de contexto.",
+                KellvynTrainingSplit.TRAIN
+            ),
+            instruction(
+                "validation-long",
+                "Bom?",
+                "Sim.",
+                KellvynTrainingSplit.VALIDATION
+            ),
+            instruction(
+                "test-long",
+                "Fim?",
+                "Pronto.",
+                KellvynTrainingSplit.TEST
+            )
+        )
+        val config = KellvynMultiBlockTrainingConfig(
+            contextLength = 8,
+            embeddingSize = 8,
+            headCount = 2,
+            feedForwardSize = 12,
+            depth = 2,
+            maxMerges = 0,
+            epochsPerExample = 3,
+            batchSize = 1,
+            learningRate = 0.003f,
+            weightDecay = 0.0f,
+            maxTotalTrainingSteps = 10_000L,
+            scheduledSamplingStartEpochFraction = 0.0f,
+            scheduledSamplingMaxProbability = 0.15f
+        )
+
+        val result = KellvynMultiBlockTrainingPipeline.train(
+            examples = examples,
+            config = config,
+            createdAtMillis = 1_800_000_950_009L
+        )
+
+        assertEquals(3L, result.model.trainingSteps)
+        assertEquals(3L, result.manifest.totalTrainingSteps)
+        assertTrue(result.manifest.testEvaluationComplete)
+    }
+
+    @Test
     fun trainingPipelineEmitsOneProgressEventPerCompletedEpoch() {
         val config = KellvynMultiBlockTrainingConfig(
             contextLength = 128,

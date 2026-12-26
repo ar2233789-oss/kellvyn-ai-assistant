@@ -319,10 +319,6 @@ internal object KellvynMultiBlockTrainingPipeline {
             return weightedLoss / tokenCount.toDouble()
         }
 
-        fun fitsOneSequence(example: EncodedExample): Boolean =
-            example.prompt.size.toLong() + example.completion.size.toLong() - 1L <=
-                config.contextLength.toLong()
-
         val startingTrainingSteps = model.trainingSteps
         // An incomplete candidate resumes within its original curriculum. A completed
         // checkpoint starts a new fine-tuning cycle only on an explicit new training run.
@@ -347,17 +343,10 @@ internal object KellvynMultiBlockTrainingPipeline {
         val epochOrders = List(config.epochsPerExample) {
             trainEncoded.indices.toMutableList().also { Collections.shuffle(it, shuffleRandom) }
         }
+        // Long examples now use rolling-context gradient accumulation inside the
+        // same mini-batch, so every batch applies exactly one AdamW update.
         fun updatesInEpoch(order: List<Int>): Long =
-            order.chunked(config.batchSize).sumOf { indices ->
-                val batch = indices.map(trainEncoded::get)
-                if (batch.all(::fitsOneSequence)) {
-                    1L
-                } else {
-                    batch.sumOf { example ->
-                        if (fitsOneSequence(example)) 1L else example.completion.size.toLong()
-                    }
-                }
-            }
+            ((order.size + config.batchSize - 1) / config.batchSize).toLong()
         val updatesPerEpoch = updatesInEpoch(epochOrders.first())
         require(updatesPerEpoch > 0L)
         val optimizerUpdates = updatesPerEpoch * config.epochsPerExample.toLong()
@@ -415,42 +404,19 @@ internal object KellvynMultiBlockTrainingPipeline {
                 val samplingSeed = config.seed xor config.shuffleSeed xor
                     (epochIndex.toLong() * 1_000_003L) xor
                     (batchIndex.toLong() * 97_409L) xor optimizerStep
-                if (batch.all(::fitsOneSequence)) {
-                    val learningRate = scheduledLearningRate(
-                        config, optimizerStep, optimizerUpdates
-                    )
-                    model.trainCompletionSequenceBatch(
-                        examples = batch.map { it.prompt to it.completion },
-                        learningRate = learningRate,
-                        weightDecay = config.weightDecay,
-                        scheduledSamplingProbability = scheduledSamplingProbability,
-                        samplingSeed = samplingSeed,
-                        endOfSequenceTokenId = requireNotNull(tokenizer.endOfSequenceTokenId),
-                        cancellationCheck = cancellationCheck
-                    )
-                    optimizerStep += 1L
-                } else {
-                    // Preserve every long completion via the bounded rolling-context path.
-                    // Samples that fit remain single-update teacher-forced examples.
-                    for ((exampleIndex, example) in batch.withIndex()) {
-                        cancellationCheck()
-                        val learningRate = scheduledLearningRate(
-                            config, optimizerStep, optimizerUpdates
-                        )
-                        val stepsBefore = model.trainingSteps
-                        model.trainCompletionSequenceEpoch(
-                            promptTokenIds = example.prompt,
-                            completionTokenIds = example.completion,
-                            learningRate = learningRate,
-                            weightDecay = config.weightDecay,
-                            scheduledSamplingProbability = scheduledSamplingProbability,
-                            samplingSeed = samplingSeed + exampleIndex.toLong(),
-                            endOfSequenceTokenId = requireNotNull(tokenizer.endOfSequenceTokenId),
-                            cancellationCheck = cancellationCheck
-                        )
-                        optimizerStep += model.trainingSteps - stepsBefore
-                    }
-                }
+                val learningRate = scheduledLearningRate(
+                    config, optimizerStep, optimizerUpdates
+                )
+                model.trainCompletionSequenceBatch(
+                    examples = batch.map { it.prompt to it.completion },
+                    learningRate = learningRate,
+                    weightDecay = config.weightDecay,
+                    scheduledSamplingProbability = scheduledSamplingProbability,
+                    samplingSeed = samplingSeed,
+                    endOfSequenceTokenId = requireNotNull(tokenizer.endOfSequenceTokenId),
+                    cancellationCheck = cancellationCheck
+                )
+                optimizerStep += 1L
             }
             if (checkpointCallback != null &&
                 (epochIndex + 1) % checkpointInterval == 0

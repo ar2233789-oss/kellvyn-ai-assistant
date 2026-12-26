@@ -702,36 +702,79 @@ internal class KellvynMultiBlockTransformer private constructor(
         val accumulatedArrays = accumulated.arrays()
         cancellationCheck?.invoke()
 
-        for ((promptTokenIds, completionTokenIds) in examples) {
+        examples.forEachIndexed { exampleIndex, (promptTokenIds, completionTokenIds) ->
             cancellationCheck?.invoke()
             validateCompletion(promptTokenIds, completionTokenIds)
-            require(
+            val fitsInWindow =
                 promptTokenIds.size.toLong() + completionTokenIds.size.toLong() - 1L <=
                     config.contextLength.toLong()
-            ) {
-                "A amostra do mini-lote excede a janela de contexto KN-004."
-            }
-            val context = buildScheduledSamplingContext(
-                promptTokenIds = promptTokenIds,
-                completionTokenIds = completionTokenIds,
-                replacementProbability = scheduledSamplingProbability,
-                random = samplingRandom,
-                endOfSequenceTokenId = endOfSequenceTokenId,
-                cancellationCheck = cancellationCheck
-            )
-            val targetPositions = IntArray(completionTokenIds.size) { index ->
-                promptTokenIds.lastIndex + index
-            }
-            val sampleGradients = computeSequenceGradients(
-                context, targetPositions, completionTokenIds
-            ).arrays()
-            require(sampleGradients.size == accumulatedArrays.size)
-            for (groupIndex in accumulatedArrays.indices) {
-                val target = accumulatedArrays[groupIndex]
-                val source = sampleGradients[groupIndex]
-                require(target.size == source.size)
-                for (parameterIndex in target.indices) {
-                    target[parameterIndex] += source[parameterIndex]
+
+            if (fitsInWindow) {
+                val context = buildScheduledSamplingContext(
+                    promptTokenIds = promptTokenIds,
+                    completionTokenIds = completionTokenIds,
+                    replacementProbability = scheduledSamplingProbability,
+                    random = samplingRandom,
+                    endOfSequenceTokenId = endOfSequenceTokenId,
+                    cancellationCheck = cancellationCheck
+                )
+                val targetPositions = IntArray(completionTokenIds.size) { index ->
+                    promptTokenIds.lastIndex + index
+                }
+                val sampleGradients = computeSequenceGradients(
+                    context, targetPositions, completionTokenIds
+                ).arrays()
+                require(sampleGradients.size == accumulatedArrays.size)
+                for (groupIndex in accumulatedArrays.indices) {
+                    val target = accumulatedArrays[groupIndex]
+                    val source = sampleGradients[groupIndex]
+                    require(target.size == source.size)
+                    for (parameterIndex in target.indices) {
+                        target[parameterIndex] += source[parameterIndex]
+                    }
+                }
+            } else {
+                // Long targets keep the complete causal history through a bounded rolling
+                // window. Accumulate each target's mean-per-example gradient, then let the
+                // enclosing mini-batch apply AdamW once. This avoids one full optimizer update
+                // per target token while preserving every completion token and its context.
+                val longSampleRandom = Random(samplingSeed + exampleIndex.toLong())
+                val sampledPrefix = if (scheduledSamplingProbability > 0.0f) {
+                    ArrayList<Int>(promptTokenIds.size + completionTokenIds.size).apply {
+                        promptTokenIds.forEach(::add)
+                    }
+                } else {
+                    null
+                }
+                val targetScale = 1.0f / completionTokenIds.size.toFloat()
+                for (targetIndex in completionTokenIds.indices) {
+                    if (targetIndex and 7 == 0) cancellationCheck?.invoke()
+                    val context = sampledPrefix?.takeLast(config.contextLength)?.toIntArray()
+                        ?: contextFor(promptTokenIds, completionTokenIds, targetIndex)
+                    val targetToken = completionTokenIds[targetIndex]
+                    val selectedToken = if (sampledPrefix != null &&
+                        longSampleRandom.nextFloat() < scheduledSamplingProbability
+                    ) {
+                        val predictedToken = predictNext(context)
+                        if (endOfSequenceTokenId == null || predictedToken != endOfSequenceTokenId) {
+                            predictedToken
+                        } else {
+                            targetToken
+                        }
+                    } else {
+                        targetToken
+                    }
+                    val tokenGradients = computeGradients(context, targetToken).arrays()
+                    require(tokenGradients.size == accumulatedArrays.size)
+                    for (groupIndex in accumulatedArrays.indices) {
+                        val target = accumulatedArrays[groupIndex]
+                        val source = tokenGradients[groupIndex]
+                        require(target.size == source.size)
+                        for (parameterIndex in target.indices) {
+                            target[parameterIndex] += source[parameterIndex] * targetScale
+                        }
+                    }
+                    sampledPrefix?.add(selectedToken)
                 }
             }
         }

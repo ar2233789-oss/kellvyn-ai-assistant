@@ -38,10 +38,13 @@ class KellvynMultiBlockTransformerTest {
         maxMerges = 8
     )
 
-    private fun smallConfig(tokenizer: KellvynBpeTokenizer, depth: Int = 2) =
-        KellvynMultiBlockTransformer.Config(
+    private fun smallConfig(
+        tokenizer: KellvynBpeTokenizer,
+        depth: Int = 2,
+        contextLength: Int = 32
+    ) = KellvynMultiBlockTransformer.Config(
             vocabularySize = tokenizer.vocabularySize,
-            contextLength = 32,
+            contextLength = contextLength,
             embeddingSize = 8,
             headCount = 2,
             feedForwardSize = 12,
@@ -119,6 +122,35 @@ class KellvynMultiBlockTransformerTest {
 
         assertArrayEquals(first, second)
         assertTrue(first.size <= 12)
+    }
+
+    @Test
+    fun longCompletionMiniBatchUsesRollingWindowsAndOneAdamUpdate() {
+        val tokenizer = smallTokenizer()
+        val model = KellvynMultiBlockTransformer.create(
+            smallConfig(tokenizer, depth = 2, contextLength = 8)
+        )
+        val before = model.parameterFingerprint()
+        val prompt = IntArray(8) { (it + 1) % tokenizer.vocabularySize }
+        val longCompletion = IntArray(12) { (it + 17) % tokenizer.vocabularySize }
+        val shortPrompt = intArrayOf(3, 5, 7)
+        val shortCompletion = intArrayOf(9, 11, 13)
+
+        assertTrue(prompt.size + longCompletion.size - 1 > model.config.contextLength)
+        model.trainCompletionSequenceBatch(
+            examples = listOf(
+                prompt to longCompletion,
+                shortPrompt to shortCompletion
+            ),
+            learningRate = 0.003f,
+            weightDecay = 0.0f,
+            scheduledSamplingProbability = 0.25f,
+            samplingSeed = 8_521L,
+            endOfSequenceTokenId = tokenizer.endOfSequenceTokenId
+        )
+
+        assertEquals(1L, model.trainingSteps)
+        assertNotEquals(before, model.parameterFingerprint())
     }
 
     @Test
