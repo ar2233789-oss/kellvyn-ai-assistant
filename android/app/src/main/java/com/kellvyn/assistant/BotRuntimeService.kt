@@ -475,9 +475,10 @@ class BotRuntimeService : Service() {
 
     private suspend fun buildLocalBotReply(platform: String, chatId: String, incoming: String): String =
         replyMutex.withLock {
-            if (!brain.hasModel()) {
+            if (!brain.hasApprovedRuntime()) {
                 throw IllegalStateException(
-                    "O modelo local ainda não está preparado. Abra o chat principal e envie uma mensagem para autorizar o download antes de iniciar o bot."
+                    "O cérebro central KN-004 ainda não passou pelos gates de comportamento. " +
+                        "Conclua o treinamento local e a aprovação TEST antes de iniciar o bot."
                 )
             }
             val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
