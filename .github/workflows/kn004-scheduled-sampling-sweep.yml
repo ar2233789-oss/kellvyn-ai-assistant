@@ -37,6 +37,9 @@ jobs:
       - name: Install NumPy
         run: python3 -m pip install --quiet numpy
 
+      - name: Verify gradient parity and sampling schedule
+        run: python3 tools/kn-lab/sim_tf.py --check
+
       - name: Generate deterministic KN-004 seed corpus
         shell: bash
         run: |
@@ -48,11 +51,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 tools/kn-lab/sim_tf.py \\
-            --corpus tools/kn-lab/kn_seed_pt_v1.jsonl \\
-            --d 64 --f 128 --layers 4 --merges 192 \\
-            --epochs 40 --batch 8 --lr 0.003 \\
-            --ss-max "${{ matrix.max }}" --ss-start 0.25 \\
+          python3 tools/kn-lab/sim_tf.py \
+            --corpus tools/kn-lab/kn_seed_pt_v1.jsonl \
+            --d 64 --f 128 --layers 4 --merges 192 \
+            --epochs 40 --batch 8 --lr 0.003 \
+            --ss-max "${{ matrix.max }}" --ss-start 0.25 \
             --selection-only | tee "kn004-ss-${{ matrix.max }}.log"
 
       - name: Publish VALIDATION-only metrics
