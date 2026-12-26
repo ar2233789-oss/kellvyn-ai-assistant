@@ -23,7 +23,13 @@ class LocalBrain(context: Context) : AutoCloseable {
 
     private val runtime = KellvynRuntime(context.applicationContext)
 
-    fun hasModel(): Boolean = runtime.isReady()
+    /**
+     * The locked chat screen uses this as its local-request gate. A bundled trainable
+     * corpus lets the explicit KELLVYN/1 training command reach the runtime even before
+     * the Transformer checkpoint exists; ordinary replies still fail closed until approval.
+     */
+    fun hasModel(): Boolean =
+        runtime.isReady() || runtime.hasBundledJointTrainingCorpus()
 
     /** Allows an explicit local JSONL training request before a checkpoint is installed. */
     fun canStartLocalTraining(prompt: String, attachmentName: String?): Boolean =
