@@ -291,7 +291,7 @@ internal class KellvynCharacterIntentHead private constructor(
         private const val MAX_TRAINING_EXAMPLES = 1_000
         private const val MAX_FEATURES = 20_000
         private const val MAX_QUESTION_BYTES = 8_000
-        private const val MIN_CALIBRATION_EXAMPLES = 5
+        private const val MIN_CALIBRATION_EXAMPLES = 12
         private const val TARGET_VALIDATION_ACCURACY = 0.90
         private const val MINIMUM_TEST_EXACT_ACCURACY = 0.68
         private const val HEAD_MAGIC = 0x4B4E4844 // "KNHD"

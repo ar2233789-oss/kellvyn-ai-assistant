@@ -79,7 +79,7 @@ class KellvynCharacterIntentHeadTest {
             .sorted()
             .firstOrNull { threshold ->
                 val accepted = validationResults.filter { it.first.margin >= threshold }
-                accepted.size >= 5 &&
+                accepted.size >= 12 &&
                     accepted.count { it.second }.toDouble() / accepted.size.toDouble() >= 0.90
             } ?: Double.POSITIVE_INFINITY
         val calibratedValidationAccepted = validationResults.filter {
@@ -282,7 +282,7 @@ class KellvynCharacterIntentHeadTest {
         )
         assertTrue("A margem calibrada deve ser finita.", calibration.minimumMargin.isFinite())
         assertTrue("O cabeçalho precisa preservar a amostra mínima.", calibration.acceptedExamples >= 5)
-        assertTrue("A seleção deve atingir 90% nos aceitos.", calibration.validationAcceptedAccuracy >= 0.90)
+        assertTrue("A seleção deve manter pelo menos 12 exemplos e 90% de precisão.", calibration.acceptedExamples >= 12 && calibration.validationAcceptedAccuracy >= 0.90)
     }
     @Test
     fun answerNormalizationPreservesWordsAndDistinguishesDifferentAnswers() {
@@ -349,8 +349,8 @@ class KellvynCharacterIntentHeadTest {
         val calibrated = trained.withBehaviorApproval(
             calibration = KellvynCharacterIntentHead.Calibration(
                 minimumMargin = 0.0,
-                acceptedExamples = 5,
-                validationCoverage = 5.0 / 6.0,
+                acceptedExamples = 12,
+                validationCoverage = 0.75,
                 validationAcceptedAccuracy = 0.90
             ),
             testExactAccuracy = 0.68
@@ -366,7 +366,7 @@ class KellvynCharacterIntentHeadTest {
         assertTrue(restored.approvedForRouting)
         assertEquals(calibrated.fingerprint, restored.fingerprint)
         assertEquals(calibrated.trainingFingerprint, restored.trainingFingerprint)
-        assertEquals(5, restored.validationAcceptedExamples)
+        assertEquals(12, restored.validationAcceptedExamples)
         assertEquals(5.0 / 6.0, restored.validationCoverage, 0.000001)
         assertEquals(0.90, restored.validationAcceptedAccuracy, 0.000001)
         assertEquals(0.68, restored.heldOutTestExactAccuracy, 0.000001)

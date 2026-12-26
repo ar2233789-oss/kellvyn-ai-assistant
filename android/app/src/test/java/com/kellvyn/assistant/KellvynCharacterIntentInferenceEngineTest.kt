@@ -79,8 +79,8 @@ class KellvynCharacterIntentInferenceEngineTest {
         return trained.withBehaviorApproval(
             calibration = KellvynCharacterIntentHead.Calibration(
                 minimumMargin = minimumMargin,
-                acceptedExamples = 5,
-                validationCoverage = 5.0 / 6.0,
+                acceptedExamples = 12,
+                validationCoverage = 0.75,
                 validationAcceptedAccuracy = 0.90
             ),
             testExactAccuracy = 0.68
