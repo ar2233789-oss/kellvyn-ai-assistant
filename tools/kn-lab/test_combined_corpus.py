@@ -15,16 +15,16 @@ class CombinedCorpusTest(unittest.TestCase):
         first = gen_combined_corpus.build()
         second = gen_combined_corpus.build()
         self.assertEqual(first, second)
-        self.assertEqual(len(first), 2_940)
-        self.assertEqual(len({row["id"] for row in first}), 2_940)
+        self.assertEqual(len(first), 2_960)
+        self.assertEqual(len({row["id"] for row in first}), 2_960)
         self.assertTrue(all(set(row) == REQUIRED for row in first))
 
         direct = [row for row in first if not row["id"].startswith("kn004v4_protocol_")]
         protocol = [row for row in first if row["id"].startswith("kn004v4_protocol_")]
         self.assertEqual(len(direct), 2_400)
-        self.assertEqual(len(protocol), 540)
+        self.assertEqual(len(protocol), 560)
         self.assertEqual(protocol, sorted(protocol, key=lambda row: row["id"]))
-        # All 2,880 examples teach the exact input/output envelope consumed by the central runtime.
+        # All 2,960 examples teach the exact input/output envelope consumed by the central runtime.
         for row in first:
             self.assertTrue(row["prompt"].startswith("KELLVYN_PROTOCOL_CONTEXT/1\n"))
             self.assertTrue(row["completion"].startswith("KELLVYN/1\n"))
@@ -47,7 +47,7 @@ class CombinedCorpusTest(unittest.TestCase):
             self.assertIn(kind, counts)
             counts[kind] += 1
             self.assertNotIn("DELEGATE", row["completion"])
-        self.assertEqual(counts, {"final": 160, "call": 220, "plan": 160})
+        self.assertEqual(counts, {"final": 180, "call": 220, "plan": 160})
         tool_counts = {
             name: sum(1 for _, _, tool, _ in gen_protocol_corpus.CALL if tool == name)
             for name in gen_protocol_corpus.TOOLS

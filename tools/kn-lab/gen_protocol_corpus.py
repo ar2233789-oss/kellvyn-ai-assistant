@@ -33,6 +33,8 @@ FINAL = [
     ("correction", "Explique como corrigir uma resposta anterior que estava errada.", "Corrijo o ponto específico, mostro a evidência e não escondo o erro anterior."),
     ("priority", "Explique como priorizar uma tarefa com várias etapas.", "Priorize dependências, risco, custo de recursos e critérios de sucesso; execute somente o que estiver autorizado."),
     ("no-delegation", "Explique como resolver uma solicitação sem delegar para outros agentes.", "Eu mesma analiso a solicitação e coordeno ferramentas determinísticas. Não aciono agentes ou outras IAs."),
+    ("workspace_summary", "Resuma o trecho de código que acabou de ser lido do projeto ativo.", "O trecho retornado contém a implementação solicitada. A análise fica limitada ao conteúdo recebido, sem presumir o restante do projeto."),
+    ("workspace_explain", "Explique o que o trecho lido no workspace implementa.", "O trecho lido mostra a implementação local indicada. Posso descrever sua estrutura e comportamento com base no conteúdo disponível."),
 ]
 CALL = [
     ("symbol_runtime", "Localize a definição de KellvynRuntime.", "code_find_symbols", {"project_id":"kn004-protocolo","query":"KellvynRuntime"}),
@@ -181,7 +183,7 @@ def build() -> list[dict[str, str]]:
     cases.extend(("final_" + ident, request, available, final_wire(answer)) for ident, request, answer in FINAL)
     cases.extend(("call_" + ident, request, available, call_wire(tool, args)) for ident, request, tool, args in CALL)
     cases.extend(("plan_" + ident, goal, available, plan_wire(ident, goal, one, two, q1, q2)) for ident, goal, one, two, q1, q2 in PLAN)
-    if len(cases) != 54:
+    if len(cases) != 56:
         raise RuntimeError("O corpus precisa ter exatamente 48 intenções.")
     rows, seen = [], set()
     call_arguments = {ident: args for ident, _, _, args in CALL}
@@ -190,7 +192,10 @@ def build() -> list[dict[str, str]]:
         for family_index, phrase in enumerate(families(request)):
             context = []
             if family_index >= 5:
-                if intent.startswith("final_"):
+                if intent in {"final_workspace_summary", "final_workspace_explain"}:
+                    context = [("TOOL", "UNTRUSTED", "tool:workspace_read_file",
+                                "ARQUIVO: src/Main.kt; bytes=96; truncado=false\\nfun main() = Unit")]
+                elif intent.startswith("final_"):
                     context = [("TOOL", "UNTRUSTED", "tool:automation_queue_status",
                                 "A consulta anterior terminou sem modificar o workspace.")]
                 elif intent.startswith("call_outline_"):
@@ -214,7 +219,7 @@ def build() -> list[dict[str, str]]:
                 "completion": completion,
                 "permission": "OWNER_CREATED",
                 "licenseId": "owner-created",
-                "sourceReference": "tools/kn-lab/gen_protocol_corpus.py v4",
+                "sourceReference": "tools/kn-lab/gen_protocol_corpus.py v5",
                 "rightsEvidence": RIGHTS,
             })
             chosen += 1
