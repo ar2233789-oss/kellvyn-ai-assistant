@@ -105,6 +105,7 @@ class KellvynMultiBlockTrainingPipelineTest {
         val baseConfig = KellvynMultiBlockTrainingConfig()
         val config = when (profile) {
             "longer" -> baseConfig.copy(epochsPerExample = 60)
+            "coverage" -> baseConfig.copy(epochsPerExample = 30)
             "deeper" -> baseConfig.copy(depth = 6)
             "wider" -> baseConfig.copy(embeddingSize = 96, feedForwardSize = 192)
             "baseline" -> baseConfig
@@ -123,7 +124,7 @@ class KellvynMultiBlockTrainingPipelineTest {
                 "budget=${selection.report.trainingTargetTokenUpperBound}/" +
                 "${config.maxTotalTrainingSteps / config.epochsPerExample}, " +
                 "reasons=${selection.report.reasons}",
-            selection.examples.size in 1_700..2_000
+            selection.examples.size in 1_700..2_300
         )
         assertTrue(selection.report.selectedTrain >= 1_000)
         assertEquals(240, selection.report.selectedValidation)
