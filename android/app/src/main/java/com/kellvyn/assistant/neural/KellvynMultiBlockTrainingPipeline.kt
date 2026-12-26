@@ -134,7 +134,7 @@ internal data class KellvynRestoredMultiBlockBundle(
  * BPE is trained only on TRAIN. Validation/test never update parameters.
  */
 internal object KellvynMultiBlockTrainingPipeline {
-    private const val MAX_EXAMPLES = 1_500
+    private const val MAX_EXAMPLES = 2_000
     private const val MAX_EXAMPLE_BYTES = 65_536
     private const val MAX_TOTAL_BYTES = 500_000L
     private const val MAX_STEPS_PER_EXAMPLE = 50_000L
