@@ -14,6 +14,31 @@ import java.io.FileInputStream
 
 class KellvynMultiBlockTrainingPipelineTest {
     @Test
+    fun scheduledSamplingRampsOnlyAfterTeacherForcingWarmup() {
+        val config = KellvynMultiBlockTrainingConfig(
+            epochsPerExample = 40,
+            scheduledSamplingStartEpochFraction = 0.25f,
+            scheduledSamplingMaxProbability = 0.15f
+        )
+        val start = KellvynMultiBlockTrainingPipeline.scheduledSamplingProbability(config, 0)
+        val beforeRamp = KellvynMultiBlockTrainingPipeline.scheduledSamplingProbability(config, 9)
+        val rampStart = KellvynMultiBlockTrainingPipeline.scheduledSamplingProbability(config, 10)
+        val midpoint = KellvynMultiBlockTrainingPipeline.scheduledSamplingProbability(config, 20)
+        val final = KellvynMultiBlockTrainingPipeline.scheduledSamplingProbability(config, 39)
+
+        assertEquals(0.0f, start, 0.0f)
+        assertEquals(0.0f, beforeRamp, 0.0f)
+        assertTrue(rampStart > 0.0f)
+        assertTrue(midpoint > rampStart)
+        assertEquals(0.15f, final, 0.000001f)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun scheduledSamplingConfigurationRejectsUnsafeReplacementProbability() {
+        KellvynMultiBlockTrainingConfig(scheduledSamplingMaxProbability = 0.75f)
+    }
+
+    @Test
     fun warmupCosineScheduleHasLinearWarmupAndTenPercentFloor() {
         val config = KellvynMultiBlockTrainingConfig(
             learningRate = 0.003f,
@@ -340,6 +365,8 @@ class KellvynMultiBlockTrainingPipelineTest {
         assertTrue(result.manifest.entries.any { it.split == KellvynTrainingSplit.TRAIN })
         assertTrue(result.manifest.entries.any { it.split == KellvynTrainingSplit.VALIDATION })
         assertTrue(result.manifest.entries.any { it.split == KellvynTrainingSplit.TEST })
+        assertEquals(config.scheduledSamplingStartEpochFraction, result.manifest.scheduledSamplingStartEpochFraction)
+        assertEquals(config.scheduledSamplingMaxProbability, result.manifest.scheduledSamplingMaxProbability)
         assertTrue(result.manifest.initialValidationLoss.isFinite())
         assertTrue(result.manifest.finalValidationLoss.isFinite())
         assertTrue(result.manifest.heldOutTestLoss.isFinite())
