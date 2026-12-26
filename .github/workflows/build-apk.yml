@@ -68,6 +68,7 @@ jobs:
           CORPUS="$GITHUB_WORKSPACE/tools/kn-lab/kn_joint_seed_v8.jsonl"
           JOINT_ASSET="$GITHUB_WORKSPACE/android/app/src/main/assets/kn004/kn_joint_seed_v8.jsonl.gz"
           python3 tools/kn-lab/gen_combined_corpus.py "$CORPUS"
+          python3 -m unittest discover -s tools/kn-lab -p 'test_*corpus.py' -v
           mkdir -p "$(dirname "$JOINT_ASSET")"
           gzip -9 -c "$CORPUS" > "$JOINT_ASSET"
           gzip -t "$JOINT_ASSET"
