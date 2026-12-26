@@ -375,7 +375,7 @@ class KellvynJsonlCorpusReaderTest {
         val records = (0 until 300).map { jsonRecord(it) }.toMutableList()
         records += jsonRecord(
             9999,
-            prompt = "X".repeat(10_000),
+            prompt = "X".repeat(45_000),
             completion = "Resposta curta."
         )
         val config = KellvynMultiBlockTrainingConfig(maxMerges = 4_096)
