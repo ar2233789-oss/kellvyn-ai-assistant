@@ -75,6 +75,10 @@ jobs:
         run: |
           gradle -Pandroid.useAndroidX=true :app:testDebugUnitTest \
             --tests "com.kellvyn.assistant.KellvynProtocolCombinedTrainingTest" \
+            --tests "com.kellvyn.assistant.KellvynProtocolBehaviorGateTest" \
+            --tests "com.kellvyn.assistant.KellvynMultiBlockInferenceEngineTest" \
+            --tests "com.kellvyn.assistant.KellvynLocalTrainingRequestTest" \
+            --tests "com.kellvyn.assistant.KellvynAgentTest" \
             --no-daemon --stacktrace
 
       - name: Publish Kotlin diagnostic report
@@ -106,7 +110,9 @@ jobs:
                       continue
                   print(f"TEST {case.attrib.get('classname')}::{case.attrib.get('name')}")
                   for result in list(case):
-                      if result.tag in ("failure", "error"):
+                      if result.tag in ("system-out", "system-err"):
+                          print((result.text or "")[:12000])
+                      elif result.tag in ("failure", "error"):
                           print(result.attrib.get("message", ""))
                           print((result.text or "")[:12000])
           PY
