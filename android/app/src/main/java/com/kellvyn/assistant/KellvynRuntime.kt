@@ -385,7 +385,7 @@ internal class KellvynRuntime(context: Context) {
                                 "loss VALIDATION=${"%.4f".format(Locale.US, snapshot.manifest.finalValidationLoss)}. " +
                                 "Checkpoint de recuperação salvo."
                         )
-                    }
+                    },
                     epochProgressCallback = { completed, total, updates, samplingProbability ->
                         val percent = (completed * 100 / total).coerceIn(0, 100)
                         onProgress?.invoke(
