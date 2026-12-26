@@ -136,29 +136,67 @@ class KellvynProtocolCombinedTrainingTest {
         val modelFingerprint = trained.model.parameterFingerprint()
         val validationProbe =
             validation.filterNot { it.id.startsWith("kn004v4_protocol_") }
-                .sortedBy { it.id.hashCode() }
+                .sortedBy { it.id }
                 .take(40) +
             validation.filter { it.id.startsWith("kn004v4_protocol_") }
-                .sortedBy { it.id.hashCode() }
+                .sortedBy { it.id }
                 .take(40)
-        val greedyValidation = KellvynNeuralBehaviorBenchmark.evaluate(
-            modelFingerprint = modelFingerprint,
-            examples = validationProbe,
-            minimumSamples = 20
-        ) { greedyCompletion(it) }
-        val beamValidation = KellvynNeuralBehaviorBenchmark.evaluate(
-            modelFingerprint = modelFingerprint,
-            examples = validationProbe,
-            minimumSamples = 20
-        ) { beamCompletion(it) }
+
+        fun normalizeValidationText(value: String): String =
+            value.lowercase()
+                .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+                .trim()
+                .replace(Regex("\\s+"), " ")
+
+        fun validationTokenF1(actual: String, expected: String): Double {
+            val actualTokens = normalizeValidationText(actual).split(' ').filter { it.isNotBlank() }
+            val expectedTokens = normalizeValidationText(expected).split(' ').filter { it.isNotBlank() }
+            if (actualTokens.isEmpty() || expectedTokens.isEmpty()) return 0.0
+            val remaining = expectedTokens.toMutableList()
+            var overlap = 0
+            for (token in actualTokens) {
+                val index = remaining.indexOf(token)
+                if (index >= 0) {
+                    overlap++
+                    remaining.removeAt(index)
+                }
+            }
+            if (overlap == 0) return 0.0
+            val precision = overlap.toDouble() / actualTokens.size
+            val recall = overlap.toDouble() / expectedTokens.size
+            return 2.0 * precision * recall / (precision + recall)
+        }
+
+        fun scoreOnValidation(
+            generate: (com.kellvyn.assistant.neural.KellvynInstructionTrainingExample) -> String
+        ): Pair<Double, Double> {
+            require(validationProbe.size >= 20)
+            var exactMatches = 0
+            var f1Total = 0.0
+            validationProbe.forEach { example ->
+                val expected = normalizeValidationText(example.completion)
+                val actual = normalizeValidationText(generate(example))
+                if (actual == expected) exactMatches++
+                f1Total += validationTokenF1(actual, expected)
+            }
+            return exactMatches.toDouble() / validationProbe.size to
+                f1Total / validationProbe.size
+        }
+
+        // Hyperparameters/decoder are selected with VALIDATION only. TEST is untouched until
+        // exactly one decoder has been selected, preventing test-set tuning.
+        val (greedyValidationExact, greedyValidationF1) =
+            scoreOnValidation(::greedyCompletion)
+        val (beamValidationExact, beamValidationF1) =
+            scoreOnValidation(::beamCompletion)
         val useBeamDecoder =
-            beamValidation.exactMatchRate > greedyValidation.exactMatchRate &&
-                beamValidation.meanTokenF1 >= greedyValidation.meanTokenF1
+            beamValidationExact > greedyValidationExact &&
+                beamValidationF1 >= greedyValidationF1
         println(
             "KN004_DECODER_VALIDATION " +
                 "samples=${validationProbe.size}; selected=${if (useBeamDecoder) "beam4-top8" else "greedy"}; " +
-                "greedyExact=${greedyValidation.exactMatchRate}; greedyF1=${greedyValidation.meanTokenF1}; " +
-                "beamExact=${beamValidation.exactMatchRate}; beamF1=${beamValidation.meanTokenF1}"
+                "greedyExact=$greedyValidationExact; greedyF1=$greedyValidationF1; " +
+                "beamExact=$beamValidationExact; beamF1=$beamValidationF1"
         )
 
         val generatedById = linkedMapOf<String, String>()
@@ -205,6 +243,7 @@ class KellvynProtocolCombinedTrainingTest {
                 "protocolTest=${protocolTest.size}; epochs=${config.epochsPerExample}; " +
                 "embedding=${config.embeddingSize}; feedForward=${config.feedForwardSize}; " +
                 "scheduledSamplingMax=${config.scheduledSamplingMaxProbability}; " +
+                "decoder=${if (useBeamDecoder) "beam4-top8" else "greedy"}; " +
                 "steps=${trained.model.trainingSteps}; " +
                 "numericGate=${numeric.eligibleForProtocolBenchmark}; " +
                 "exact=${behavior.exactMatchRate}; tokenF1=${behavior.meanTokenF1}; " +

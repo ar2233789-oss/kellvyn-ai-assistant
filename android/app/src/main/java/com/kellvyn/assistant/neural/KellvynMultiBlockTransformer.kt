@@ -1052,7 +1052,8 @@ internal class KellvynMultiBlockTransformer private constructor(
         )
         data class FinishedBeam(
             val generated: IntArray,
-            val logProbability: Double
+            val logProbability: Double,
+            val endedWithEos: Boolean
         )
 
         fun normalizedScore(
@@ -1109,7 +1110,7 @@ internal class KellvynMultiBlockTransformer private constructor(
 
             expansions.asSequence()
                 .filter { it.finished }
-                .map { FinishedBeam(it.generated, it.logProbability) }
+                .map { FinishedBeam(it.generated, it.logProbability, endedWithEos = true) }
                 .forEach(completed::add)
             completed.sortWith(finishedComparator())
             while (completed.size > beamWidth) completed.removeAt(completed.lastIndex)
@@ -1132,12 +1133,12 @@ internal class KellvynMultiBlockTransformer private constructor(
         }
 
         val unfinished = active.map {
-            FinishedBeam(it.generated, it.logProbability)
+            FinishedBeam(it.generated, it.logProbability, endedWithEos = false)
         }
         return (completed + unfinished)
             .maxWithOrNull(
                 compareBy<FinishedBeam> {
-                    normalizedScore(it.generated, it.logProbability, it in completed)
+                    normalizedScore(it.generated, it.logProbability, it.endedWithEos)
                 }.thenBy { it.generated.joinToString(",") }
             )
             ?.generated
