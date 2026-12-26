@@ -507,6 +507,10 @@ class KellvynMultiBlockTrainingPipelineTest {
         assertEquals(2, checkpoints.last().manifest.completedEpochs)
         assertTrue(checkpoints.all { it.model.hasTrainingState() })
         assertTrue(checkpoints.last().model.trainingSteps > checkpoints.first().model.trainingSteps)
+        assertNotEquals(
+            checkpoints.first().model.parameterFingerprint(),
+            checkpoints.last().model.parameterFingerprint()
+        )
         assertTrue(checkpoints.all { it.manifest.finalValidationLoss.isFinite() })
         assertTrue(checkpoints.all { it.manifest.heldOutTestLoss.isFinite() })
         assertTrue(result.manifest.testEvaluationComplete)
