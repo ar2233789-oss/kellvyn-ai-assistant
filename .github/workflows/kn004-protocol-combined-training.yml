@@ -5,9 +5,30 @@ on:
     branches:
       - work/kn004-core-training-recovery-20261220
     paths:
-      - 'android/app/src/**'
-      - 'tools/kn-lab/**'
-      - '.github/workflows/kn004-protocol-combined-training.yml'
+      - 'android/app/src/main/java/com/kellvyn/assistant/KellvynAgent.kt'
+      - 'android/app/src/main/java/com/kellvyn/assistant/KellvynDecisionProtocol.kt'
+      - 'android/app/src/main/java/com/kellvyn/assistant/KellvynMultiBlockInferenceEngine.kt'
+      - 'android/app/src/main/java/com/kellvyn/assistant/KellvynProtocolBehaviorGate.kt'
+      - 'android/app/src/main/java/com/kellvyn/assistant/KellvynTaskPlanner.kt'
+      - 'android/app/src/main/java/com/kellvyn/assistant/neural/KellvynBpeTokenizer.kt'
+      - 'android/app/src/main/java/com/kellvyn/assistant/neural/KellvynCharacterIntentHead.kt'
+      - 'android/app/src/main/java/com/kellvyn/assistant/neural/KellvynJsonlCorpusReader.kt'
+      - 'android/app/src/main/java/com/kellvyn/assistant/neural/KellvynMultiBlockCheckpointBundle.kt'
+      - 'android/app/src/main/java/com/kellvyn/assistant/neural/KellvynMultiBlockTrainingPipeline.kt'
+      - 'android/app/src/main/java/com/kellvyn/assistant/neural/KellvynMultiBlockTrainingQualityGate.kt'
+      - 'android/app/src/main/java/com/kellvyn/assistant/neural/KellvynMultiBlockTransformer.kt'
+      - 'android/app/src/test/java/com/kellvyn/assistant/KellvynProtocolCombinedTrainingTest.kt'
+      - 'android/app/src/test/java/com/kellvyn/assistant/KellvynProtocolBehaviorGateTest.kt'
+      - 'android/app/src/test/java/com/kellvyn/assistant/KellvynMultiBlockInferenceEngineTest.kt'
+      - 'android/app/src/test/java/com/kellvyn/assistant/KellvynAgentTest.kt'
+      - 'android/app/src/test/java/com/kellvyn/assistant/KellvynSensitiveContentGuardTest.kt'
+      - 'android/app/src/test/java/com/kellvyn/assistant/neural/KellvynMultiBlockTrainingPipelineTest.kt'
+      - 'android/app/src/test/java/com/kellvyn/assistant/neural/KellvynJsonlCorpusReaderTest.kt'
+      - 'tools/kn-lab/gen_corpus.py'
+      - 'tools/kn-lab/gen_protocol_corpus.py'
+      - 'tools/kn-lab/gen_combined_corpus.py'
+      - 'tools/kn-lab/test_protocol_corpus.py'
+      - 'tools/kn-lab/test_combined_corpus.py'
   workflow_dispatch:
 
 concurrency:

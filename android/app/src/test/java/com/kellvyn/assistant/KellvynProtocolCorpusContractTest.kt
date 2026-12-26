@@ -40,7 +40,10 @@ class KellvynProtocolCorpusContractTest {
         val registry = KellvynToolRegistry(readOnlyTools())
         val risks = registry.names().associateWith { KellvynStepRisk.READ_ONLY }
         val planner = KellvynTaskPlanner()
+        // report.validRecords covers the complete JSONL (590 rows); selection.examples
+        // is intentionally smaller because the reader applies the training/resource budget.
         val counts = mutableMapOf("FINAL" to 0, "CALL_TOOL" to 0, "PLAN" to 0)
+        val selectedCallTools = mutableSetOf<String>()
 
         selection.examples.forEach { example ->
             val parsed = KellvynDecisionProtocol.parse(
@@ -57,6 +60,7 @@ class KellvynProtocolCorpusContractTest {
                     counts["CALL_TOOL"] = counts.getValue("CALL_TOOL") + 1
                     val tool = registry.find(decision.name)
                     assertTrue("Ferramenta fora da allowlist: " + decision.name, tool != null)
+                    selectedCallTools += decision.name
                     assertEquals(null, registry.validate(requireNotNull(tool), decision.arguments))
                     assertEquals(KellvynToolRisk.READ_ONLY, requireNotNull(tool).spec.risk)
                 }
@@ -68,9 +72,15 @@ class KellvynProtocolCorpusContractTest {
                     throw AssertionError("Corpus de protocolo não pode ensinar delegação.")
             }
         }
-        assertEquals(180, counts.getValue("FINAL"))
-        assertEquals(240, counts.getValue("CALL_TOOL"))
-        assertEquals(170, counts.getValue("PLAN"))
+        assertEquals(selection.examples.size, counts.values.sum())
+        assertTrue("A amostra selecionada precisa conter FINAL.", counts.getValue("FINAL") >= 8)
+        assertTrue("A amostra selecionada precisa conter CALL_TOOL.", counts.getValue("CALL_TOOL") >= 8)
+        assertTrue("A amostra selecionada precisa conter PLAN.", counts.getValue("PLAN") >= 8)
+        assertEquals(
+            "A amostra selecionada precisa cobrir as oito ferramentas.",
+            registry.names().toSet(),
+            selectedCallTools
+        )
     }
 
     private fun readOnlyTools(): List<KellvynAgentTool> {
@@ -97,12 +107,14 @@ class KellvynProtocolCorpusContractTest {
             KellvynToolSpec(
                 name = "code_find_symbols", description = "Busca símbolos Kotlin/Java.",
                 requiredArguments = setOf("project_id", "query"),
-                argumentSchemas = listOf(project, query)
+                argumentSchemas = listOf(project, query),
+                risk = KellvynToolRisk.READ_ONLY
             ),
             KellvynToolSpec(
                 name = "code_find_references", description = "Busca referências Kotlin/Java.",
                 requiredArguments = setOf("project_id", "identifier"),
-                argumentSchemas = listOf(project, identifier)
+                argumentSchemas = listOf(project, identifier),
+                risk = KellvynToolRisk.READ_ONLY
             ),
             KellvynToolSpec(
                 name = "code_file_outline", description = "Lê estrutura Kotlin/Java.",
