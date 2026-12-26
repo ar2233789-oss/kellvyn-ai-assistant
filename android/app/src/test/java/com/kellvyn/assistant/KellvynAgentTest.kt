@@ -250,7 +250,7 @@ class KellvynAgentTest {
         assertTrue(result is KellvynAgentResult.Completed)
         assertEquals(1, projectsTool.executions)
         assertEquals(0, filesTool.executions)
-        assertTrue(model.historySeen[1].any { message ->
+        assertTrue(model.historySeen[2].any { message ->
             message.source == "tool:workspace_list_files" &&
                 message.content.contains("Selecione um projeto local válido")
         })
