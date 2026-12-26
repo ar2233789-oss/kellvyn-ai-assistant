@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: kn-cognitive-continuity-${{ github.event.pull_request.number || github.ref }}
+  group: kn-cognitive-continuity-${{ github.sha }}
   cancel-in-progress: false
 
 permissions:
