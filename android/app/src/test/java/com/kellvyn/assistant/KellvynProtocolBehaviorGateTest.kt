@@ -64,6 +64,25 @@ class KellvynProtocolBehaviorGateTest {
     }
 
     @Test
+    fun jointTestGateRejectsAProtocolTestMissingOneDecisionClass() {
+        val examples = List(20) { index ->
+            example("kn004v4_protocol_final_case${index.toString().padStart(2, '0')}_10_00_00")
+        }
+        val generated = examples.associate { it.id to finalWire("Resposta.") }
+        val report = KellvynProtocolBehaviorGate.evaluate(
+            examples = examples,
+            generatedById = generated,
+            tools = protocolRegistry(),
+            nowMillis = 1_800_000_000_000L
+        )
+
+        assertFalse(report.eligible)
+        assertEquals(20, report.validDecisionCount)
+        assertTrue(report.reasons.any { it.contains("classe call") })
+        assertTrue(report.reasons.any { it.contains("classe plan") })
+    }
+
+    @Test
     fun jointTestGateRejectsAValidButWrongReadOnlyTool() {
         val id = "kn004v4_protocol_call_example_00_10_00_00"
         val expected = example(id)

@@ -10,6 +10,7 @@ import com.kellvyn.assistant.neural.KellvynTrainingSplit
  */
 internal object KellvynProtocolBehaviorGate {
     const val MINIMUM_EXAMPLES = 20
+    const val MINIMUM_EXAMPLES_PER_KIND = 6
     const val MINIMUM_PARSE_RATE = 0.90
     const val MINIMUM_VALID_DECISION_RATE = 0.90
 
@@ -138,9 +139,19 @@ internal object KellvynProtocolBehaviorGate {
         }
 
         val sampleCount = examples.size
-        val parseRate = if (sampleCount == 0) 0.0 else parsedCount.toDouble() / sampleCount
         val validRate = if (sampleCount == 0) 0.0 else validCount.toDouble() / sampleCount
         val reasons = mutableListOf<String>()
+        val kindCounts = examples.groupingBy { it.id.split('_').getOrNull(2).orEmpty() }.eachCount()
+        val expectedKinds = setOf("final", "call", "plan")
+        for (kind in expectedKinds) {
+            if ((kindCounts[kind] ?: 0) < MINIMUM_EXAMPLES_PER_KIND) {
+                reasons += "O TEST KELLVYN/1 precisa de pelo menos $MINIMUM_EXAMPLES_PER_KIND exemplos da classe $kind."
+            }
+        }
+        if (kindCounts.keys.any { it !in expectedKinds }) {
+            reasons += "O TEST KELLVYN/1 contém classe de decisão desconhecida."
+        }
+        val parseRate = if (sampleCount == 0) 0.0 else parsedCount.toDouble() / sampleCount
         if (sampleCount < MINIMUM_EXAMPLES) {
             reasons += "O gate KELLVYN/1 precisa de pelo menos $MINIMUM_EXAMPLES exemplos TEST."
         }
