@@ -35,13 +35,16 @@ class KellvynCharacterIntentHeadTest {
         assertTrue(test.size in 400..480)
         val head = KellvynCharacterIntentHead.train(
             examples = train,
+            // Chosen from the parallel VALIDATION-only sweep: best exact accuracy
+            // among the measured candidates, with >=90% precision on accepted examples.
             config = KellvynCharacterIntentHead.Config(
                 minNgram = 2,
                 maxNgram = 5,
                 regularizationC = 0.1,
                 maximumSweeps = 120,
                 stoppingTolerance = 0.001,
-                seed = 7L
+                seed = 7L,
+                wordFeatureWeight = 0.5
             )
         )
 

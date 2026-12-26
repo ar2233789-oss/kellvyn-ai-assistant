@@ -154,13 +154,27 @@ class KellvynMultiBlockTrainingPipelineTest {
             testExamples.size.toDouble()
         val intentCoverage = intentAccepted.size.toDouble() / testExamples.size.toDouble()
 
-        val inference = com.kellvyn.assistant.KellvynMultiBlockInferenceEngine(
-            model = trained.model,
-            tokenizer = trained.tokenizer,
-            config = com.kellvyn.assistant.KellvynMultiBlockInferenceEngine.Config(
-                maxGenerationTokens = 96
-            ),
-        )
+        // This legacy seed benchmark must use the exact prefix it was trained on.
+        // The KELLVYN/1 runtime prompt is evaluated separately by the joint-corpus gate.
+        fun greedyCompletion(
+            example: KellvynInstructionTrainingExample
+        ): String {
+            val prompt = trained.tokenizer.encode(example.prompt)
+            require(prompt.size <= trained.model.config.contextLength) {
+                "Prompt de diagnóstico excede o contexto: ${example.id}"
+            }
+            val targetLength = trained.tokenizer.encode(example.completion).size
+            val maximumTokens = (targetLength + 32).coerceIn(32, 1_024)
+            val session = trained.model.newGenerationSession(prompt)
+            val generated = ArrayList<Int>(maximumTokens)
+            for (step in 0 until maximumTokens) {
+                val predicted = argmax(session.nextTokenProbabilities())
+                if (predicted == eosTokenId) break
+                generated += predicted
+                session.appendToken(predicted)
+            }
+            return trained.tokenizer.decode(generated.toIntArray()).trim()
+        }
         // Diagnostic pass: distinguish KV-cache drift from exposure-bias / decoder failure.
         // Every comparison uses the same TEST prompt and its own held-out reference completion.
         fun argmax(probabilities: FloatArray): Int {
@@ -269,23 +283,7 @@ class KellvynMultiBlockTrainingPipelineTest {
             modelFingerprint = trained.model.parameterFingerprint(),
             examples = testExamples
         ) { example ->
-            val question = example.prompt
-                .removePrefix("Pergunta: ")
-                .removeSuffix(" Resposta:")
-            val decision = kotlinx.coroutines.runBlocking {
-                inference.next(
-                    history = listOf(
-                        com.kellvyn.assistant.KellvynAgentMessage(
-                            role = com.kellvyn.assistant.KellvynMessageRole.USER,
-                            trust = com.kellvyn.assistant.KellvynTrustLevel.USER_PROVIDED,
-                            source = "held-out-test",
-                            content = question
-                        )
-                    ),
-                    availableTools = emptyList()
-                )
-            }
-            val generated = (decision as? com.kellvyn.assistant.KellvynModelDecision.Final)?.text ?: ""
+            val generated = greedyCompletion(example)
             if (normalizeBenchmarkText(generated) != normalizeBenchmarkText(example.completion)) {
                 behavioralMismatches +=
                     "${example.id}: expected='${example.completion.trim()}' actual='${generated.take(300)}'"
