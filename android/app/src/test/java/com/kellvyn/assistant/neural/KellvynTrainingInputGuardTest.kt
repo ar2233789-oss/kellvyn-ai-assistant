@@ -48,6 +48,27 @@ class KellvynTrainingInputGuardTest {
     }
 
     @Test
+    fun decodesKellvynProtocolHexBeforePiiChecksWithoutFalsePhoneMatches() {
+        fun hex(value: String) = value.toByteArray(Charsets.UTF_8)
+            .joinToString("") { "%02X".format(it.toInt() and 0xff) }
+        val ordinaryWire = listOf(
+            "KELLVYN/1",
+            "FINAL",
+            "TEXT\\t" + hex("Meu cérebro está sendo treinado do zero pelo núcleo local."),
+            "END"
+        ).joinToString("\\n")
+        assertFalse(KellvynTrainingInputGuard.containsSensitiveMaterial(ordinaryWire))
+
+        val sensitiveWire = listOf(
+            "KELLVYN/1",
+            "FINAL",
+            "TEXT\\t" + hex("Contato: pessoa@example.com"),
+            "END"
+        ).joinToString("\\n")
+        assertTrue(KellvynTrainingInputGuard.containsSensitiveMaterial(sensitiveWire))
+    }
+
+    @Test
     fun keepsOrdinaryPortugueseTextAndNonPersonalNumbers() {
         assertFalse(
             KellvynTrainingInputGuard.containsSensitiveMaterial(
