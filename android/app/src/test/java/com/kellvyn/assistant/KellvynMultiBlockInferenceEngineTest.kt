@@ -203,7 +203,7 @@ class KellvynMultiBlockInferenceEngineTest {
             "TOOL name=automation_task_status risk=READ_ONLY args=task_id",
             "DECISION:"
         ).joinToString("\n")
-        val tokenizer = KellvynBpeTokenizer.train(listOf(samplePrompt), maxMerges = 0)
+        val tokenizer = KellvynBpeTokenizer.train(listOf(samplePrompt), maxMerges = 48)
         val model = KellvynMultiBlockTransformer.create(
             KellvynMultiBlockTransformer.Config(
                 vocabularySize = tokenizer.vocabularySize,
