@@ -74,8 +74,10 @@ class ProtocolCorpusTest(unittest.TestCase):
             self.assertIn("tool:", row["prompt"])
             self.assertEqual(
                 sum(line.startswith("TOOL name=") for line in row["prompt"].splitlines()),
-                5,
+                7,
             )
+        self.assertTrue(any("tool:workspace_list_files" in row["prompt"] for row in contextual))
+        self.assertTrue(any("tool:workspace_read_file" in row["prompt"] for row in contextual))
 
     def test_context_escaping_cannot_inject_prompt_rows(self):
         prompt = corpus.make_prompt(

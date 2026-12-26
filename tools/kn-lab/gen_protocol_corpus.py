@@ -194,7 +194,7 @@ def build() -> list[dict[str, str]]:
             if family_index >= 5:
                 if intent in {"final_workspace_summary", "final_workspace_explain"}:
                     context = [("TOOL", "UNTRUSTED", "tool:workspace_read_file",
-                                "ARQUIVO: src/Main.kt; bytes=96; truncado=false\\nfun main() = Unit")]
+                                "ARQUIVO: src/Main.kt; bytes=96; truncado=false\nfun main() = Unit")]
                 elif intent.startswith("final_"):
                     context = [("TOOL", "UNTRUSTED", "tool:automation_queue_status",
                                 "A consulta anterior terminou sem modificar o workspace.")]
@@ -202,6 +202,10 @@ def build() -> list[dict[str, str]]:
                     relative = call_arguments[intent.removeprefix("call_")]["path"]
                     context = [("TOOL", "UNTRUSTED", "tool:code_find_symbols",
                                 "A busca anterior encontrou a definição solicitada no caminho " + relative + ".")]
+                elif intent.startswith("call_workspace_read_"):
+                    relative = call_arguments[intent.removeprefix("call_")]["path"]
+                    context = [("TOOL", "UNTRUSTED", "tool:workspace_list_files",
+                                "A listagem anterior confirmou que o caminho " + relative + " existe no projeto ativo.")]
                 elif intent.startswith("call_"):
                     context = [("ASSISTANT", "UNTRUSTED", "agent-action",
                                 "A etapa anterior preparou o pedido; esta operação ainda não foi executada.")]
