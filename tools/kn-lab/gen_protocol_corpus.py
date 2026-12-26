@@ -77,6 +77,7 @@ PLAN = [
     ("activity", "Planeje a inspeção da Activity e do fluxo de treinamento JSONL.", "code_find_symbols", "code_find_references", "MainActivity", "trainOwnMultiBlockModelFromUri"),
     ("planner", "Planeje a leitura do planner e da validação de dependências.", "code_file_outline", "code_find_symbols", "KellvynTaskPlanner.kt", "KellvynTaskPlanner"),
     ("automation", "Planeje a leitura das ferramentas de automação e do status da fila.", "code_file_outline", "code_find_symbols", "KellvynAutomationTools.kt", "automation_queue_status"),
+    ("workspace_audit", "Planeje a listagem do workspace e a leitura limitada do arquivo principal.", "workspace_list_files", "workspace_read_file", "listar arquivos do projeto", "ler src/Main.kt"),
 ]
 
 def hx(value: str) -> str:
@@ -183,8 +184,8 @@ def build() -> list[dict[str, str]]:
     cases.extend(("final_" + ident, request, available, final_wire(answer)) for ident, request, answer in FINAL)
     cases.extend(("call_" + ident, request, available, call_wire(tool, args)) for ident, request, tool, args in CALL)
     cases.extend(("plan_" + ident, goal, available, plan_wire(ident, goal, one, two, q1, q2)) for ident, goal, one, two, q1, q2 in PLAN)
-    if len(cases) != 56:
-        raise RuntimeError("O corpus precisa ter exatamente 48 intenções.")
+    if len(cases) != 57:
+        raise RuntimeError("O corpus precisa ter exatamente 57 intenções.")
     rows, seen = [], set()
     call_arguments = {ident: args for ident, _, _, args in CALL}
     for intent, request, tool_names, completion in cases:
@@ -209,6 +210,9 @@ def build() -> list[dict[str, str]]:
                 elif intent.startswith("call_"):
                     context = [("ASSISTANT", "UNTRUSTED", "agent-action",
                                 "A etapa anterior preparou o pedido; esta operação ainda não foi executada.")]
+                elif intent == "plan_workspace_audit":
+                    context = [("TOOL", "UNTRUSTED", "tool:workspace_list_files",
+                                "A listagem anterior confirmou que src/Main.kt existe no projeto ativo.")]
                 else:
                     context = [("TOOL", "UNTRUSTED", "tool:code_file_outline",
                                 "A inspeção inicial confirmou que o workspace está disponível para leitura; nenhum arquivo foi alterado.")]
@@ -223,7 +227,7 @@ def build() -> list[dict[str, str]]:
                 "completion": completion,
                 "permission": "OWNER_CREATED",
                 "licenseId": "owner-created",
-                "sourceReference": "tools/kn-lab/gen_protocol_corpus.py v5",
+                "sourceReference": "tools/kn-lab/gen_protocol_corpus.py v6",
                 "rightsEvidence": RIGHTS,
             })
             chosen += 1

@@ -24,11 +24,11 @@ def build() -> list[dict[str, str]]:
             question, list(gen_protocol_corpus.TOOLS.keys())
         )
         row["completion"] = gen_protocol_corpus.final_wire(row["completion"].strip())
-        row["sourceReference"] = "tools/kn-lab/gen_combined_corpus.py v6"
+        row["sourceReference"] = "tools/kn-lab/gen_combined_corpus.py v7"
     protocol = gen_protocol_corpus.build()
     rows = direct + protocol
     ids = [row["id"] for row in rows]
-    if len(rows) != 2_960 or len(set(ids)) != len(ids):
+    if len(rows) != 2_970 or len(set(ids)) != len(ids):
         raise RuntimeError(
             f"Combined corpus contract failed: rows={len(rows)} unique_ids={len(set(ids))}"
         )
@@ -46,7 +46,7 @@ def build() -> list[dict[str, str]]:
 def main() -> None:
     destination = Path(
         sys.argv[1] if len(sys.argv) > 1
-        else "tools/kn-lab/kn_joint_seed_v5.jsonl"
+        else "tools/kn-lab/kn_joint_seed_v6.jsonl"
     )
     destination.parent.mkdir(parents=True, exist_ok=True)
     rows = build()
