@@ -1,5 +1,9 @@
 name: Build APK
 
+concurrency:
+  group: kn004-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   workflow_dispatch:
   pull_request:
