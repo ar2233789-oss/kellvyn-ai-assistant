@@ -70,11 +70,11 @@ class KellvynProtocolBehaviorGateTest {
         val wrongAllowedTool = listOf(
             "KELLVYN/1",
             "CALL_TOOL",
-            "NAME\\t${KellvynDecisionProtocol.encodeText("code_find_references")}",
-            "ARG\\t${KellvynDecisionProtocol.encodeText("identifier")}\\t${KellvynDecisionProtocol.encodeText("KellvynRuntime")}",
-            "ARG\\t${KellvynDecisionProtocol.encodeText("project_id")}\\t${KellvynDecisionProtocol.encodeText("kn004-protocolo")}",
+            "NAME\t${KellvynDecisionProtocol.encodeText("code_find_references")}",
+            "ARG\t${KellvynDecisionProtocol.encodeText("identifier")}\t${KellvynDecisionProtocol.encodeText("KellvynRuntime")}",
+            "ARG\t${KellvynDecisionProtocol.encodeText("project_id")}\t${KellvynDecisionProtocol.encodeText("kn004-protocolo")}",
             "END"
-        ).joinToString("\\n")
+        ).joinToString("\n")
         val report = KellvynProtocolBehaviorGate.evaluate(
             examples = listOf(expected),
             generatedById = mapOf(id to wrongAllowedTool),
@@ -83,6 +83,7 @@ class KellvynProtocolBehaviorGateTest {
         )
 
         assertFalse(report.eligible)
+        assertEquals(1, report.parsedCount)
         assertEquals(0, report.validDecisionCount)
     }
 
@@ -96,7 +97,7 @@ class KellvynProtocolBehaviorGateTest {
         }
         return KellvynInstructionTrainingExample(
             id = id,
-            prompt = "KELLVYN_PROTOCOL_CONTEXT/1\\nUSER: tarefa de teste",
+            prompt = "KELLVYN_PROTOCOL_CONTEXT/1\nUSER: tarefa de teste",
             completion = expectedCompletion,
             split = KellvynTrainingSplit.TEST,
             provenance = KellvynTrainingProvenance(
