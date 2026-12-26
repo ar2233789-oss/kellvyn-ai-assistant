@@ -692,10 +692,6 @@ internal class KellvynCharacterIntentHead private constructor(
             value: String,
             minNgram: Int,
             maxNgram: Int
-        ): Map<String, Int> {        private fun characterNgramCounts(
-            value: String,
-            minNgram: Int,
-            maxNgram: Int
         ): Map<String, Int> {
             val normalized = normalizeQuestion(value)
             if (normalized.isBlank()) return emptyMap()
