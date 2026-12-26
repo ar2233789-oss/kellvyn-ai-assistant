@@ -36,10 +36,10 @@ internal object KellvynLocalTrainingRequest {
     }
 
     private val TRAINING_COMMAND = Regex(
-        "^(?:por favor[,]?\\\\s*)?(?:pode\\\\s+)?(?:treinar|treine|iniciar treinamento(?:\\\\s+do)?)\\\\s+(?:o\\\\s+)?(?:cerebro local|kn[- ]?004)\\\\b"
+        "^(?:por favor[,]?\\s*)?(?:pode\\s+)?(?:treinar|treine|iniciar treinamento(?:\\s+do)?)\\s+(?:o\\s+)?(?:cerebro local|kn[- ]?004)\\b"
     )
     private val JOINT_PROTOCOL_MARKER = Regex(
-        "\\\\b(?:protocolo|ferramentas?|kellvyn/?1)\\\\b"
+        "\\b(?:protocolo|ferramentas?|kellvyn/?1)\\b"
     )
 
     private const val RESTORED_HISTORY_PREFIX =
