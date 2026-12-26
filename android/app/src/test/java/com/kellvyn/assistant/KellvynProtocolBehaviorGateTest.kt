@@ -164,15 +164,14 @@ class KellvynProtocolBehaviorGateTest {
         return buildList {
             add("KELLVYN/1")
             add("CALL_TOOL")
-            add("NAME\\t" + KellvynDecisionProtocol.encodeText(name))
+            add("NAME\t" + KellvynDecisionProtocol.encodeText(name))
             arguments.toSortedMap().forEach { (key, value) ->
-                add("ARG\\t" + KellvynDecisionProtocol.encodeText(key) + "\\t" +
+                add("ARG\t" + KellvynDecisionProtocol.encodeText(key) + "\t" +
                     KellvynDecisionProtocol.encodeText(value))
             }
             add("END")
-        }.joinToString("\\n")
+        }.joinToString("\n")
     }
-
 
     private fun planWire() = listOf(
         "KELLVYN/1",

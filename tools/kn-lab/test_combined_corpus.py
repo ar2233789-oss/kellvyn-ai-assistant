@@ -16,7 +16,7 @@ class CombinedCorpusTest(unittest.TestCase):
         second = gen_combined_corpus.build()
         self.assertEqual(first, second)
         self.assertEqual(len(first), 2_940)
-        self.assertEqual(len({row["id"] for row in first}), 2_880)
+        self.assertEqual(len({row["id"] for row in first}), 2_940)
         self.assertTrue(all(set(row) == REQUIRED for row in first))
 
         direct = [row for row in first if not row["id"].startswith("kn004v4_protocol_")]
@@ -47,7 +47,13 @@ class CombinedCorpusTest(unittest.TestCase):
             self.assertIn(kind, counts)
             counts[kind] += 1
             self.assertNotIn("DELEGATE", row["completion"])
-        self.assertEqual(counts, {"final": 160, "call": 160, "plan": 160})
+        self.assertEqual(counts, {"final": 160, "call": 220, "plan": 160})
+        tool_counts = {
+            name: sum(1 for _, _, tool, _ in gen_protocol_corpus.CALL if tool == name)
+            for name in gen_protocol_corpus.TOOLS
+        }
+        self.assertEqual(len(tool_counts), 7)
+        self.assertTrue(all(count >= 2 for count in tool_counts.values()), tool_counts)
 
 
 if __name__ == "__main__":
