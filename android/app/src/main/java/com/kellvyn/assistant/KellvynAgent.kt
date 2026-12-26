@@ -835,13 +835,27 @@ internal class KellvynCentralExecutionEngine(
                     // Never execute that placeholder against a real workspace: bind it to the
                     // explicitly selected project, or refuse the tool call before validation.
                     val executionArguments = if (decision.name in PROJECT_SCOPED_READ_ONLY_TOOLS) {
-                        val selectedProject = activeProjectId
+                        // A project selected in the UI always wins. Without one, accept a model
+                        // selection only when that exact local ID appeared in the latest
+                        // workspace_list_projects observation.
+                        val listedProjects = messages.lastOrNull {
+                            it.role == KellvynMessageRole.TOOL &&
+                                it.source == "tool:workspace_list_projects"
+                        }?.content
+                        val requestedProject = decision.arguments["project_id"]
+                        val listedSelection = requestedProject?.takeIf { candidate ->
+                            PROJECT_ID_PATTERN.matches(candidate) &&
+                                listedProjects?.lineSequence()?.any { line ->
+                                    line.substringBefore('\t') == candidate
+                                } == true
+                        }
+                        val selectedProject = activeProjectId ?: listedSelection
                         if (selectedProject.isNullOrBlank()) {
-                            recordBlockedTool(traceSession, step, decision.name, "NO_ACTIVE_PROJECT")
+                            recordBlockedTool(traceSession, step, decision.name, "NO_ACTIVE_OR_LISTED_PROJECT")
                             messages += observation(
-                                "tool:${decision.name}",
+                                "tool:\${decision.name}",
                                 false,
-                                "Selecione um projeto ativo antes de pesquisar símbolos, referências ou arquivos."
+                                "Selecione um projeto local válido. Sem seleção na interface, primeiro liste os projetos disponíveis."
                             )
                             continue
                         }
@@ -1123,6 +1137,7 @@ internal class KellvynCentralExecutionEngine(
             "workspace_list_files",
             "workspace_read_file"
         )
+        val PROJECT_ID_PATTERN = Regex("^[a-z0-9][a-z0-9-]{0,60}$")
     }
 }
 
@@ -1410,6 +1425,7 @@ internal class KellvynToolRegistry(tools: List<KellvynAgentTool>) {
             "code_find_references",
             "code_file_outline",
             "workspace_list_files",
+            "workspace_list_projects",
             "workspace_read_file",
             "automation_queue_status",
             "automation_task_status"

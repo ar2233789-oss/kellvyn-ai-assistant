@@ -204,6 +204,7 @@ class KellvynMultiBlockInferenceEngineTest {
             "TOOL name=code_find_references risk=READ_ONLY args=identifier,project_id",
             "TOOL name=code_file_outline risk=READ_ONLY args=path,project_id",
             "TOOL name=workspace_list_files risk=READ_ONLY args=project_id",
+            "TOOL name=workspace_list_projects risk=READ_ONLY args=none",
             "TOOL name=workspace_read_file risk=READ_ONLY args=path,project_id",
             "TOOL name=automation_queue_status risk=READ_ONLY args=none",
             "TOOL name=automation_task_status risk=READ_ONLY args=task_id",
@@ -308,6 +309,10 @@ class KellvynMultiBlockInferenceEngineTest {
         KellvynToolSpec(
             name = "workspace_list_files", description = "test",
             requiredArguments = setOf("project_id"), risk = KellvynToolRisk.READ_ONLY
+        ),
+        KellvynToolSpec(
+            name = "workspace_list_projects", description = "test",
+            risk = KellvynToolRisk.READ_ONLY
         ),
         KellvynToolSpec(
             name = "workspace_read_file", description = "test",

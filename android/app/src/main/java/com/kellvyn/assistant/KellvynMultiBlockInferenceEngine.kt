@@ -135,12 +135,13 @@ internal class KellvynMultiBlockInferenceEngine(
             "code_find_references",
             "code_file_outline",
             "workspace_list_files",
+            "workspace_list_projects",
             "workspace_read_file",
             "automation_queue_status",
             "automation_task_status"
         )
         require(availableTools.map { it.name } == expectedNames) {
-            "O prompt KN-004 exige o inventário fixo de cinco ferramentas somente leitura."
+            "O prompt KN-004 exige o inventário fixo de oito ferramentas somente leitura."
         }
         availableTools.forEach { tool ->
             require(tool.risk == KellvynToolRisk.READ_ONLY) {
@@ -289,6 +290,7 @@ internal object KellvynMultiBlockDecisionDecoder {
         "code_find_references",
         "code_file_outline",
         "workspace_list_files",
+        "workspace_list_projects",
         "workspace_read_file",
         "automation_queue_status",
         "automation_task_status"

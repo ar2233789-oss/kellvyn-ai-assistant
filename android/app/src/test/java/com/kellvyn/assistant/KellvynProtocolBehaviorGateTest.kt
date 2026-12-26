@@ -12,10 +12,10 @@ import org.junit.Test
 class KellvynProtocolBehaviorGateTest {
     @Test
     fun jointTestGateRequiresValidFinalCallsAndReadOnlyPlans() {
-        val examples = List(26) { index ->
+        val examples = List(28) { index ->
             val kind = when {
                 index < 6 -> "final"
-                index < 20 -> "call"
+                index < 22 -> "call"
                 else -> "plan"
             }
             example("kn004v4_protocol_${kind}_case${index.toString().padStart(2, '0')}_10_00_00")
@@ -36,9 +36,9 @@ class KellvynProtocolBehaviorGateTest {
         )
 
         assertTrue(report.eligible)
-        assertEquals(26, report.sampleCount)
-        assertEquals(26, report.parsedCount)
-        assertEquals(26, report.validDecisionCount)
+        assertEquals(28, report.sampleCount)
+        assertEquals(28, report.parsedCount)
+        assertEquals(28, report.validDecisionCount)
         assertEquals(1.0, report.parseRate, 0.0)
         assertEquals(1.0, report.validDecisionRate, 0.0)
     }
@@ -113,6 +113,7 @@ class KellvynProtocolBehaviorGateTest {
             "code_find_references",
             "code_file_outline",
             "workspace_list_files",
+            "workspace_list_projects",
             "workspace_read_file",
             "automation_queue_status",
             "automation_task_status"
@@ -156,6 +157,7 @@ class KellvynProtocolBehaviorGateTest {
             "code_find_references" -> mapOf("project_id" to "kn004-protocolo", "identifier" to "process")
             "code_file_outline" -> mapOf("project_id" to "kn004-protocolo", "path" to "src/Main.kt")
             "workspace_list_files" -> mapOf("project_id" to "kn004-protocolo")
+            "workspace_list_projects" -> emptyMap()
             "workspace_read_file" -> mapOf("project_id" to "kn004-protocolo", "path" to "src/Main.kt")
             "automation_queue_status" -> emptyMap()
             "automation_task_status" -> mapOf("task_id" to "task-demo-001")
@@ -192,6 +194,7 @@ class KellvynProtocolBehaviorGateTest {
             tool("code_find_references", setOf("identifier", "project_id")),
             tool("code_file_outline", setOf("path", "project_id")),
             tool("workspace_list_files", setOf("project_id")),
+            tool("workspace_list_projects", emptySet()),
             tool("workspace_read_file", setOf("path", "project_id")),
             tool("automation_queue_status", emptySet()),
             tool("automation_task_status", setOf("task_id"))

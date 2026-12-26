@@ -168,6 +168,95 @@ class KellvynAgentTest {
     }
 
     @Test
+    fun projectListedByLocalWorkspaceToolCanBeSelectedForTheNextReadOnlyCall() = runBlocking {
+        val model = FakeEngine(
+            KellvynModelDecision.CallTool("workspace_list_projects", emptyMap()),
+            KellvynModelDecision.CallTool(
+                "workspace_list_files",
+                mapOf("project_id" to "aurora")
+            ),
+            KellvynModelDecision.Final("O projeto Aurora contém src/Main.kt.")
+        )
+        val projectsTool = FakeTool(
+            KellvynToolSpec(
+                name = "workspace_list_projects",
+                description = "Lista projetos locais.",
+                risk = KellvynToolRisk.READ_ONLY
+            ),
+            KellvynToolResult(
+                true,
+                "aurora\tProjeto Aurora\t2 arquivo(s)\nnebula\tProjeto Nebula\t4 arquivo(s)"
+            )
+        )
+        val filesTool = FakeTool(
+            KellvynToolSpec(
+                name = "workspace_list_files",
+                description = "Lista arquivos do projeto.",
+                requiredArguments = setOf("project_id"),
+                risk = KellvynToolRisk.READ_ONLY
+            ),
+            KellvynToolResult(true, "src/Main.kt")
+        )
+        val agent = KellvynAgent(
+            inference = model,
+            tools = KellvynToolRegistry(listOf(projectsTool, filesTool)),
+            activeProjectId = null
+        )
+        val result = agent.run("Liste os projetos, selecione Aurora e mostre seus arquivos.")
+
+        assertTrue(result is KellvynAgentResult.Completed)
+        assertEquals(1, projectsTool.executions)
+        assertEquals(1, filesTool.executions)
+        assertEquals("aurora", filesTool.lastArguments?.get("project_id"))
+        assertTrue(model.historySeen[1].any { message ->
+            message.source == "tool:workspace_list_projects" && message.content.contains("aurora")
+        })
+    }
+
+    @Test
+    fun projectNotReturnedByLocalListCannotBeSelectedWithoutUiProjectSelection() = runBlocking {
+        val model = FakeEngine(
+            KellvynModelDecision.CallTool("workspace_list_projects", emptyMap()),
+            KellvynModelDecision.CallTool(
+                "workspace_list_files",
+                mapOf("project_id" to "outside")
+            ),
+            KellvynModelDecision.Final("Escolha um dos projetos locais listados.")
+        )
+        val projectsTool = FakeTool(
+            KellvynToolSpec(
+                name = "workspace_list_projects",
+                description = "Lista projetos locais.",
+                risk = KellvynToolRisk.READ_ONLY
+            ),
+            KellvynToolResult(true, "aurora\tProjeto Aurora\t2 arquivo(s)")
+        )
+        val filesTool = FakeTool(
+            KellvynToolSpec(
+                name = "workspace_list_files",
+                description = "Lista arquivos do projeto.",
+                requiredArguments = setOf("project_id"),
+                risk = KellvynToolRisk.READ_ONLY
+            ),
+            KellvynToolResult(true, "não deve ser executado")
+        )
+        val agent = KellvynAgent(
+            inference = model,
+            tools = KellvynToolRegistry(listOf(projectsTool, filesTool)),
+            activeProjectId = null
+        )
+        val result = agent.run("Liste projetos e acesse outside.")
+
+        assertTrue(result is KellvynAgentResult.Completed)
+        assertEquals(1, projectsTool.executions)
+        assertEquals(0, filesTool.executions)
+        assertTrue(model.historySeen[1].any { message ->
+            message.source == "tool:workspace_list_files" &&
+                message.content.contains("Selecione um projeto local válido")
+        })
+    }
+
+    @Test
     fun recordsAgentModelLifecycleAutomaticallyWithoutPersistingConversationContent() = runBlocking {
         val recorder = RecordingTraceRecorder()
         val clock = java.util.concurrent.atomic.AtomicLong(1_000L)

@@ -163,6 +163,7 @@ class KellvynProtocolCombinedTrainingTest {
             protocolTool("code_find_references", setOf("identifier", "project_id")),
             protocolTool("code_file_outline", setOf("path", "project_id")),
             protocolTool("workspace_list_files", setOf("project_id")),
+            protocolTool("workspace_list_projects", emptySet()),
             protocolTool("workspace_read_file", setOf("path", "project_id")),
             protocolTool("automation_queue_status", emptySet()),
             protocolTool("automation_task_status", setOf("task_id"))
