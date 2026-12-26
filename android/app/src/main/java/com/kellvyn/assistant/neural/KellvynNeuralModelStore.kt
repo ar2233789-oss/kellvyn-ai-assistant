@@ -189,6 +189,86 @@ internal class KellvynNeuralModelStore(
         // The next save removes this older backup only after its new temporary bundle is durable.
     }
 
+    /**
+     * Stores an unapproved KN-004 candidate separately from the active chat bundle.
+     * The full AdamW state is retained for exact-corpus continuation; chat never loads this file.
+     */
+    fun saveMultiBlockTrainingCandidate(result: KellvynMultiBlockTrainingResult) = synchronized(lock) {
+        val root = requireNotNull(prepareRoot())
+        val target = checkedChild(root, MULTIBLOCK_CANDIDATE_FILE)
+        val temporary = checkedChild(root, MULTIBLOCK_CANDIDATE_TEMP_FILE)
+        val backup = checkedChild(root, MULTIBLOCK_CANDIDATE_BACKUP_FILE)
+        if (temporary.exists() && !temporary.delete()) {
+            error("Não foi possível remover o candidato KN-004 temporário anterior.")
+        }
+        FileOutputStream(temporary).use { output ->
+            KellvynMultiBlockCheckpointBundle.writeCheckpoint(result, output)
+            output.fd.sync()
+        }
+        check(temporary.isFile &&
+            temporary.length() in 1..MAX_MULTIBLOCK_BUNDLE_BYTES.toLong()) {
+            "O candidato KN-004 temporário ficou vazio ou excedeu o limite."
+        }
+        if (backup.exists() && !backup.delete()) {
+            temporary.delete()
+            error("Não foi possível preparar o backup do candidato KN-004.")
+        }
+        if (target.exists() && !target.renameTo(backup)) {
+            temporary.delete()
+            error("Não foi possível preservar o candidato KN-004 anterior.")
+        }
+        if (!temporary.renameTo(target)) {
+            if (backup.exists()) backup.renameTo(target)
+            temporary.delete()
+            error("Não foi possível confirmar o candidato KN-004.")
+        }
+    }
+
+    /** Loads only a resumable candidate with full AdamW state; it is not an active chat model. */
+    fun loadMultiBlockTrainingCandidate(): KellvynRestoredMultiBlockBundle? = synchronized(lock) {
+        val root = prepareRoot(create = false) ?: return@synchronized null
+        val target = checkedChild(root, MULTIBLOCK_CANDIDATE_FILE)
+        val backup = checkedChild(root, MULTIBLOCK_CANDIDATE_BACKUP_FILE)
+        if (target.isFile) {
+            try {
+                return@synchronized readMultiBlockBundle(target, inferenceOnly = false)
+            } catch (primaryError: Exception) {
+                if (!backup.isFile) throw primaryError
+                val restored = readMultiBlockBundle(backup, inferenceOnly = false)
+                val damaged = checkedChild(root, MULTIBLOCK_CANDIDATE_DAMAGED_FILE)
+                if (damaged.exists()) damaged.delete()
+                if (!target.renameTo(damaged)) return@synchronized restored
+                if (!backup.renameTo(target)) {
+                    damaged.renameTo(target)
+                    return@synchronized restored
+                }
+                damaged.delete()
+                return@synchronized restored
+            }
+        }
+        if (backup.isFile) {
+            val restored = readMultiBlockBundle(backup, inferenceOnly = false)
+            if (!backup.renameTo(target)) return@synchronized restored
+            return@synchronized restored
+        }
+        null
+    }
+
+    fun deleteMultiBlockTrainingCandidate() = synchronized(lock) {
+        val root = prepareRoot(create = false) ?: return@synchronized
+        listOf(
+            MULTIBLOCK_CANDIDATE_FILE,
+            MULTIBLOCK_CANDIDATE_TEMP_FILE,
+            MULTIBLOCK_CANDIDATE_BACKUP_FILE,
+            MULTIBLOCK_CANDIDATE_DAMAGED_FILE
+        ).forEach { name ->
+            val file = checkedChild(root, name)
+            if (file.exists() && !file.delete()) {
+                error("Não foi possível remover o candidato neural $name.")
+            }
+        }
+    }
+
     /** Persists the calibrated, corpus-bound KN-004 intent head independently of AdamW state. */
     fun saveCharacterIntentHead(head: KellvynCharacterIntentHead) = synchronized(lock) {
         require(head.approvedForRouting) {
@@ -348,7 +428,9 @@ internal class KellvynNeuralModelStore(
     fun delete() = synchronized(lock) {
         val root = prepareRoot(create = false) ?: return@synchronized
         listOf(MODEL_FILE, TEMP_FILE, BACKUP_FILE, DAMAGED_FILE, TRANSFORMER_MODEL_FILE, TRANSFORMER_TEMP_FILE, TRANSFORMER_BACKUP_FILE, TRANSFORMER_DAMAGED_FILE, MULTIBLOCK_MODEL_FILE, MULTIBLOCK_TEMP_FILE,
-            MULTIBLOCK_BACKUP_FILE, MULTIBLOCK_DAMAGED_FILE, INTENT_HEAD_FILE, INTENT_HEAD_TEMP_FILE,
+            MULTIBLOCK_BACKUP_FILE, MULTIBLOCK_DAMAGED_FILE, MULTIBLOCK_CANDIDATE_FILE,
+            MULTIBLOCK_CANDIDATE_TEMP_FILE, MULTIBLOCK_CANDIDATE_BACKUP_FILE,
+            MULTIBLOCK_CANDIDATE_DAMAGED_FILE, INTENT_HEAD_FILE, INTENT_HEAD_TEMP_FILE,
             INTENT_HEAD_BACKUP_FILE, INTENT_HEAD_DAMAGED_FILE).forEach { name ->
             val file = checkedChild(root, name)
             if (file.exists() && !file.delete()) {
@@ -394,6 +476,10 @@ internal class KellvynNeuralModelStore(
         const val MULTIBLOCK_TEMP_FILE = "kellvyn-kn-004.bundle.tmp"
         const val MULTIBLOCK_BACKUP_FILE = "kellvyn-kn-004.bundle.bak"
         const val MULTIBLOCK_DAMAGED_FILE = "kellvyn-kn-004.bundle.damaged"
+        const val MULTIBLOCK_CANDIDATE_FILE = "kellvyn-kn-004-training-candidate.bundle"
+        const val MULTIBLOCK_CANDIDATE_TEMP_FILE = "kellvyn-kn-004-training-candidate.bundle.tmp"
+        const val MULTIBLOCK_CANDIDATE_BACKUP_FILE = "kellvyn-kn-004-training-candidate.bundle.bak"
+        const val MULTIBLOCK_CANDIDATE_DAMAGED_FILE = "kellvyn-kn-004-training-candidate.bundle.damaged"
         const val INTENT_HEAD_FILE = "kellvyn-kn-004-intent.head"
         const val INTENT_HEAD_TEMP_FILE = "kellvyn-kn-004-intent.head.tmp"
         const val INTENT_HEAD_BACKUP_FILE = "kellvyn-kn-004-intent.head.bak"

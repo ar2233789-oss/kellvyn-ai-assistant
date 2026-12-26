@@ -346,11 +346,21 @@ internal class KellvynRuntime(context: Context) {
             taskId = "training-kn004-$createdAtMillis",
             estimatedWorkingSetBytes = modelConfig.estimatedTrainingWorkingSetBytes()
         ) {
-            val previous = withContext(Dispatchers.IO) {
-                neuralModelStore.loadMultiBlock()
-            }
-            val resumeCandidate = previous?.takeIf {
-                KellvynMultiBlockTrainingPipeline.canResume(it, examples, config)
+            val resumeCandidate = withContext(Dispatchers.IO) {
+                val storedCandidate = try {
+                    neuralModelStore.loadMultiBlockTrainingCandidate()
+                } catch (_: Exception) {
+                    null
+                }
+                if (storedCandidate != null &&
+                    KellvynMultiBlockTrainingPipeline.canResume(storedCandidate, examples, config)
+                ) {
+                    storedCandidate
+                } else {
+                    neuralModelStore.loadMultiBlock()?.takeIf {
+                        KellvynMultiBlockTrainingPipeline.canResume(it, examples, config)
+                    }
+                }
             }
             withContext(Dispatchers.Default) {
                 val trainingContext = currentCoroutineContext()
@@ -374,6 +384,9 @@ internal class KellvynRuntime(context: Context) {
             neuralChatRuntime.initializeCandidate(trained)
         }
         if (!status.ready || !status.qualityApprovedForBenchmark || status.modelFingerprint == null) {
+            withContext(Dispatchers.IO) {
+                neuralModelStore.saveMultiBlockTrainingCandidate(trained)
+            }
             neuralChatRuntime.unload()
             if (intentHeadReport.approved) {
                 refreshCentralKernel()
@@ -398,6 +411,9 @@ internal class KellvynRuntime(context: Context) {
             )
         }
         if (behavior.modelFingerprint != status.modelFingerprint) {
+            withContext(Dispatchers.IO) {
+                neuralModelStore.saveMultiBlockTrainingCandidate(trained)
+            }
             neuralChatRuntime.unload()
             if (intentHeadReport.approved) {
                 refreshCentralKernel()
@@ -411,6 +427,9 @@ internal class KellvynRuntime(context: Context) {
             }
         }
         if (!behavior.eligibleForIntegrationReview) {
+            withContext(Dispatchers.IO) {
+                neuralModelStore.saveMultiBlockTrainingCandidate(trained)
+            }
             neuralChatRuntime.unload()
             if (intentHeadReport.approved) {
                 refreshCentralKernel()
@@ -431,6 +450,7 @@ internal class KellvynRuntime(context: Context) {
 
         withContext(Dispatchers.IO) {
             neuralModelStore.saveMultiBlock(trained)
+            neuralModelStore.deleteMultiBlockTrainingCandidate()
         }
         readinessPreferences.edit()
             .putString(KEY_APPROVED_FINGERPRINT, behavior.modelFingerprint)
