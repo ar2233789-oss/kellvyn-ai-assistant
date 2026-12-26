@@ -115,43 +115,17 @@ class KellvynProtocolCombinedTrainingTest {
             greedyCompletion(example).also { generatedById[example.id] = it }
         }
 
-        val allowedTools = setOf(
-            "code_find_symbols",
-            "code_find_references",
-            "code_file_outline",
-            "automation_queue_status",
-            "automation_task_status"
+        val protocolGate = KellvynProtocolBehaviorGate.evaluate(
+            examples = protocolTest,
+            generatedById = generatedById,
+            tools = protocolRegistry(),
+            nowMillis = 1_800_000_930_001L
         )
-        var parsedProtocol = 0
-        var correctProtocolType = 0
-        var rejectedProtocol = 0
-        protocolTest.forEach { example ->
-            val generated = generatedById.getValue(example.id)
-            when (val parsed = KellvynDecisionProtocol.parse(
-                generated,
-                nowMillis = 1_800_000_930_001L
-            )) {
-                is KellvynDecisionProtocol.ParseResult.Rejected -> rejectedProtocol++
-                is KellvynDecisionProtocol.ParseResult.Accepted -> {
-                    parsedProtocol++
-                    val expectedKind = example.id.split('_').getOrNull(2)
-                    val matches = when (val decision = parsed.decision) {
-                        is KellvynModelDecision.Final -> expectedKind == "final"
-                        is KellvynModelDecision.CallTool ->
-                            expectedKind == "call" && decision.name in allowedTools
-                        is KellvynModelDecision.Plan ->
-                            expectedKind == "plan" && decision.plan.steps.all { step ->
-                                step.risk == KellvynStepRisk.READ_ONLY &&
-                                    step.requiredTools.all { it in allowedTools }
-                            }
-                        is KellvynModelDecision.Delegate -> false
-                    }
-                    if (matches) correctProtocolType++
-                }
-            }
-        }
-        val protocolParseRate = parsedProtocol.toDouble() / protocolTest.size.toDouble()
-        val protocolTypeAccuracy = correctProtocolType.toDouble() / protocolTest.size.toDouble()
+        val parsedProtocol = protocolGate.parsedCount
+        val rejectedProtocol = protocolTest.size - parsedProtocol
+        val correctProtocolType = protocolGate.validDecisionCount
+        val protocolParseRate = protocolGate.parseRate
+        val protocolTypeAccuracy = protocolGate.validDecisionRate
 
         println(
             "KN004_JOINT_TRAINING_METRICS " +
@@ -172,7 +146,39 @@ class KellvynProtocolCombinedTrainingTest {
                 "exact=${behavior.exactMatchRate}; F1=${behavior.meanTokenF1}",
             behavior.eligibleForIntegrationReview
         )
-        assertTrue("O parser aceitou menos de 90% do TEST de protocolo.", protocolParseRate >= 0.90)
-        assertTrue("A decisão protocolada não correspondeu ao tipo esperado.", protocolTypeAccuracy >= 0.90)
+        assertTrue(
+            "Gate de protocolo idêntico ao runtime: ${protocolGate.reasons}; " +
+                "parse=${protocolGate.parseRate}; valid=${protocolGate.validDecisionRate}",
+            protocolGate.eligible
+        )
+    }
+
+    /** All tools are inert stubs: the diagnostic tests decisions, never executes tools. */
+    private fun protocolRegistry() = KellvynToolRegistry(
+        listOf(
+            protocolTool("code_find_symbols", setOf("project_id", "query")),
+            protocolTool("code_find_references", setOf("identifier", "project_id")),
+            protocolTool("code_file_outline", setOf("path", "project_id")),
+            protocolTool("automation_queue_status", emptySet()),
+            protocolTool("automation_task_status", setOf("task_id"))
+        )
+    )
+
+    private fun protocolTool(
+        name: String,
+        requiredArguments: Set<String>
+    ) = object : KellvynAgentTool {
+        override val spec = KellvynToolSpec(
+            name = name,
+            description = "Ferramenta somente leitura do diagnóstico: $name",
+            requiredArguments = requiredArguments,
+            risk = KellvynToolRisk.READ_ONLY
+        )
+
+        override suspend fun execute(arguments: Map<String, String>) =
+            KellvynToolResult(
+                success = false,
+                content = "Stub inerte; nenhuma ferramenta é executada durante o diagnóstico."
+            )
     }
 }
