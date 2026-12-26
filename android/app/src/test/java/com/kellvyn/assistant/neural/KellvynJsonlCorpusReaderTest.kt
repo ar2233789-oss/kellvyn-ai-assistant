@@ -13,8 +13,10 @@ class KellvynJsonlCorpusReaderTest {
     fun streamsFullSourceAndSelectsDeterministicTrainValidationAndTestPartitions() {
         val source = (0 until 300).joinToString("\n", postfix = "\n") { jsonRecord(it) }
         val bytes = source.toByteArray(Charsets.UTF_8)
+        val config = KellvynMultiBlockTrainingConfig()
         val first = KellvynJsonlCorpusReader.read(
             ByteArrayInputStream(bytes),
+            config = config,
             maxExamples = 300,
             minimumTrainExamples = 100,
             minimumValidationExamples = 20,
@@ -23,6 +25,7 @@ class KellvynJsonlCorpusReaderTest {
         val second = KellvynJsonlCorpusReader.read(
             ByteArrayInputStream(source.lineSequence().toList().asReversed().joinToString("\n", postfix = "\n")
                 .toByteArray(Charsets.UTF_8)),
+            config = config,
             maxExamples = 300,
             minimumTrainExamples = 100,
             minimumValidationExamples = 20,
@@ -30,24 +33,26 @@ class KellvynJsonlCorpusReaderTest {
         )
 
         assertTrue(first.report.readyForTraining)
-        assertEquals("sha256-normalized-prompt-80-10-10-v1", first.report.splitPolicyVersion)
-        assertEquals(20261120L, first.report.samplingSeed)
+        assertEquals("sha256-kn004v4-intent-all-heldout-variants-60-15-25-seed64-nul-v8", first.report.splitPolicyVersion)
+        assertEquals(KellvynJsonlCorpusReader.FAMILY_SPLIT_SEED, first.report.samplingSeed)
         assertEquals(300, first.report.maximumSelectedExamples)
-        assertEquals(480_000L, first.report.maximumRetainedUtf8Bytes)
+        assertEquals(3_000_000L, first.report.maximumRetainedUtf8Bytes)
         assertEquals(512L * 1024L * 1024L, first.report.maximumSourceUtf8Bytes)
         assertEquals(10_000_000L, first.report.maximumSourceLines)
         assertEquals(100, first.report.minimumTrainExamples)
         assertEquals(20, first.report.minimumValidationExamples)
         assertEquals(20, first.report.minimumTestExamples)
         assertEquals(256, first.report.configuredContextLength)
-        assertEquals(32, first.report.configuredEmbeddingSize)
+        assertEquals(64, first.report.configuredEmbeddingSize)
+        assertEquals(128, first.report.configuredFeedForwardSize)
+        assertEquals(4, first.report.configuredDepth)
+        assertEquals(40, first.report.configuredEpochsPerExample)
         assertEquals(4, first.report.configuredHeadCount)
-        assertEquals(64, first.report.configuredMaxMerges)
-        assertEquals(1, first.report.configuredEpochsPerExample)
-        assertEquals(20261120L, first.report.configuredSeed)
+        assertEquals(192, first.report.configuredMaxMerges)
+        assertEquals(config.seed, first.report.configuredSeed)
         assertEquals(0.003f, first.report.configuredLearningRate, 0.0f)
         assertEquals(0.01f, first.report.configuredWeightDecay, 0.0f)
-        assertEquals(100_000L, first.report.configuredMaxTrainingSteps)
+        assertEquals(3_000_000L, first.report.configuredMaxTrainingSteps)
         assertEquals(300L, first.report.totalLines)
         assertEquals(300L, first.report.validRecords)
         assertEquals(
@@ -58,9 +63,20 @@ class KellvynJsonlCorpusReaderTest {
         )
         assertTrue(first.report.selectedTokenizerTrainingBytes <= first.report.tokenizerTrainingBudgetBytes)
         assertEquals(bytes.size.toLong(), first.report.sourceUtf8Bytes)
-        assertTrue(first.report.selectedTrain >= 100)
+        val selectedCount = first.report.selectedTrain +
+            first.report.selectedValidation +
+            first.report.selectedTest
+        assertEquals(first.examples.size, selectedCount)
+        assertEquals(
+            first.report.validRecords.toInt(),
+            selectedCount +
+                first.report.duplicateSelectedRecords.toInt() +
+                first.report.selectedOutByBudget.toInt()
+        )
+        assertTrue(first.report.selectedTrain >= 180)
         assertTrue(first.report.selectedValidation >= 20)
         assertTrue(first.report.selectedTest >= 20)
+        assertTrue(first.report.selectedTokenizerTrainingBytes <= first.report.tokenizerTrainingBudgetBytes)
         assertTrue(first.report.selectedUtf8Bytes <= 480_000L)
         assertTrue(first.report.trainingTargetTokenUpperBound <= 100_000L)
         assertEquals(
@@ -72,6 +88,102 @@ class KellvynJsonlCorpusReaderTest {
             first.report.sourceSha256
         )
         assertNotNull(first.examples.firstOrNull { it.split == KellvynTrainingSplit.TEST })
+    }
+
+    @Test
+    fun keepsAllVariantsFromOnePhraseFamilyInsideOnePartition() {
+        val records = (0 until 40).flatMap { familyIndex ->
+            (0 until 3).map { variantIndex ->
+                val familyId = "kn004v2_family_${familyIndex.toString().padStart(2, '0')}"
+                jsonRecord(
+                    index = familyIndex * 3 + variantIndex,
+                    prompt = "Pergunta: família $familyIndex, variação $variantIndex. Resposta:",
+                    recordId = "${familyId}_${variantIndex.toString().padStart(2, '0')}"
+                )
+            }
+        }
+        val result = KellvynJsonlCorpusReader.read(
+            ByteArrayInputStream(records.joinToString("\n", postfix = "\n")
+                .toByteArray(Charsets.UTF_8)),
+            config = KellvynMultiBlockTrainingConfig(),
+            maxExamples = 120,
+            minimumTrainExamples = 1,
+            minimumValidationExamples = 1,
+            minimumTestExamples = 1
+        )
+
+        assertTrue(result.report.readyForTraining)
+        assertTrue(result.report.selectedTrain > 0)
+        assertTrue(result.report.selectedValidation > 0)
+        assertTrue(result.report.selectedTest > 0)
+        val selectedFamilies = result.examples.groupBy { it.id.substringBeforeLast('_') }
+        assertTrue(selectedFamilies.values.all { family ->
+            family.map { it.split }.distinct().size == 1
+        })
+    }
+
+
+    @Test
+    fun v4StratifiesEveryIntentAndHoldsOutTwoTestFamiliesPerIntent() {
+        val records = (0 until 8).flatMap { intentIndex ->
+            (0 until 10).flatMap { familyIndex ->
+                (0 until 4).map { variantIndex ->
+                    val recordId = "kn004v4_intent" + intentIndex +
+                        "_10_" + familyIndex.toString().padStart(2, '0') +
+                        "_" + variantIndex.toString().padStart(2, '0')
+                    jsonRecord(
+                        index = intentIndex * 100 + familyIndex * 4 + variantIndex,
+                        prompt = "Pergunta: intenção " + intentIndex +
+                            " família " + familyIndex + " variação " + variantIndex + ". Resposta:",
+                        recordId = recordId
+                    )
+                }
+            }
+        }
+        val result = KellvynJsonlCorpusReader.read(
+            ByteArrayInputStream(records.joinToString("\n", postfix = "\n")
+                .toByteArray(Charsets.UTF_8)),
+            config = KellvynMultiBlockTrainingConfig(),
+            maxExamples = 320,
+            minimumTrainExamples = 1,
+            minimumValidationExamples = 1,
+            minimumTestExamples = 1
+        )
+
+        assertTrue(
+            "v4 fixture not ready: " + result.report.reasons.joinToString(" ") +
+                "; valid=${result.report.validRecords}, " +
+                "train=${result.report.selectedTrain}, " +
+                "validation=${result.report.selectedValidation}, " +
+                "test=${result.report.selectedTest}",
+            result.report.readyForTraining
+        )
+        assertEquals(320L, result.report.validRecords)
+        assertEquals(192, result.report.selectedTrain)
+        assertEquals(32, result.report.selectedValidation)
+        assertEquals(64, result.report.selectedTest)
+
+        // The v4 family hash uses real NUL separators between seed, intent and index.
+        // These fixed families detect accidental literal backslash-u hashing.
+        val intentZero = result.examples.filter { it.id.startsWith("kn004v4_intent0_") }
+        fun familyIndices(split: KellvynTrainingSplit): Set<String> =
+            intentZero.filter { it.split == split }
+                .map { it.id.split('_')[3] }
+                .toSet()
+        assertEquals(setOf("01", "02"), familyIndices(KellvynTrainingSplit.TEST))
+        assertEquals(setOf("07"), familyIndices(KellvynTrainingSplit.VALIDATION))
+
+        val byIntent = result.examples.groupBy { it.id.split('_')[1] }
+        assertEquals(8, byIntent.size)
+        byIntent.values.forEach { examples ->
+            assertTrue(examples.any { it.split == KellvynTrainingSplit.TRAIN })
+            assertEquals(4, examples.count { it.split == KellvynTrainingSplit.VALIDATION })
+            assertEquals(8, examples.count { it.split == KellvynTrainingSplit.TEST })
+        }
+        val heldOutFamilies = result.examples
+            .filter { it.split != KellvynTrainingSplit.TRAIN }
+            .groupBy { it.id.substringBeforeLast('_') }
+        assertTrue(heldOutFamilies.values.all { it.size == 4 })
     }
 
     @Test
@@ -263,7 +375,7 @@ class KellvynJsonlCorpusReaderTest {
         val records = (0 until 300).map { jsonRecord(it) }.toMutableList()
         records += jsonRecord(
             9999,
-            prompt = "X".repeat(10_000),
+            prompt = "X".repeat(45_000),
             completion = "Resposta curta."
         )
         val config = KellvynMultiBlockTrainingConfig(maxMerges = 4_096)
@@ -282,7 +394,7 @@ class KellvynJsonlCorpusReaderTest {
         assertEquals(0L, result.report.perExampleStepRejectedRecords)
         assertTrue(
             result.report.selectedTokenizerTrainingBytes * config.maxMerges.toLong() <=
-                40_000_000L
+                160_000_000L
         )
         assertTrue(result.report.reasons.any { it.contains("processamento BPE por texto") })
     }
@@ -433,8 +545,8 @@ class KellvynJsonlCorpusReaderTest {
 
     @Test
     fun refusesAStreamThatExceedsTheDeclaredByteLimitWithoutReadingAnotherBuffer() {
-        val source = (0 until 3).joinToString("\n", postfix = "\n")
-            .toByteArray(Charsets.UTF_8)
+        // The source must actually exceed the 64-byte budget to exercise the bounded reader.
+        val source = ByteArray(128) { 'x'.code.toByte() }
         var consumedBytes = 0
         val input = object : ByteArrayInputStream(source) {
             override fun read(): Int {
@@ -484,15 +596,64 @@ class KellvynJsonlCorpusReaderTest {
         }
     }
 
+    @Test
+    fun scansDecodedProtocolPayloadsAndStillRejectsEncodedSecrets() {
+        val safeAnswer = "Registro a falha, preservo o estado anterior e só tento outra abordagem quando for segura."
+        val safeWire = protocolFinal(safeAnswer)
+        assertFalse(
+            "Uma resposta hexadecimal segura não pode ser confundida com telefone.",
+            KellvynTrainingInputGuard.containsSensitiveMaterial(safeWire)
+        )
+        val safeResult = KellvynJsonlCorpusReader.read(
+            ByteArrayInputStream(jsonRecord(901, completion = safeWire).toByteArray(Charsets.UTF_8)),
+            maxExamples = 30,
+            minimumTrainExamples = 1,
+            minimumValidationExamples = 1,
+            minimumTestExamples = 1
+        )
+        assertEquals(1L, safeResult.report.validRecords)
+        assertEquals(0L, safeResult.report.sensitiveRecords)
+
+        val encodedSecret = protocolFinal("api_key = \"example_secret_value_123\"")
+        val secretResult = KellvynJsonlCorpusReader.read(
+            ByteArrayInputStream(jsonRecord(902, completion = encodedSecret).toByteArray(Charsets.UTF_8)),
+            maxExamples = 30,
+            minimumTrainExamples = 1,
+            minimumValidationExamples = 1,
+            minimumTestExamples = 1
+        )
+        assertEquals(0L, secretResult.report.validRecords)
+        assertEquals(1L, secretResult.report.sensitiveRecords)
+
+        val encodedPhone = protocolFinal("WhatsApp: 91 98765-4321")
+        val phoneResult = KellvynJsonlCorpusReader.read(
+            ByteArrayInputStream(jsonRecord(903, completion = encodedPhone).toByteArray(Charsets.UTF_8)),
+            maxExamples = 30,
+            minimumTrainExamples = 1,
+            minimumValidationExamples = 1,
+            minimumTestExamples = 1
+        )
+        assertEquals(0L, phoneResult.report.validRecords)
+        assertEquals(1L, phoneResult.report.sensitiveRecords)
+    }
+
+    private fun protocolFinal(text: String): String {
+        val hex = text.toByteArray(Charsets.UTF_8).joinToString("") {
+            "%02X".format(it.toInt() and 0xff)
+        }
+        return listOf("KELLVYN/1", "FINAL", "TEXT\t" + hex, "END").joinToString("\n")
+    }
+
     private fun jsonRecord(
         index: Int,
         completion: String = "A resposta para o número $index é $index.",
         prompt: String = "Pergunta: diga o número $index.",
         permission: String = "OWNER_CREATED",
-        licenseId: String = "owner-created"
+        licenseId: String = "owner-created",
+        recordId: String? = null
     ): String {
         val fields = linkedMapOf(
-            "id" to "ptbr-sample-$index",
+            "id" to (recordId ?: "ptbr-sample-$index"),
             "prompt" to prompt,
             "completion" to completion,
             "permission" to permission,

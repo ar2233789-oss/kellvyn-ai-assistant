@@ -9,13 +9,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 /**
- * Backend-independent orchestration core for the private Kellvyn agent.
+ * Backend-independent central execution engine for the KN-004 cognitive kernel.
  *
- * This class is the agent's control loop, not a neural model. A separately selected
- * inference backend must implement KellvynInferenceEngine. Keeping this boundary
- * explicit prevents a runtime or a downloaded model from being mistaken for Kellvyn.
+ * This is deterministic control flow around the single supplied neural inference engine.
+ * It owns task state, tools, memory, planning and verification, but never creates or calls
+ * a specialist, sub-agent, or secondary intelligence.
  */
-internal class KellvynAgent(
+internal class KellvynCentralExecutionEngine(
     private val inference: KellvynInferenceEngine,
     private val tools: KellvynToolRegistry,
     private val authorization: KellvynToolAuthorization = ReadOnlyKellvynAuthorization,
@@ -28,23 +28,15 @@ internal class KellvynAgent(
     private val taskCheckpoints: KellvynTaskCheckpointRepository? = null,
     private val taskBroker: KellvynTaskBroker? = null,
     private val networkReadEnabled: () -> Boolean = { false },
-    private val specialistProfiles: KellvynSpecialistProfileRegistry = KellvynSpecialistProfileRegistry.default(),
     private val traceSessionFactory: () -> KellvynAgentLabTraceSession = {
         KellvynAgentLabTraceSession.create()
     },
     private val resourceSnapshotProvider: (suspend () -> KellvynResourceSnapshot)? = null
 ) {
     private val taskPlanner = KellvynTaskPlanner()
-    private val orchestrator = KellvynOrchestrator(
-        inference = inference,
-        tools = tools,
-        config = config,
-        skillRegistry = skillRegistry,
-        taskBroker = taskBroker,
-        networkReadEnabled = networkReadEnabled,
-        specialistProfiles = specialistProfiles,
-        resourceSnapshotProvider = resourceSnapshotProvider
-    )
+
+    /** The central runtime has no specialist/orchestrator dependency, regardless of legacy flags. */
+    internal val legacyOrchestrationEnabled: Boolean = false
 
     /** Restores only a fully validated, authenticated checkpoint chain. */
     suspend fun restoreTaskPlan(taskId: String): KellvynTaskCheckpointSnapshot? =
@@ -540,7 +532,6 @@ internal class KellvynAgent(
         traceSession: KellvynAgentLabTraceSession,
         conversationHistory: List<KellvynAgentMessage>
     ): KellvynAgentResult {
-        val orchestrationSession = orchestrator.newSession(traceSession)
         val normalizedGoal = goal.trim()
         if (normalizedGoal.isEmpty()) {
             return KellvynAgentResult.Failed("O objetivo da tarefa está vazio.", 0, 0)
@@ -699,6 +690,7 @@ internal class KellvynAgent(
             content = normalizedGoal
         )
         val repeatedCalls = mutableMapOf<String, Int>()
+        var taskSelectedProjectId = activeProjectId
         var toolCalls = 0
 
         for (step in 1..config.maxSteps) {
@@ -740,18 +732,13 @@ internal class KellvynAgent(
 
             when (decision) {
                 is KellvynModelDecision.Delegate -> {
-                    if (!config.allowDelegation || config.maxDelegations == 0) {
-                        messages += observation(
-                            source = "central-policy",
-                            success = false,
-                            content = "Delegação recusada: Kellvyn opera como uma única inteligência central. " +
-                                "Não existem agentes especialistas ativos neste modo. Reavalie o problema e " +
-                                "resolva-o usando o próprio raciocínio e as ferramentas registradas."
-                        )
-                    } else {
-                        val outcome = orchestrationSession.dispatch(decision, step)
-                        messages += outcome.asObservation(config.maxObservationChars)
-                    }
+                    messages += observation(
+                        source = "central-policy",
+                        success = false,
+                        content = "Delegação recusada: o cérebro central executa o trabalho diretamente. " +
+                            "Não há agentes ou especialistas disponíveis. Reavalie o problema e continue " +
+                            "usando o próprio raciocínio e as ferramentas determinísticas registradas."
+                    )
                 }
 
                 is KellvynModelDecision.Plan -> {
@@ -845,7 +832,45 @@ internal class KellvynAgent(
                         continue
                     }
 
-                    val invalidArguments = tools.validate(tool, decision.arguments)
+                    // The training corpus uses a fixed synthetic project ID for code tools.
+                    // Never execute that placeholder against a real workspace: bind it to the
+                    // explicitly selected project, or refuse the tool call before validation.
+                    val executionArguments = if (decision.name in PROJECT_SCOPED_READ_ONLY_TOOLS) {
+                        // A project selected in the UI always wins. Without one, accept a model
+                        // selection only when that exact local ID appeared in the latest
+                        // workspace_list_projects observation.
+                        val listedProjects = messages.lastOrNull {
+                            it.role == KellvynMessageRole.TOOL &&
+                                it.source == "tool:workspace_list_projects"
+                        }?.content
+                        val requestedProject = decision.arguments["project_id"]
+                        val listedSelection = requestedProject?.takeIf { candidate ->
+                            PROJECT_ID_PATTERN.matches(candidate) &&
+                                listedProjects?.lineSequence()?.any { line ->
+                                    line.substringBefore('\t') == candidate
+                                } == true
+                        }
+                        val selectedProject = taskSelectedProjectId ?: listedSelection
+                        if (selectedProject.isNullOrBlank()) {
+                            recordBlockedTool(traceSession, step, decision.name, "NO_ACTIVE_OR_LISTED_PROJECT")
+                            messages += observation(
+                                "tool:${decision.name}",
+                                false,
+                                "Selecione um projeto local válido. Sem seleção na interface, primeiro liste os projetos disponíveis."
+                            )
+                            continue
+                        }
+                        // Lock the first UI-approved or locally listed project for this run.
+                        // A later model output cannot silently switch the workspace mid-task.
+                        taskSelectedProjectId = selectedProject
+                        decision.arguments.toMutableMap().apply {
+                            put("project_id", selectedProject)
+                        }
+                    } else {
+                        decision.arguments
+                    }
+
+                    val invalidArguments = tools.validate(tool, executionArguments)
                     if (invalidArguments != null) {
                         recordBlockedTool(traceSession, step, decision.name, "INVALID_ARGUMENTS")
                         messages += observation(
@@ -856,7 +881,7 @@ internal class KellvynAgent(
                         continue
                     }
 
-                    val signature = tools.signature(tool, decision.arguments)
+                    val signature = tools.signature(tool, executionArguments)
                     val repetitions = (repeatedCalls[signature] ?: 0) + 1
                     repeatedCalls[signature] = repetitions
                     if (repetitions > config.maxSameCallRepeats) {
@@ -870,7 +895,7 @@ internal class KellvynAgent(
                     }
 
                     val allowed = try {
-                        authorization.authorize(tool.spec, decision.arguments, normalizedGoal)
+                        authorization.authorize(tool.spec, executionArguments, normalizedGoal)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
@@ -889,7 +914,7 @@ internal class KellvynAgent(
                     val result = try {
                         executeTool(
                             tool = tool,
-                            arguments = decision.arguments,
+                            arguments = executionArguments,
                             requestId = "run-${step}-${toolCalls}-${tool.spec.name}",
                             traceSession = traceSession,
                             step = step
@@ -942,10 +967,12 @@ internal class KellvynAgent(
             val executeWithTimeout: suspend () -> KellvynModelDecision = {
                 try {
                     withTimeout(config.modelTimeoutMs) {
-                        inference.next(
-                            history,
+                        val promptTools = if (inference is KellvynMultiBlockInferenceEngine) {
+                            tools.descriptionsForKn004Protocol()
+                        } else {
                             tools.descriptionsForPrompt(history, config.maxToolsInModelPrompt)
-                        )
+                        }
+                        inference.next(history, promptTools)
                     }
                 } catch (timeout: TimeoutCancellationException) {
                     currentCoroutineContext().ensureActive()
@@ -1107,6 +1134,14 @@ internal class KellvynAgent(
     private companion object {
         const val MAX_AUTOMATED_PLAN_STEPS = 32
         const val MEBIBYTE = 1024L * 1024L
+        val PROJECT_SCOPED_READ_ONLY_TOOLS = setOf(
+            "code_find_symbols",
+            "code_find_references",
+            "code_file_outline",
+            "workspace_list_files",
+            "workspace_read_file"
+        )
+        val PROJECT_ID_PATTERN = Regex("^[a-z0-9][a-z0-9-]{0,60}$")
     }
 }
 
@@ -1384,6 +1419,31 @@ internal class KellvynToolRegistry(tools: List<KellvynAgentTool>) {
     fun find(name: String): KellvynAgentTool? = registered[name]
     fun names(): Set<String> = registered.keys
     fun descriptions(): List<KellvynToolSpec> = registered.values.map { it.spec }
+    /**
+     * Fixed protocol allowlist used by the trained KN-004 decision format.
+     * Every entry must exist and remain READ_ONLY in the active central registry.
+     */
+    fun descriptionsForKn004Protocol(): List<KellvynToolSpec> {
+        val names = listOf(
+            "code_find_symbols",
+            "code_find_references",
+            "code_file_outline",
+            "workspace_list_files",
+            "workspace_list_projects",
+            "workspace_read_file",
+            "automation_queue_status",
+            "automation_task_status"
+        )
+        return names.map { name ->
+            val spec = registered[name]?.spec
+                ?: throw IllegalStateException("Ferramenta protocolada não registrada: $name")
+            require(spec.risk == KellvynToolRisk.READ_ONLY) {
+                "A ferramenta protocolada deixou de ser somente leitura: $name"
+            }
+            spec
+        }
+    }
+
 
     /**
      * Returns a bounded, deterministic tool shortlist for the single neural decision loop.
@@ -1407,7 +1467,9 @@ internal class KellvynToolRegistry(tools: List<KellvynAgentTool>) {
             }
         }
         val query = normalizeToolSearchText(queryParts.joinToString(" "))
-        val queryTerms = query.split(Regex("\\s+")).filter { it.length >= 2 }.toSet()
+        val queryTerms = query.split(Regex("\\s+"))
+            .filter { it.length >= 2 && it !in TOOL_QUERY_STOP_WORDS }
+            .toSet()
         val selected = LinkedHashMap<String, KellvynToolSpec>()
 
         registered["studio_capability_inventory"]?.spec?.let {
@@ -1420,19 +1482,24 @@ internal class KellvynToolRegistry(tools: List<KellvynAgentTool>) {
             val argumentText = normalizeToolSearchText(
                 (spec.requiredArguments + spec.optionalArguments).joinToString(" ")
             )
-            val descriptionText = normalizeToolSearchText(spec.description)
+            val descriptionTerms = normalizeToolSearchText(spec.description)
+                .split(Regex("\\s+"))
+                .filter { it.isNotBlank() }
+                .toSet()
+            val nameTerms = nameText.split(Regex("\\s+")).toSet()
+            val argumentTerms = argumentText.split(Regex("\\s+")).toSet()
             var score = 0
             queryTerms.forEach { term ->
-                if (term in nameText.split(Regex("\\s+"))) score += 5
-                if (term in argumentText.split(Regex("\\s+"))) score += 2
-                if (descriptionText.contains(term)) score += 1
+                if (term in nameTerms) score += 5
+                if (term in argumentTerms) score += 2
+                if (term in descriptionTerms) score += 1
             }
             spec.capabilities.forEach { capability ->
                 val hints = TOOL_CAPABILITY_HINTS[capability].orEmpty()
-                if (hints.any { hint -> query.contains(hint) }) score += 8
+                if (hints.any { hint -> hint in queryTerms }) score += 8
             }
             if (spec.name == "memory_search" &&
-                listOf("memoria", "lembrar", "historico", "preferencia").any { query.contains(it) }
+                queryTerms.any { it in MEMORY_QUERY_HINTS }
             ) score += 12
             spec to score
         }.filter { (spec, score) ->
@@ -1455,6 +1522,15 @@ internal class KellvynToolRegistry(tools: List<KellvynAgentTool>) {
             .replace(Regex("[^a-z0-9]+"), " ")
             .trim()
 
+    private val TOOL_QUERY_STOP_WORDS = setOf(
+        "a", "as", "ao", "aos", "de", "da", "das", "do", "dos", "e", "em",
+        "na", "nas", "no", "nos", "o", "os", "para", "por", "pra", "pro",
+        "com", "um", "uma", "uns", "umas", "que", "qual", "quais", "como",
+        "quero", "queria", "crie", "criar", "gere", "gerar", "faca", "fazer",
+        "favor", "porfavor", "me", "voce"
+    )
+    private val MEMORY_QUERY_HINTS = setOf("memoria", "lembrar", "historico", "preferencia")
+
     private val TOOL_CAPABILITY_HINTS = mapOf(
         KellvynStudioCapability.CODE_NAVIGATION to setOf("codigo", "kotlin", "java", "arquivo", "projeto", "simbolo", "referencia"),
         KellvynStudioCapability.CODE_EDITING to setOf("editar", "corrigir", "alterar", "escrever", "patch", "codigo"),
@@ -1469,8 +1545,8 @@ internal class KellvynToolRegistry(tools: List<KellvynAgentTool>) {
         KellvynStudioCapability.RASTER_IMAGE_EDIT to setOf("imagem", "foto", "png", "jpeg", "webp", "redimensionar", "recortar", "editar"),
         KellvynStudioCapability.IMAGE_GENERATION to setOf("gerar", "imagem", "ilustracao", "arte"),
         KellvynStudioCapability.VISUAL_ANALYSIS to setOf("visual", "analise", "design", "layout"),
-        KellvynStudioCapability.VECTOR_GRAPHICS to setOf("vetor", "svg", "desenho", "ilustracao", "imagem", "gerar", "arte"),
-        KellvynStudioCapability.ANIMATION to setOf("animacao", "animar", "movimento", "quadro", "keyframe", "spritesheet"),
+        KellvynStudioCapability.VECTOR_GRAPHICS to setOf("vetor", "vetorial", "svg", "desenho", "ilustracao", "imagem", "arte"),
+        KellvynStudioCapability.ANIMATION to setOf("animacao", "animar", "movimento", "quadro", "keyframe", "keyframes", "spritesheet"),
         KellvynStudioCapability.SCENE_3D to setOf("3d", "cena", "malha", "mesh", "modelo"),
         KellvynStudioCapability.CAD_PARAMETRIC to setOf("cad", "parametrico", "geometria", "medida"),
         KellvynStudioCapability.VIDEO_EDITING to setOf("video", "mp4", "corte", "transicao", "render"),
@@ -1597,3 +1673,7 @@ internal sealed class KellvynAgentResult {
         override val toolCalls: Int = state.attempts.values.sum()
     }
 }
+
+
+/** Compatibility alias for existing integrations during the KN-004 migration. */
+internal typealias KellvynAgent = KellvynCentralExecutionEngine

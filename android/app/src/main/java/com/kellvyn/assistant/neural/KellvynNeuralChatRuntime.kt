@@ -1,5 +1,6 @@
 package com.kellvyn.assistant.neural
 
+import com.kellvyn.assistant.KellvynProtocolBehaviorGate
 import java.util.Random
 
 /**
@@ -20,7 +21,8 @@ internal class KellvynNeuralChatRuntime(
         val depth: Int? = null,
         val contextLength: Int? = null,
         val vocabularySize: Int? = null,
-        val modelFingerprint: String? = null
+        val modelFingerprint: String? = null,
+        val protocolCorpusPresent: Boolean = false
     )
 
     private data class LoadedModel(
@@ -97,7 +99,10 @@ internal class KellvynNeuralChatRuntime(
                 depth = restored.model.config.depth,
                 contextLength = restored.model.config.contextLength,
                 vocabularySize = restored.tokenizer.vocabularySize,
-                modelFingerprint = fingerprint
+                modelFingerprint = fingerprint,
+                protocolCorpusPresent = restored.manifest.entries.count {
+                    it.id.startsWith("kn004v4_protocol_")
+                } >= KellvynProtocolBehaviorGate.MINIMUM_EXAMPLES
             )
         } catch (error: Exception) {
             loadedModel = null
@@ -147,7 +152,10 @@ internal class KellvynNeuralChatRuntime(
                 depth = candidate.model.config.depth,
                 contextLength = candidate.model.config.contextLength,
                 vocabularySize = candidate.tokenizer.vocabularySize,
-                modelFingerprint = fingerprint
+                modelFingerprint = fingerprint,
+                protocolCorpusPresent = candidate.manifest.entries.count {
+                    it.id.startsWith("kn004v4_protocol_")
+                } >= KellvynProtocolBehaviorGate.MINIMUM_EXAMPLES
             )
         } catch (error: Exception) {
             loadedModel = null
@@ -301,8 +309,9 @@ internal class KellvynNeuralChatRuntime(
      */
     fun runBehaviorBenchmark(
         examples: List<KellvynInstructionTrainingExample>,
-        maxNewTokens: Int = DEFAULT_MAX_NEW_TOKENS,
-        cancellationCheck: () -> Unit = {}
+        maxNewTokens: Int = MAX_GENERATION_TOKENS,
+        cancellationCheck: () -> Unit = {},
+        onGenerated: ((KellvynInstructionTrainingExample, String) -> Unit)? = null
     ): KellvynNeuralBehaviorBenchmark.Report {
         require(maxNewTokens in 1..MAX_GENERATION_TOKENS)
         val active = loadedModel ?: throw IllegalStateException(
@@ -346,12 +355,8 @@ internal class KellvynNeuralChatRuntime(
                 examples = examples
             ) { example ->
                 cancellationCheck()
-                val prompt = if (example.prompt.contains("Resposta:")) {
-                    example.prompt
-                } else {
-                    "${example.prompt.trim()} Resposta:"
-                }
-                try {
+                val prompt = example.prompt.trim()
+                val generated = try {
                     generateContinuation(
                         prompt = prompt,
                         maxNewTokens = maxNewTokens,
@@ -373,6 +378,8 @@ internal class KellvynNeuralChatRuntime(
                         throw error
                     }
                 }
+                onGenerated?.invoke(example, generated)
+                generated
             }
             if (report.eligibleForIntegrationReview) {
                 behaviorApprovedFingerprint = fingerprint
@@ -385,7 +392,7 @@ internal class KellvynNeuralChatRuntime(
 
     private companion object {
         const val DEFAULT_MAX_NEW_TOKENS = 96
-        const val MAX_GENERATION_TOKENS = 256
+        const val MAX_GENERATION_TOKENS = 1_024
         const val MAX_PROMPT_CHARS = 16_000
         const val MAX_TOKENIZER_WORK_BYTES = 40_000_000L
     }

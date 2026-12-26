@@ -132,8 +132,17 @@ class KellvynNeuralTrainingControllerTest {
         val source = (0 until 10).joinToString("\n", postfix = "\n") { jsonlRecord(it) }
         val result = KellvynNeuralTrainingController(store).trainAndInstallFromJsonl(
             input = ByteArrayInputStream(source.toByteArray(Charsets.UTF_8)),
-            expectedAudit = auditJsonl(source, smallTrainingConfig(), maxExamples = 50, minimumTrainExamples = 10, minimumValidationExamples = 5, minimumTestExamples = 5),
+            expectedAudit = auditJsonl(
+                source,
+                smallTrainingConfig(),
+                maxExamples = 50,
+                minimumTrainExamples = 10,
+                minimumValidationExamples = 5,
+                minimumTestExamples = 5,
+                samplingSeed = KellvynJsonlCorpusReader.FAMILY_SPLIT_SEED
+            ),
             config = smallTrainingConfig(),
+            samplingSeed = KellvynJsonlCorpusReader.FAMILY_SPLIT_SEED,
             maxExamples = 50,
             minimumTrainExamples = 10,
             minimumValidationExamples = 5,
@@ -249,23 +258,41 @@ class KellvynNeuralTrainingControllerTest {
         val source = (0 until 30).joinToString("\n", postfix = "\n") { jsonlRecord(it) }
         val result = KellvynNeuralTrainingController(store).trainAndInstallFromJsonl(
             input = ByteArrayInputStream(source.toByteArray(Charsets.UTF_8)),
-            expectedAudit = auditJsonl(source, smallTrainingConfig(), maxExamples = 50, minimumTrainExamples = 10, minimumValidationExamples = 1, minimumTestExamples = 1),
+            expectedAudit = auditJsonl(
+                source,
+                smallTrainingConfig(),
+                maxExamples = 50,
+                minimumTrainExamples = 10,
+                minimumValidationExamples = 1,
+                minimumTestExamples = 1,
+                samplingSeed = KellvynJsonlCorpusReader.FAMILY_SPLIT_SEED
+            ),
             config = smallTrainingConfig(),
             maxExamples = 50,
             minimumTrainExamples = 10,
             minimumValidationExamples = 1,
             minimumTestExamples = 1,
+            samplingSeed = KellvynJsonlCorpusReader.FAMILY_SPLIT_SEED,
             createdAtMillis = 1_800_000_940_000L
         )
 
-        assertTrue(result.audit.readyForTraining)
-        assertTrue(result.audit.selectedTrain >= 10)
-        assertTrue(result.audit.selectedValidation >= 1)
-        assertTrue(result.audit.selectedTest >= 1)
-        assertNotNull(result.training)
+        assertTrue(
+            "Preflight not ready: " + result.audit.reasons.joinToString(" ") +
+                "; train=${result.audit.selectedTrain}, " +
+                "validation=${result.audit.selectedValidation}, test=${result.audit.selectedTest}",
+            result.audit.readyForTraining
+        )
+        assertTrue("Insufficient selected TRAIN examples: ${result.audit.selectedTrain}", result.audit.selectedTrain >= 10)
+        assertTrue("Missing selected VALIDATION examples: ${result.audit.selectedValidation}", result.audit.selectedValidation >= 1)
+        assertTrue("Missing selected TEST examples: ${result.audit.selectedTest}", result.audit.selectedTest >= 1)
+        assertNotNull("Training phase returned no outcome after a ready preflight.", result.training)
         // The intentionally small context is rejected by the numeric gate; no checkpoint is installed.
-        assertFalse(result.training!!.installed)
-        assertFalse(store.exists())
+        assertFalse(
+            "The small-context candidate should be rejected: " +
+                result.training!!.qualityGate.reasons.joinToString(" "),
+            result.training!!.installed
+        )
+        assertFalse("A rejected checkpoint must not reach persistent storage.", store.exists())
     }
 
     private fun smallTrainingConfig() = KellvynMultiBlockTrainingConfig(
@@ -287,10 +314,12 @@ class KellvynNeuralTrainingControllerTest {
         maxExamples: Int,
         minimumTrainExamples: Int,
         minimumValidationExamples: Int,
-        minimumTestExamples: Int
+        minimumTestExamples: Int,
+        samplingSeed: Long = config.seed
     ) = KellvynNeuralTrainingController(store).auditJsonl(
         input = ByteArrayInputStream(source.toByteArray(Charsets.UTF_8)),
         config = config,
+        samplingSeed = samplingSeed,
         maxExamples = maxExamples,
         minimumTrainExamples = minimumTrainExamples,
         minimumValidationExamples = minimumValidationExamples,

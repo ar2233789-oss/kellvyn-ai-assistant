@@ -89,6 +89,134 @@ class KellvynMultiBlockTransformerTest {
     }
 
     @Test
+    fun oneCompletionEpochMatchesTheSinglePassOfTheReportedTrainingApi() {
+        val tokenizer = smallTokenizer()
+        val config = smallConfig(tokenizer, depth = 2)
+        val epochModel = KellvynMultiBlockTransformer.create(config)
+        val reportModel = KellvynMultiBlockTransformer.create(config)
+        val prompt = tokenizer.encode("Pergunta: responda B. Resposta:")
+        val completion = tokenizer.encode("B")
+
+        epochModel.trainCompletionEpoch(
+            promptTokenIds = prompt,
+            completionTokenIds = completion,
+            learningRate = 0.004f,
+            weightDecay = 0.0f
+        )
+        val report = reportModel.trainCompletion(
+            promptTokenIds = prompt,
+            completionTokenIds = completion,
+            epochs = 1,
+            learningRate = 0.004f,
+            weightDecay = 0.0f
+        )
+
+        assertEquals(completion.size.toLong(), epochModel.trainingSteps)
+        assertEquals(report.totalSteps, epochModel.trainingSteps)
+        assertEquals(reportModel.parameterFingerprint(), epochModel.parameterFingerprint())
+    }
+
+    @Test
+    fun teacherForcingBatchOfOneMatchesTheSingleSequenceAdamUpdate() {
+        val tokenizer = smallTokenizer()
+        val config = smallConfig(tokenizer, depth = 2)
+        val sequenceModel = KellvynMultiBlockTransformer.create(config)
+        val batchModel = KellvynMultiBlockTransformer.create(config)
+        val prompt = tokenizer.encode("Pergunta: responda B. Resposta:")
+        val completion = tokenizer.encode("B azul")
+
+        sequenceModel.trainCompletionSequenceEpoch(
+            promptTokenIds = prompt,
+            completionTokenIds = completion,
+            learningRate = 0.003f,
+            weightDecay = 0.01f
+        )
+        batchModel.trainCompletionSequenceBatch(
+            examples = listOf(prompt to completion),
+            learningRate = 0.003f,
+            weightDecay = 0.01f
+        )
+
+        assertEquals(1L, sequenceModel.trainingSteps)
+        assertEquals(sequenceModel.trainingSteps, batchModel.trainingSteps)
+        assertEquals(sequenceModel.parameterFingerprint(), batchModel.parameterFingerprint())
+    }
+
+    @Test
+    fun teacherForcingMiniBatchAveragesExamplesIntoOneOptimizerUpdate() {
+        val tokenizer = smallTokenizer()
+        val firstPrompt = tokenizer.encode("Pergunta: capital do Pará. Resposta:")
+        val firstAnswer = tokenizer.encode("Belém")
+        val secondPrompt = tokenizer.encode("Pergunta: capital do Brasil. Resposta:")
+        val secondAnswer = tokenizer.encode("Brasília")
+        val requiredContextLength = maxOf(
+            firstPrompt.size + firstAnswer.size - 1,
+            secondPrompt.size + secondAnswer.size - 1
+        )
+        val config = smallConfig(tokenizer, depth = 2).copy(
+            contextLength = maxOf(64, requiredContextLength)
+        )
+        val model = KellvynMultiBlockTransformer.create(config)
+        val initial = model.parameterFingerprint()
+
+        model.trainCompletionSequenceBatch(
+            examples = listOf(
+                firstPrompt to firstAnswer,
+                secondPrompt to secondAnswer
+            ),
+            learningRate = 0.003f,
+            weightDecay = 0.01f
+        )
+
+        assertEquals(1L, model.trainingSteps)
+        assertTrue(initial != model.parameterFingerprint())
+    }
+
+    @Test
+    fun causalMultiTokenLossMatchesTokenLossAndItsGradientsMatchFiniteDifferences() {
+        val tokenizer = smallTokenizer()
+        val model = KellvynMultiBlockTransformer.create(smallConfig(tokenizer, depth = 2))
+        val prompt = tokenizer.encode("Pergunta: diga B. Resposta:")
+        val completion = tokenizer.encode("B azul")
+        val context = prompt + completion.copyOfRange(0, completion.lastIndex)
+        val positions = IntArray(completion.size) { prompt.lastIndex + it }
+
+        val sequenceLoss = model.evaluateSequenceLoss(context, positions, completion)
+        val tokenLoss = model.evaluateCompletionLoss(prompt, completion)
+        assertEquals(tokenLoss, sequenceLoss, 1.0e-6)
+
+        val check = model.checkSequenceGradients(
+            contextTokenIds = context,
+            targetPositions = positions,
+            targetTokenIds = completion,
+            epsilon = 0.01,
+            maxCoordinatesPerGroup = 2
+        )
+        assertTrue(check.checkedParameters > 0)
+        assertTrue("sequence gradient error=${check.maxRelativeError}", check.maxRelativeError < 0.06)
+    }
+
+    @Test
+    fun causalSequenceEpochUsesOneAdamStepAndImprovesItsCompletionLoss() {
+        val tokenizer = smallTokenizer()
+        val model = KellvynMultiBlockTransformer.create(smallConfig(tokenizer, depth = 2))
+        val prompt = tokenizer.encode("Pergunta: diga B. Resposta:")
+        val completion = tokenizer.encode("B")
+        val before = model.evaluateCompletionLoss(prompt, completion)
+
+        model.trainCompletionSequenceEpoch(
+            promptTokenIds = prompt,
+            completionTokenIds = completion,
+            learningRate = 0.004f,
+            weightDecay = 0.0f
+        )
+
+        val after = model.evaluateCompletionLoss(prompt, completion)
+        assertEquals(1L, model.trainingSteps)
+        assertTrue("sequence loss did not decrease: $before -> $after", after.isFinite() && after < before)
+    }
+
+    @Test
     fun twoBlockTrainingReducesCompletionLossAndUpdatesBothBlocks() {
         val tokenizer = smallTokenizer()
         val model = KellvynMultiBlockTransformer.create(smallConfig(tokenizer, depth = 2))
@@ -415,6 +543,82 @@ class KellvynMultiBlockTransformerTest {
 
         val actual = model.generate(prefix, maxNewTokens = 24)
         assertArrayEquals(expected.toIntArray(), actual)
+    }
+
+    @Test
+    fun scheduledSamplingIsDeterministicAndChangesTheTrainingPrefix() {
+        val tokenizer = smallTokenizer()
+        val config = smallConfig(tokenizer, depth = 2).copy(contextLength = 64)
+        val promptA = tokenizer.encode("Pergunta: responda B. Resposta:")
+        val promptB = tokenizer.encode("Pergunta: diga a resposta. Resposta:")
+        val completion = tokenizer.encode("A resposta é B!") +
+            intArrayOf(requireNotNull(tokenizer.endOfSequenceTokenId))
+        val examples = listOf(promptA to completion, promptB to completion)
+
+        fun trained(probability: Float, seed: Long): KellvynMultiBlockTransformer {
+            val model = KellvynMultiBlockTransformer.create(config)
+            model.trainCompletionSequenceBatch(
+                examples = examples,
+                learningRate = 0.001f,
+                weightDecay = 0.0f,
+                scheduledSamplingProbability = probability,
+                samplingSeed = seed
+            )
+            return model
+        }
+
+        val teacherA = trained(0.0f, 991L)
+        val teacherB = trained(0.0f, 991L)
+        assertEquals(teacherA.parameterFingerprint(), teacherB.parameterFingerprint())
+
+        val sampledA = trained(0.5f, 991L)
+        val sampledB = trained(0.5f, 991L)
+        assertEquals(sampledA.parameterFingerprint(), sampledB.parameterFingerprint())
+        assertNotEquals(teacherA.parameterFingerprint(), sampledA.parameterFingerprint())
+        assertEquals(1L, sampledA.trainingSteps)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun scheduledSamplingRejectsProbabilitiesAboveItsSafetyBound() {
+        val tokenizer = smallTokenizer()
+        val model = KellvynMultiBlockTransformer.create(smallConfig(tokenizer))
+        val prompt = tokenizer.encode("Pergunta: responda B. Resposta:")
+        val completion = tokenizer.encode("B!") +
+            intArrayOf(requireNotNull(tokenizer.endOfSequenceTokenId))
+        model.trainCompletionSequenceBatch(
+            examples = listOf(prompt to completion),
+            scheduledSamplingProbability = 0.75f
+        )
+    }
+
+
+    @Test
+    fun scheduledSamplingIsDeterministicInTheRollingContextPath() {
+        val tokenizer = smallTokenizer()
+        val config = smallConfig(tokenizer, depth = 2)
+        val prompt = tokenizer.encode("Oi")
+        val completion = tokenizer.encode("Kellvyn aprende com atenção causal. ".repeat(20))
+        assertTrue(prompt.size + completion.size - 1 > config.contextLength)
+
+        fun trained(probability: Float, seed: Long): KellvynMultiBlockTransformer {
+            val model = KellvynMultiBlockTransformer.create(config)
+            model.trainCompletionSequenceEpoch(
+                promptTokenIds = prompt,
+                completionTokenIds = completion,
+                learningRate = 0.001f,
+                weightDecay = 0.0f,
+                scheduledSamplingProbability = probability,
+                samplingSeed = seed
+            )
+            return model
+        }
+
+        val teacherForced = trained(0.0f, 314L)
+        val sampledA = trained(0.35f, 314L)
+        val sampledB = trained(0.35f, 314L)
+        assertEquals(completion.size.toLong(), sampledA.trainingSteps)
+        assertEquals(sampledA.parameterFingerprint(), sampledB.parameterFingerprint())
+        assertNotEquals(teacherForced.parameterFingerprint(), sampledA.parameterFingerprint())
     }
 
 

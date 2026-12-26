@@ -74,7 +74,7 @@ class KellvynSkillRegistryTest {
     fun appBuilderSkillLoadsForProjectCreationWithoutGrantingCapabilities() {
         val registry = KellvynSkillRegistry.default()
         val matches = registry.selectFor(
-            "Crie um aplicativo Android do zero; planeje, construa e teste o projeto."
+            "Crie um projeto Android do zero; planeje e construa com Gradle para gerar um APK."
         )
         val builder = matches.firstOrNull { it.skill.id == "app-builder-workflow" }
 

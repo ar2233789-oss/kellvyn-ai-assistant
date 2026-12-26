@@ -41,6 +41,11 @@ internal object KellvynMultiBlockTrainingQualityGate {
         if (!heldOut.isFinite() || heldOut <= 0.0) {
             reasons += "A loss do conjunto de teste não é positiva e finita."
         }
+        if (!manifest.testEvaluationComplete ||
+            manifest.completedEpochs != manifest.epochsPerExample
+        ) {
+            reasons += "O treino ou a avaliação final do conjunto TEST ainda não foram concluídos."
+        }
         if (manifest.contextLength < MIN_PROTOCOL_CONTEXT) {
             reasons += "A janela do KN-004 é pequena demais para o benchmark de protocolo."
         }
@@ -81,10 +86,10 @@ internal object KellvynMultiBlockTrainingQualityGate {
         if (!baseline.isFinite() || validation >= baseline * MAX_BASELINE_FRACTION) {
             reasons += "A loss de validação continua próxima demais da previsão aleatória uniforme."
         }
-        if (gap > maximumGeneralizationGap) {
+        if (manifest.testEvaluationComplete && gap > maximumGeneralizationGap) {
             reasons += "A diferença entre validação e teste sugere generalização insuficiente."
         }
-        if (heldOut > baseline * MAX_BASELINE_FRACTION) {
+        if (manifest.testEvaluationComplete && heldOut > baseline * MAX_BASELINE_FRACTION) {
             reasons += "A loss no conjunto de teste ainda está próxima demais da previsão aleatória."
         }
 

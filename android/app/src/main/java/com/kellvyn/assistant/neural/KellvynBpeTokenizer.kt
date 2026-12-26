@@ -126,13 +126,13 @@ internal class KellvynBpeTokenizer private constructor(
         private const val CHECKPOINT_VERSION = 2
         private const val CHECKSUM_BYTES = 32
         private const val MAX_MERGES = 4096
-        private const val MAX_CORPUS_BYTES = 1_000_000
+        private const val MAX_CORPUS_BYTES = 4_000_000
         private const val MAX_ENCODE_BYTES = 65_536
         private const val MAX_DECODE_BYTES = 1_000_000
         private const val MAX_TOKEN_BYTES = 16_384
         private const val MAX_TOKEN_TABLE_BYTES = 8 * 1024 * 1024
         private const val MAX_DECODE_TOKENS = 1_000_000
-        private const val MAX_TRAINING_WORK = 40_000_000L
+        private const val MAX_TRAINING_WORK = 160_000_000L
         private const val MAX_CHECKPOINT_BYTES = 64 * 1024
 
         /**

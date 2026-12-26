@@ -1,4 +1,8 @@
 name: Poco F6 virtual comparison lab
+
+concurrency:
+  group: kn004-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 # Build, exercise, and compare the existing web layout and native Android screen without editing either UI.
 
 on:
@@ -322,6 +326,30 @@ jobs:
           set_avd_prop hw.gpu.enabled yes
           set_avd_prop hw.gpu.mode swiftshader_indirect
           set_avd_prop disk.dataPartition.size 4096M
+      - name: Generate approved intent checkpoint and accepted smoke prompt
+        shell: bash
+        run: |
+          set -euo pipefail
+          CORPUS="$GITHUB_WORKSPACE/tools/kn-lab/kn_seed_pt_v1.jsonl"
+          HEAD_ASSET="$GITHUB_WORKSPACE/android/app/src/main/assets/kn004/intent.head"
+          SMOKE_FILE="$GITHUB_WORKSPACE/out/intent-smoke.txt"
+          python3 tools/kn-lab/gen_corpus.py "$CORPUS"
+          mkdir -p "$(dirname "$HEAD_ASSET")" "$GITHUB_WORKSPACE/out"
+          export KN004_CORPUS_PATH="$CORPUS"
+          export KN004_INTENT_HEAD_OUTPUT_PATH="$HEAD_ASSET"
+          export KN004_INTENT_HEAD_SMOKE_PATH="$SMOKE_FILE"
+          (
+            cd android
+            gradle -Pandroid.useAndroidX=true :app:testDebugUnitTest \
+              --tests "com.kellvyn.assistant.neural.KellvynCharacterIntentHeadTest.localHeadIsTrainedOnlyFromTrainAndClassifiesHeldOutIntentFamilies" \
+              --no-daemon --stacktrace
+          )
+          test -s "$HEAD_ASSET"
+          test -s "$SMOKE_FILE"
+          sha256sum "$HEAD_ASSET"
+          echo "Checkpoint offline: $(stat -c '%s' "$HEAD_ASSET") bytes"
+          echo "Pergunta-smoke: $(head -n 1 "$SMOKE_FILE")"
+
       - name: Compile unit tests and native APK
         working-directory: android
         run: gradle testDebugUnitTest assembleDebug --no-daemon --stacktrace
@@ -431,6 +459,129 @@ jobs:
           adb shell screencap -p /sdcard/native-screen.png
           adb pull /sdcard/native-screen.png out/native-screen.png >/dev/null
           grep -q "Kellvyn Assistente" out/native-ui.xml
+          # Send one VALIDATION question that the approved Kotlin head accepted and verify
+          # the actual native chat returns the calibrated expected answer.
+          SMOKE_PROMPT="$(sed -n '1p' out/intent-smoke.txt)"
+          SMOKE_EXPECTED="$(sed -n '2p' out/intent-smoke.txt)"
+          test -n "$SMOKE_PROMPT" && test -n "$SMOKE_EXPECTED"
+          COMPOSER_BOUNDS="$(python3 - out/native-ui.xml <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          for node in root.iter("node"):
+              if node.attrib.get("class") == "android.widget.EditText" and node.attrib.get("text") == "Pergunte qualquer coisa...":
+                  b = node.attrib.get("bounds", "").replace("][", ",").strip("[]").split(",")
+                  if len(b) == 4 and all(v.isdigit() for v in b):
+                      x1,y1,x2,y2 = map(int,b)
+                      print((x1+x2)//2, (y1+y2)//2)
+                  break
+          PY
+          )"
+          test -n "$COMPOSER_BOUNDS"
+          read -r COMPOSER_X COMPOSER_Y <<< "$COMPOSER_BOUNDS"
+          ENCODED_PROMPT="$(printf '%s' "$SMOKE_PROMPT" | sed 's/ /%s/g')"
+          # Focus the editor and prove that Android accepted the text before sending.
+          FOCUSED=0
+          for attempt in $(seq 1 8); do
+            adb shell input tap "$COMPOSER_X" "$COMPOSER_Y"
+            sleep 1
+            adb shell uiautomator dump /sdcard/native-focus.xml >/dev/null 2>&1 || true
+            adb pull /sdcard/native-focus.xml out/native-focus.xml >/dev/null 2>&1 || true
+            if python3 - out/native-focus.xml <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          try:
+              root = ET.parse(sys.argv[1]).getroot()
+          except Exception:
+              raise SystemExit(1)
+          raise SystemExit(0 if any(
+              n.attrib.get("class") == "android.widget.EditText" and n.attrib.get("focused") == "true"
+              for n in root.iter("node")
+          ) else 1)
+          PY
+            then
+              FOCUSED=1
+              break
+            fi
+          done
+          if [ "$FOCUSED" != "1" ]; then
+            echo "ADB could not focus the native message editor."
+            cat out/native-focus.xml || true
+            exit 1
+          fi
+          adb shell input text "$ENCODED_PROMPT"
+          sleep 1
+          adb shell uiautomator dump /sdcard/native-compose.xml >/dev/null 2>&1 || true
+          adb pull /sdcard/native-compose.xml out/native-compose.xml >/dev/null 2>&1 || true
+          # Never continue with an empty or partially entered prompt.
+          if ! python3 - out/native-compose.xml "$SMOKE_PROMPT" <<'PY'
+          import re, sys, unicodedata, xml.etree.ElementTree as ET
+          def norm(value):
+              value = unicodedata.normalize("NFKD", value.lower())
+              value = "".join(ch for ch in value if not unicodedata.combining(ch))
+              return re.sub(r"[^a-z0-9]+", " ", value).strip()
+          try:
+              root = ET.parse(sys.argv[1]).getroot()
+          except Exception:
+              raise SystemExit(1)
+          expected = norm(sys.argv[2])
+          actual = [norm(n.attrib.get("text", "")) for n in root.iter("node")]
+          raise SystemExit(0 if expected and any(expected in item for item in actual) else 1)
+          PY
+          then
+            echo "The native editor did not retain the full smoke prompt after ADB input."
+            cat out/native-compose.xml || true
+            exit 1
+          fi
+          # The soft keyboard resizes the composer row; read the Send bounds now.
+          SEND_BOUNDS="$(python3 - out/native-compose.xml <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          for node in root.iter("node"):
+              if node.attrib.get("content-desc") == "Enviar mensagem":
+                  b = node.attrib.get("bounds", "").replace("][", ",").strip("[]").split(",")
+                  if len(b) == 4 and all(v.isdigit() for v in b):
+                      x1,y1,x2,y2 = map(int,b)
+                      print((x1+x2)//2, (y1+y2)//2)
+                  break
+          PY
+          )"
+          if [ -z "$SEND_BOUNDS" ]; then
+            echo "Could not find the Send button after the soft keyboard resized the native UI."
+            cat out/native-compose.xml || true
+            exit 1
+          fi
+          read -r SEND_X SEND_Y <<< "$SEND_BOUNDS"
+          adb shell input tap "$SEND_X" "$SEND_Y"
+          RESPONSE_READY=0
+          for attempt in $(seq 1 30); do
+            adb shell uiautomator dump /sdcard/native-smoke.xml >/dev/null 2>&1 || true
+            adb pull /sdcard/native-smoke.xml out/native-smoke.xml >/dev/null 2>&1 || true
+            if python3 - out/native-smoke.xml "$SMOKE_EXPECTED" <<'PY'
+          import re, sys, unicodedata, xml.etree.ElementTree as ET
+          def norm(value):
+              value = unicodedata.normalize("NFKD", value.lower())
+              value = "".join(ch for ch in value if not unicodedata.combining(ch))
+              return re.sub(r"[^a-z0-9]+", " ", value).strip()
+          try:
+              root = ET.parse(sys.argv[1]).getroot()
+          except Exception:
+              raise SystemExit(1)
+          expected = norm(sys.argv[2])
+          actual = [norm(node.attrib.get("text", "")) for node in root.iter("node")]
+          raise SystemExit(0 if expected and any(expected in item for item in actual) else 1)
+          PY
+            then
+              RESPONSE_READY=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$RESPONSE_READY" != "1" ]; then
+            echo "The bundled KN-004 intent head did not return the expected native UI answer."
+            cat out/native-smoke.xml || true
+            exit 1
+          fi
+          printf 'PASS\nquestion=%s\nexpected=%s\n' "$SMOKE_PROMPT" "$SMOKE_EXPECTED" > out/intent-smoke-result.txt
+
           SETTINGS_TAP="$(python3 - out/native-ui.xml <<'PY'
           import sys, xml.etree.ElementTree as ET
           root = ET.parse(sys.argv[1]).getroot()
@@ -575,7 +726,14 @@ jobs:
           nodes = [n for n in root.iter("node") if n.attrib.get(attr, "").strip().casefold() == expected
                    and n.attrib.get("clickable") == "true" and n.attrib.get("enabled", "true") == "true"]
           if not nodes:
-              print(f"Missing tappable control {mode}={value}", file=sys.stderr)
+              # Android PopupMenu and DocumentsUI sometimes expose the label as a non-clickable
+              # TextView inside a clickable row (or omit the row's clickability entirely).
+              # Tap the center of the exact visible label as a safe, deterministic fallback.
+              nodes = [n for n in root.iter("node") if n.attrib.get(attr, "").strip().casefold() == expected
+                       and n.attrib.get("enabled", "true") == "true"
+                       and n.attrib.get("bounds", "").startswith("[")]
+          if not nodes:
+              print(f"Missing visible control {mode}={value}", file=sys.stderr)
               sys.exit(2)
           bounds = nodes[0].attrib.get("bounds", "").replace("][", ",").strip("[]").split(",")
           if len(bounds) != 4: sys.exit(3)
@@ -604,7 +762,7 @@ jobs:
           }
           read_effect_pref() {
             adb shell run-as com.kellvyn.assistant cat shared_prefs/kellvyn_native.xml > out/native-prefs.xml
-            grep -o 'name="visual_effects">[^<]*' out/native-prefs.xml | sed 's/.*>//'
+            grep -o 'name="visual_effects">[^<]*' out/native-prefs.xml | sed 's/.*>//; s/&quot;/"/g'
           }
 
           # The previous step captured settings and scrolled its content; close that sheet before checking main-screen buttons.
@@ -625,6 +783,8 @@ jobs:
           # The plus menu must expose file selection, plugins and the web-access control.
           tap_desc "Anexos e Web"
           assert_text "Imagem ou arquivo"
+          # Training uses the explicit chat command with a selected .jsonl file; it is
+          # deliberately not a separate popup-menu entry, so the locked UI remains unchanged.
           assert_text "Plugins"
           assert_text "Acesso à Web"
           WEB_BEFORE="$(read_web_pref)"
@@ -679,6 +839,18 @@ jobs:
           sleep 1
           dump_current_ui
           assert_text "Kellvyn Assistente"
+
+          # Rain must animate, not merely persist a preference. Capture two frames with
+          # the rain-only selection restored; a frame loop that stalled after layout fails.
+          adb shell screencap -p /sdcard/rain-frame-a.png
+          sleep 0.8
+          adb shell screencap -p /sdcard/rain-frame-b.png
+          adb pull /sdcard/rain-frame-a.png out/rain-frame-a.png >/dev/null
+          adb pull /sdcard/rain-frame-b.png out/rain-frame-b.png >/dev/null
+          if cmp -s out/rain-frame-a.png out/rain-frame-b.png; then
+            echo "Rain effect did not animate between native frames."
+            exit 1
+          fi
 
           # Exercise the Android HOME action last: it intentionally leaves Kellvyn and invokes the launcher.
           tap_desc "Apps"

@@ -38,6 +38,28 @@ class KellvynNeuralBehaviorBenchmarkTest {
     }
 
     @Test
+    fun unicodeAndPunctuationNormalizationRetainsTheActualWords() {
+        val source = examples(20).map { it.copy(completion = "Olá, Kellvyn!") }
+        val punctuationOnlyDifference = KellvynNeuralBehaviorBenchmark.evaluate(
+            modelFingerprint = FINGERPRINT,
+            examples = source
+        ) { "Olá Kellvyn." }
+
+        assertTrue(punctuationOnlyDifference.eligibleForIntegrationReview)
+        assertEquals(1.0, punctuationOnlyDifference.exactMatchRate, 0.0)
+        assertEquals(1.0, punctuationOnlyDifference.meanTokenF1, 0.0)
+
+        val unrelated = KellvynNeuralBehaviorBenchmark.evaluate(
+            modelFingerprint = FINGERPRINT,
+            examples = source
+        ) { "Bom dia." }
+
+        assertFalse(unrelated.eligibleForIntegrationReview)
+        assertEquals(0.0, unrelated.exactMatchRate, 0.0)
+        assertEquals(0.0, unrelated.meanTokenF1, 0.0)
+    }
+
+    @Test
     fun unrelatedResponsesFailBehaviorThresholds() {
         val report = KellvynNeuralBehaviorBenchmark.evaluate(
             modelFingerprint = FINGERPRINT,

@@ -21,9 +21,6 @@ import android.provider.OpenableColumns;
 import android.speech.RecognizerIntent;
 import android.speech.tts.TextToSpeech;
 import android.text.InputType;
-import android.text.Spannable;
-import android.text.SpannableString;
-import android.text.style.ForegroundColorSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
@@ -84,7 +81,7 @@ public class MainActivity extends Activity {
     private String pendingDownloadText = "";
     private LocalBrain brain;
     private boolean waitingForReply = false;
-    private String engineLabel = "INFERÊNCIA PRÓPRIA PENDENTE";
+    private String engineLabel = "MOTOR LOCAL PENDENTE";
     private int accent = EMERALD;
 
     @Override public void onCreate(Bundle state) {
@@ -122,24 +119,23 @@ public class MainActivity extends Activity {
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(12), dp(5), dp(12), dp(5));
+        header.setPadding(dp(10), dp(7), dp(9), dp(7));
         header.setBackgroundColor(0xEE0B1211);
-        // 46dp header + 1dp divider reproduces the web reference's 47dp header.
-        shell.addView(header, new LinearLayout.LayoutParams(-1, dp(46)));
+        shell.addView(header, new LinearLayout.LayoutParams(-1, dp(66)));
 
-        View menu = new LucideIconView("menu", "Histórico");
-        header.addView(menu, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        TextView menu = iconButton("☰", "Histórico");
+        header.addView(menu, new LinearLayout.LayoutParams(dp(38), dp(44)));
         menu.setOnClickListener(v -> showHistory());
         LinearLayout brand = new LinearLayout(this);
         brand.setOrientation(LinearLayout.VERTICAL);
         brand.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams brandLp = new LinearLayout.LayoutParams(0, -2, 1);
-        brandLp.leftMargin = dp(12);
+        brandLp.leftMargin = dp(5);
         header.addView(brand, brandLp);
         brand.addView(text("Kellvyn Assistente", 18, accent, false));
         status = null;
-        View settings = new LucideIconView("more-vertical", "Configurações");
-        header.addView(settings, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        TextView settings = iconButton("⋮", "Configurações");
+        header.addView(settings, new LinearLayout.LayoutParams(dp(34), dp(44)));
         settings.setOnClickListener(v -> showSettingsPanel());
 
         View divider = new View(this);
@@ -149,7 +145,7 @@ public class MainActivity extends Activity {
         chatScroll = new ScrollView(this);
         chatScroll.setFillViewport(true);
         chatScroll.setClipToPadding(false);
-        chatScroll.setPadding(dp(12), dp(14), dp(12), dp(14));
+        chatScroll.setPadding(dp(13), dp(14), dp(13), dp(14));
         shell.addView(chatScroll, new LinearLayout.LayoutParams(-1, 0, 1));
         messages = new LinearLayout(this);
         messages.setOrientation(LinearLayout.VERTICAL);
@@ -157,23 +153,20 @@ public class MainActivity extends Activity {
 
         LinearLayout composerPanel = new LinearLayout(this);
         composerPanel.setOrientation(LinearLayout.VERTICAL);
-        // The reference draws one rounded border around both the prompt and the action row.
-        composerPanel.setPadding(dp(8), dp(8), dp(8), dp(8));
-        composerPanel.setBackground(roundRect(uiPanelAltColor(), dp(18), 0x8845A989, dp(1)));
-        LinearLayout.LayoutParams composerPanelLp = new LinearLayout.LayoutParams(-1, -2);
-        composerPanelLp.setMargins(dp(12), dp(4), dp(12), dp(12));
-        shell.addView(composerPanel, composerPanelLp);
+        composerPanel.setPadding(dp(12), dp(9), dp(12), dp(10));
+        composerPanel.setBackgroundColor(0xF20A1110);
+        shell.addView(composerPanel, new LinearLayout.LayoutParams(-1, -2));
 
         LinearLayout entry = new LinearLayout(this);
         entry.setGravity(Gravity.CENTER_VERTICAL);
-        entry.setBackgroundColor(Color.TRANSPARENT);
+        entry.setBackground(roundRect(uiPanelAltColor(), dp(15), 0x8845A989, dp(1)));
         composerPanel.addView(entry, new LinearLayout.LayoutParams(-1, -2));
 
         composer = new EditText(this);
         composer.setHint("Pergunte qualquer coisa...");
         composer.setHintTextColor(uiMutedColor());
         composer.setTextColor(uiTextColor());
-        composer.setTextSize(15);
+        composer.setTextSize(14);
         composer.setSingleLine(false);
         composer.setMinLines(1);
         composer.setMaxLines(4);
@@ -187,31 +180,23 @@ public class MainActivity extends Activity {
         controls.setPadding(0, dp(4), 0, 0);
         composerPanel.addView(controls, new LinearLayout.LayoutParams(-1, dp(42)));
 
-        View plus = new LucideIconView("plus", "Anexos e Web");
-        controls.addView(plus, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        TextView plus = iconButton("+", "Anexos e Web");
+        plus.setTextSize(25);
+        controls.addView(plus, new LinearLayout.LayoutParams(dp(38), dp(38)));
         plus.setOnClickListener(v -> showPlusMenu(v));
 
-        footerStatus = text("●  Kellvyn  ⌄", 12, uiTextColor(), false);
-        SpannableString compactLabel = new SpannableString("●  Kellvyn  ⌄");
-        compactLabel.setSpan(new ForegroundColorSpan(accent), 0, 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-        footerStatus.setText(compactLabel);
+        footerStatus = text("Kellvyn · MOTOR LOCAL PENDENTE", 10, uiMutedColor(), false);
         footerStatus.setSingleLine(true);
-        footerStatus.setIncludeFontPadding(false);
-        footerStatus.setGravity(Gravity.CENTER);
-        footerStatus.setPadding(dp(10), 0, dp(10), 0);
-        footerStatus.setBackground(roundRect(uiPanelAltColor(), dp(12), 0x8845A989, dp(1)));
-        controls.addView(footerStatus, new LinearLayout.LayoutParams(-2, dp(34)));
+        footerStatus.setGravity(Gravity.CENTER_VERTICAL);
+        controls.addView(footerStatus, new LinearLayout.LayoutParams(0, dp(34), 1));
 
-        View spacer = new View(this);
-        controls.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
-
-        View mic = new LucideIconView("mic", "Ditado por voz");
-        controls.addView(mic, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        TextView mic = iconButton("♩", "Ditado por voz");
+        controls.addView(mic, new LinearLayout.LayoutParams(dp(38), dp(38)));
         mic.setOnClickListener(v -> startSpeech());
 
-        View send = new LucideIconView("send", "Enviar mensagem");
-        send.setBackground(roundRect(0x00000000, dp(18), 0x8845A989, dp(1)));
-        controls.addView(send, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        TextView send = iconButton("↑", "Enviar mensagem");
+        send.setTextSize(23);
+        controls.addView(send, new LinearLayout.LayoutParams(dp(38), dp(38)));
         send.setOnClickListener(v -> sendMessage());
 
         View navDivider = new View(this);
@@ -221,8 +206,7 @@ public class MainActivity extends Activity {
         bottomNav.setGravity(Gravity.CENTER_VERTICAL);
         bottomNav.setBackgroundColor(0xF20A1110);
         bottomNav.setPadding(dp(2), dp(3), dp(2), dp(4));
-        // 67dp navigation + the divider matches the measured 67.5dp web navigation bar.
-        shell.addView(bottomNav, new LinearLayout.LayoutParams(-1, dp(67)));
+        shell.addView(bottomNav, new LinearLayout.LayoutParams(-1, dp(58)));
         addNavItem(bottomNav, "✦", "AI", () -> { composer.requestFocus(); });
         addNavItem(bottomNav, "⌕", "Navegador", this::askWebAddress);
         addNavItem(bottomNav, "</>", "Editor", this::showEditor);
@@ -262,153 +246,16 @@ public class MainActivity extends Activity {
         return t;
     }
 
-    /** Crisp outline icons matching the Lucide set used by the web reference. */
-    private final class LucideIconView extends View {
-        private final String iconName;
-        private final Paint iconPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path iconPath = new Path();
-
-        LucideIconView(String iconName, String description) {
-            super(MainActivity.this);
-            this.iconName = iconName;
-            if (description != null) setContentDescription(description);
-            else setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            setLayerType(View.LAYER_TYPE_SOFTWARE, null);
-            setOnTouchListener((v, event) -> {
-                if (event.getAction() == android.view.MotionEvent.ACTION_DOWN) v.setAlpha(0.68f);
-                if (event.getAction() == android.view.MotionEvent.ACTION_UP
-                        || event.getAction() == android.view.MotionEvent.ACTION_CANCEL) v.setAlpha(1f);
-                return false;
-            });
-        }
-
-        @Override protected void onDraw(Canvas canvas) {
-            super.onDraw(canvas);
-            float size = dp(22);
-            canvas.save();
-            canvas.translate((getWidth() - size) / 2f, (getHeight() - size) / 2f);
-            canvas.scale(size / 24f, size / 24f);
-            iconPaint.reset();
-            iconPaint.setAntiAlias(true);
-            iconPaint.setColor(accent);
-            iconPaint.setStrokeWidth(1.9f);
-            iconPaint.setStyle(Paint.Style.STROKE);
-            iconPaint.setStrokeCap(Paint.Cap.ROUND);
-            iconPaint.setStrokeJoin(Paint.Join.ROUND);
-            if ("AI".equals(iconName)) iconPaint.setShadowLayer(1.0f, 0, 0, 0x9938E6BC);
-
-            switch (iconName) {
-                case "AI":
-                    iconPath.reset();
-                    iconPath.moveTo(10.0f, 2.5f);
-                    iconPath.lineTo(12.0f, 8.5f);
-                    iconPath.lineTo(18.0f, 10.5f);
-                    iconPath.lineTo(12.0f, 12.5f);
-                    iconPath.lineTo(10.0f, 18.5f);
-                    iconPath.lineTo(8.0f, 12.5f);
-                    iconPath.lineTo(2.0f, 10.5f);
-                    iconPath.lineTo(8.0f, 8.5f);
-                    iconPath.close();
-                    canvas.drawPath(iconPath, iconPaint);
-                    iconPath.reset();
-                    iconPath.moveTo(19.0f, 14.5f);
-                    iconPath.lineTo(20.0f, 17.0f);
-                    iconPath.lineTo(22.5f, 18.0f);
-                    iconPath.lineTo(20.0f, 19.0f);
-                    iconPath.lineTo(19.0f, 21.5f);
-                    iconPath.lineTo(18.0f, 19.0f);
-                    iconPath.lineTo(15.5f, 18.0f);
-                    iconPath.lineTo(18.0f, 17.0f);
-                    iconPath.close();
-                    canvas.drawPath(iconPath, iconPaint);
-                    break;
-                case "Navegador":
-                    canvas.drawCircle(12, 12, 9.2f, iconPaint);
-                    canvas.drawOval(7.4f, 2.8f, 16.6f, 21.2f, iconPaint);
-                    iconPath.reset();
-                    iconPath.moveTo(3.2f, 8.0f); iconPath.quadTo(12, 11.5f, 20.8f, 8.0f);
-                    iconPath.moveTo(3.2f, 16.0f); iconPath.quadTo(12, 12.5f, 20.8f, 16.0f);
-                    canvas.drawPath(iconPath, iconPaint);
-                    break;
-                case "Editor":
-                    iconPath.reset();
-                    iconPath.moveTo(8, 6); iconPath.lineTo(2.5f, 12); iconPath.lineTo(8, 18);
-                    iconPath.moveTo(16, 6); iconPath.lineTo(21.5f, 12); iconPath.lineTo(16, 18);
-                    iconPath.moveTo(14.2f, 4); iconPath.lineTo(9.8f, 20);
-                    canvas.drawPath(iconPath, iconPaint);
-                    break;
-                case "Terminal":
-                    canvas.drawRoundRect(3, 4, 21, 20, 2.8f, 2.8f, iconPaint);
-                    iconPath.reset();
-                    iconPath.moveTo(7, 9); iconPath.lineTo(10, 12); iconPath.lineTo(7, 15);
-                    iconPath.moveTo(12.5f, 16); iconPath.lineTo(17, 16);
-                    canvas.drawPath(iconPath, iconPaint);
-                    break;
-                case "Bots":
-                    canvas.drawRoundRect(4, 7, 20, 21, 2.5f, 2.5f, iconPaint);
-                    iconPath.reset();
-                    iconPath.moveTo(12, 3); iconPath.lineTo(12, 7);
-                    iconPath.moveTo(2, 11); iconPath.lineTo(4, 11);
-                    iconPath.moveTo(20, 11); iconPath.lineTo(22, 11);
-                    canvas.drawPath(iconPath, iconPaint);
-                    iconPaint.setStyle(Paint.Style.FILL);
-                    canvas.drawCircle(12, 3, 1.4f, iconPaint);
-                    canvas.drawCircle(8.5f, 13, 1.2f, iconPaint);
-                    canvas.drawCircle(15.5f, 13, 1.2f, iconPaint);
-                    break;
-                case "Apps":
-                    canvas.drawRoundRect(3.5f, 3.5f, 10, 10, 1.2f, 1.2f, iconPaint);
-                    canvas.drawRoundRect(14, 3.5f, 20.5f, 10, 1.2f, 1.2f, iconPaint);
-                    canvas.drawRoundRect(3.5f, 14, 10, 20.5f, 1.2f, 1.2f, iconPaint);
-                    canvas.drawRoundRect(14, 14, 20.5f, 20.5f, 1.2f, 1.2f, iconPaint);
-                    break;
-                case "menu":
-                    canvas.drawLine(4, 6, 20, 6, iconPaint);
-                    canvas.drawLine(4, 12, 20, 12, iconPaint);
-                    canvas.drawLine(4, 18, 20, 18, iconPaint);
-                    break;
-                case "more-vertical":
-                    iconPaint.setStyle(Paint.Style.FILL);
-                    canvas.drawCircle(12, 5, 1.25f, iconPaint);
-                    canvas.drawCircle(12, 12, 1.25f, iconPaint);
-                    canvas.drawCircle(12, 19, 1.25f, iconPaint);
-                    break;
-                case "plus":
-                    canvas.drawLine(12, 5, 12, 19, iconPaint);
-                    canvas.drawLine(5, 12, 19, 12, iconPaint);
-                    break;
-                case "mic":
-                    canvas.drawRoundRect(9, 3, 15, 15, 3, 3, iconPaint);
-                    canvas.drawArc(5, 7, 19, 20, 0, 180, false, iconPaint);
-                    canvas.drawLine(12, 20, 12, 22, iconPaint);
-                    canvas.drawLine(8, 22, 16, 22, iconPaint);
-                    break;
-                case "send":
-                    canvas.drawCircle(12, 12, 10, iconPaint);
-                    iconPath.reset();
-                    iconPath.moveTo(12, 16); iconPath.lineTo(12, 8);
-                    iconPath.moveTo(8.8f, 11.2f); iconPath.lineTo(12, 8); iconPath.lineTo(15.2f, 11.2f);
-                    canvas.drawPath(iconPath, iconPaint);
-                    break;
-                default:
-                    canvas.drawCircle(12, 12, 8, iconPaint);
-                    break;
-            }
-            canvas.restore();
-        }
-    }
-
     private void showWelcome() {
         LinearLayout welcome = new LinearLayout(this);
         welcome.setOrientation(LinearLayout.VERTICAL);
         welcome.setGravity(Gravity.CENTER_HORIZONTAL);
         welcome.setPadding(dp(8), dp(72), dp(8), dp(24));
         welcome.addView(new KellvynLogoView(), new LinearLayout.LayoutParams(dp(56), dp(56)));
-        TextView sub = text("Converse com a Kellvyn IA ou peça para criar um aplicativo.", 15, uiMutedColor(), false);
+        TextView sub = text("Converse com a Kellvyn IA ou peça para criar um aplicativo.", 14, uiMutedColor(), false);
         sub.setGravity(Gravity.CENTER);
         sub.setLineSpacing(dp(2), 1f);
-        int welcomeWidth = (int) (getResources().getDisplayMetrics().widthPixels * 0.82f);
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(welcomeWidth, -2);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
         slp.topMargin = dp(12);
         welcome.addView(sub, slp);
         messages.addView(welcome, new LinearLayout.LayoutParams(-1, -2));
@@ -548,6 +395,16 @@ public class MainActivity extends Activity {
             prompt = promptWithProjectGuidelines(userText + "\n\nO arquivo anexado se chama " + fileName + ". Analise somente o conteúdo que o aplicativo conseguir extrair e enviar; se não recebeu o conteúdo real, diga isso claramente e não invente.");
         }
 
+        if (!brain.hasModel()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Preparar o cérebro local")
+                    .setMessage("Para ativar respostas reais no aparelho, é necessário baixar o modelo Gemma local (aproximadamente 2,01 GB). O download usa a conexão atual do celular e pode ser retomado se for interrompido. Depois de instalado, as respostas são processadas no aparelho, sem enviar suas mensagens a um serviço de IA na nuvem. Libere pelo menos 2,2 GB de espaço livre. Deseja baixar o modelo e enviar esta mensagem?")
+                    .setNegativeButton("Agora não", null)
+                    .setPositiveButton("Baixar e enviar", (dialog, which) ->
+                            startBrainRequest(displayText, prompt, fileUri, fileName))
+                    .show();
+            return;
+        }
         startBrainRequest(displayText, prompt, fileUri, fileName);
     }
 
@@ -567,15 +424,23 @@ public class MainActivity extends Activity {
         selectedAttachmentUri = null;
         saveTranscript();
 
-        activeReplyBubble = addMessageView(false, "Verificando disponibilidade da inferência própria…");
+        activeReplyBubble = addMessageView(false, "Preparando o cérebro local…");
         showThinkingIndicator();
-        engineLabel = "INFERÊNCIA PRÓPRIA PENDENTE";
+        engineLabel = "PREPARANDO MOTOR";
         updateStatus();
 
         brain.reply(effectivePrompt, attachmentUri, attachmentName, new LocalBrain.Listener() {
             @Override public void onStatus(String message) {
                 runOnUiThread(() -> {
-                    engineLabel = "INFERÊNCIA PRÓPRIA";
+                    if (message.startsWith("BAIXANDO MODELO LOCAL")) {
+                        engineLabel = "BAIXANDO MODELO";
+                    } else if (message.contains("MOTOR LOCAL GPU")) {
+                        engineLabel = "MOTOR LOCAL GPU";
+                    } else if (message.contains("MOTOR LOCAL CPU")) {
+                        engineLabel = "MOTOR LOCAL CPU";
+                    } else {
+                        engineLabel = "PREPARANDO MOTOR";
+                    }
                     updateStatus();
                     if (activeReplyBubble != null) activeReplyBubble.setText(message);
                 });
@@ -602,7 +467,7 @@ public class MainActivity extends Activity {
                     if (activeReplyBubble != null) activeReplyBubble.setText(finalAnswer);
                     transcript.add("S|" + finalAnswer);
                     saveTranscript();
-                    engineLabel = "INFERÊNCIA PRÓPRIA";
+                    engineLabel = "MOTOR LOCAL " + backend;
                     updateStatus();
                     activeReplyBubble = null;
                 });
@@ -906,10 +771,12 @@ public class MainActivity extends Activity {
         item.setContentDescription(label);
         item.setBackground(roundRect(0x00000000, dp(8), 0, 0));
 
-        View symbol = new LucideIconView(label, null);
+        TextView symbol = text(glyph, 21, accent, false);
+        symbol.setGravity(Gravity.CENTER);
+        symbol.setIncludeFontPadding(false);
         item.addView(symbol, new LinearLayout.LayoutParams(-1, dp(25)));
 
-        TextView caption = text(label, 12, "AI".equals(label) ? accent : uiMutedColor(), false);
+        TextView caption = text(label, 10, "AI".equals(label) ? accent : uiMutedColor(), false);
         caption.setGravity(Gravity.CENTER);
         caption.setIncludeFontPadding(false);
         item.addView(caption, new LinearLayout.LayoutParams(-1, dp(15)));
@@ -946,7 +813,7 @@ public class MainActivity extends Activity {
     private String botStatusText(String platform, boolean enabled, boolean tokenPresent) {
         String runtime = prefs.getString("bot_status_" + platform, "");
         if (!tokenPresent) return "Sem token. Configure pelo chat principal.";
-        if (!brain.hasModel()) return "A inferência neural própria ainda não está conectada.";
+        if (!brain.hasModel()) return "O cérebro local precisa ser preparado no chat principal.";
         if (!enabled) return "Desativado";
         if (runtime == null || runtime.isEmpty() || runtime.equals("Desativado")) return "Iniciando…";
         return runtime;
@@ -964,7 +831,7 @@ public class MainActivity extends Activity {
         TextView instructions = text(
                 "Configure os tokens pelo chat principal. Telegram: /bot telegram token SEU_TOKEN. " +
                 "Discord: /bot discord token SEU_TOKEN (ative Message Content Intent no portal do Discord). " +
-                "A inferência neural própria precisa estar conectada antes de ativar bots. O WhatsApp exige uma integração pública de webhook e permanece indisponível neste APK.",
+                "O modelo local precisa estar baixado antes de ativar um bot. O WhatsApp exige uma integração pública de webhook e permanece indisponível neste APK.",
                 12, uiMutedColor(), false);
         instructions.setLineSpacing(dp(3), 1f);
         layout.addView(instructions, new LinearLayout.LayoutParams(-1, -2));
@@ -1018,7 +885,7 @@ public class MainActivity extends Activity {
                 toggle.setOnCheckedChangeListener((button, checked) -> {
                     if (checked && !brain.hasModel()) {
                         toggle.setChecked(false);
-                        toast("A inferência neural própria ainda não está conectada; os bots permanecem desativados.");
+                        toast("Abra o chat principal, autorize e conclua o download do cérebro local antes de ativar bots.");
                         return;
                     }
                     if (checked && !BotTokenStore.hasToken(MainActivity.this, platform)) {
@@ -1275,9 +1142,7 @@ public class MainActivity extends Activity {
         // The Lovable section labels use the accent color without a heavy glow.
         heading.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT);
         LinearLayout.LayoutParams headingLp = new LinearLayout.LayoutParams(-1, -2);
-        // The web Category heading is followed by a 10px top-padded content row.
-        // Keep that breathing room on Android instead of compressing the settings cards.
-        headingLp.bottomMargin = dp(14);
+        headingLp.bottomMargin = dp(9);
         card.addView(heading, headingLp);
         return card;
     }
@@ -1387,8 +1252,7 @@ public class MainActivity extends Activity {
         LinearLayout button = new LinearLayout(this);
         button.setGravity(Gravity.CENTER_VERTICAL);
         int inputBorder = ((int) (0.35f * 255) << 24) | (accent & 0x00FFFFFF);
-        // The web buttons use p-2 plus their border; allow the Android row to match the same height.
-        button.setPadding(dp(8), dp(10), dp(8), dp(10));
+        button.setPadding(dp(8), dp(8), dp(8), dp(8));
         button.setBackground(roundRect(uiPanelAltColor(), dp(8), selected ? accent : inputBorder, dp(1)));
         button.setClickable(true);
         button.setFocusable(true);
@@ -1645,7 +1509,7 @@ public class MainActivity extends Activity {
 
         TextView presetsLabel = text("Temas prontos", 11, uiMutedColor(), false);
         LinearLayout.LayoutParams presetsLabelLp = new LinearLayout.LayoutParams(-1, -2);
-        presetsLabelLp.topMargin = dp(12);
+        presetsLabelLp.topMargin = dp(7);
         colors.addView(presetsLabel, presetsLabelLp);
         for (int i = 0; i < UI_PALETTES.length; i += 2) {
             LinearLayout paletteRow = new LinearLayout(this);
@@ -1735,9 +1599,7 @@ public class MainActivity extends Activity {
             WindowManager.LayoutParams params = window.getAttributes();
             params.gravity = Gravity.BOTTOM;
             params.width = -1;
-            // Pixel-aligned comparison at 1220x2712: 88% placed the sheet top 62px too high,
-            // while 85% put it 81px too low after the system-inset crop. Interpolated height: 86.7%.
-            params.height = (int) (getResources().getDisplayMetrics().heightPixels * 0.867f);
+            params.height = (int) (getResources().getDisplayMetrics().heightPixels * 0.88f);
             // Match the Lovable bottom sheet backdrop: stronger dim plus a small blur,
             // limited to the settings overlay so the underlying main-screen layout is untouched.
             params.dimAmount = 0.70f;
@@ -1852,8 +1714,9 @@ public class MainActivity extends Activity {
 
     private void updateStatus() {
         if (status != null) status.setText("KELLVYN IA  •  " + engineLabel);
-        // footerStatus intentionally stays the compact "Kellvyn" pill shown in the web reference.
-        // Engine readiness is conveyed in chat/status feedback, not by expanding the composer row.
+        if (footerStatus != null) {
+            footerStatus.setText("KELLVYN IA  ·  CONVERSA LOCAL  ·  " + engineLabel);
+        }
     }
 
     private void restoreTranscript() {
@@ -1984,11 +1847,9 @@ public class MainActivity extends Activity {
         private final Paint flashPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Handler h = new Handler();
         private final Runnable frame = this::invalidate;
-        // Match the web canvas density for a 444dp x 913dp Poco F6 viewport:
-        // about one streak per 6,000 square dp, capped here at the same mobile-scale count.
-        private final int count = 68;
+        private final int count = 64;
         private final int particleCount = 42;
-        private final float[] x = new float[count], y = new float[count], speed = new float[count], len = new float[count], opacity = new float[count];
+        private final float[] x = new float[count], y = new float[count], speed = new float[count], len = new float[count];
         private final float[] px = new float[particleCount], py = new float[particleCount];
         private final float[] pspeed = new float[particleCount], psize = new float[particleCount], prot = new float[particleCount], protSpeed = new float[particleCount];
         private final float[] boltX = new float[15], boltY = new float[15];
@@ -2015,11 +1876,8 @@ public class MainActivity extends Activity {
             for (int i=0;i<count;i++) {
                 x[i] = (float)Math.random()*Math.max(1,getWidth());
                 y[i] = (float)Math.random()*Math.max(1,getHeight());
-                // The web rain travels at roughly 140–520 CSS px/s, with 18–68px trails.
-                // Android dp values keep the same visual size on a high-density Poco display.
-                speed[i] = dp(6) + (float)Math.random()*dp(17);
-                len[i] = dp(18) + (float)Math.random()*dp(50);
-                opacity[i] = 0.15f + (float)Math.random()*0.40f;
+                speed[i] = dp(5) + (float)Math.random()*dp(10);
+                len[i] = dp(14) + (float)Math.random()*dp(36);
             }
             for (int i=0;i<particleCount;i++) {
                 px[i] = (float)Math.random()*Math.max(1,getWidth());
@@ -2033,19 +1891,10 @@ public class MainActivity extends Activity {
         }
 
         private void drawRain(Canvas c) {
-            p.setStrokeWidth(dp(1.25f));
+            p.setStrokeWidth(dp(1));
             for (int i=0;i<count;i++) {
-                // A three-step pale blue trail approximates DigitalRain's transparent-to-solid sprite.
-                // The previous fixed 11–23% alpha made most streaks almost invisible on the dark panel.
-                int alpha = Math.round(opacity[i] * 255f);
-                float mid = y[i] + len[i] * 0.34f;
-                float lower = y[i] + len[i] * 0.72f;
-                p.setColor(Color.argb(Math.round(alpha * 0.12f), 220, 235, 248));
-                c.drawLine(x[i], y[i], x[i] - dp(0.35f), mid, p);
-                p.setColor(Color.argb(Math.round(alpha * 0.45f), 220, 235, 248));
-                c.drawLine(x[i] - dp(0.35f), mid, x[i] - dp(0.70f), lower, p);
-                p.setColor(Color.argb(alpha, 220, 235, 248));
-                c.drawLine(x[i] - dp(0.70f), lower, x[i] - dp(1.0f), y[i] + len[i], p);
+                p.setColor(i%5==0 ? 0x3BDCEBF8 : 0x1DAAC6DC);
+                c.drawLine(x[i], y[i], x[i]-dp(1), y[i]+len[i], p);
                 if (running) {
                     y[i] += speed[i];
                     if (y[i] > getHeight()) {

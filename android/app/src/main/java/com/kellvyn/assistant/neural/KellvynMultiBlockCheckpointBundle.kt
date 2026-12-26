@@ -17,13 +17,13 @@ import java.security.MessageDigest
  */
 internal object KellvynMultiBlockCheckpointBundle {
     private const val MAGIC = 0x4B564D34 // "KVM4"
-    private const val VERSION = 1
+    private const val VERSION = 4
     private const val CHECKSUM_BYTES = 32
     private const val MAX_BUNDLE_BYTES = 136 * 1024 * 1024
     private const val MAX_MODEL_BYTES = 128 * 1024 * 1024
     private const val MAX_TOKENIZER_BYTES = 64 * 1024
     private const val MAX_MANIFEST_BYTES = 4 * 1024 * 1024
-    private const val MAX_ENTRIES = 1_000
+    private const val MAX_ENTRIES = 3_000
     private const val MAX_ID_BYTES = 80
     private const val MAX_LICENSE_BYTES = 120
     private const val MAX_REFERENCE_BYTES = 500
@@ -96,7 +96,8 @@ internal object KellvynMultiBlockCheckpointBundle {
 
         val data = DataInputStream(ByteArrayInputStream(bytes, 0, payloadSize))
         require(data.readInt() == MAGIC) { "O pacote não pertence ao KN-004." }
-        require(data.readInt() == VERSION) { "Versão do pacote KN-004 não suportada." }
+        val formatVersion = data.readInt()
+        require(formatVersion in 1..VERSION) { "Versão do pacote KN-004 não suportada." }
         val tokenizerRange = readBlobRange(data, payloadSize, MAX_TOKENIZER_BYTES, "tokenizer")
         val modelRange = readBlobRange(data, payloadSize, MAX_MODEL_BYTES, "modelo")
         val manifestRange = readBlobRange(data, payloadSize, MAX_MANIFEST_BYTES, "manifesto")
@@ -121,7 +122,7 @@ internal object KellvynMultiBlockCheckpointBundle {
             )
             KellvynMultiBlockTransformer.readCheckpointBytes(modelBytes)
         }
-        val manifest = decodeManifest(manifestBytes)
+        val manifest = decodeManifest(manifestBytes, formatVersion)
         val restored = KellvynRestoredMultiBlockBundle(tokenizer, model, manifest)
         validateBundleContract(
             KellvynMultiBlockTrainingResult(
@@ -166,6 +167,13 @@ internal object KellvynMultiBlockCheckpointBundle {
             data.writeDouble(manifest.heldOutTestLoss)
             data.writeLong(manifest.totalTrainingSteps)
             data.writeInt(manifest.vocabularySize)
+            data.writeInt(manifest.batchSize)
+            data.writeLong(manifest.shuffleSeed)
+            writeString(data, manifest.learningRateSchedule, 32)
+            data.writeFloat(manifest.scheduledSamplingStartEpochFraction)
+            data.writeFloat(manifest.scheduledSamplingMaxProbability)
+            data.writeInt(manifest.completedEpochs)
+            data.writeBoolean(manifest.testEvaluationComplete)
             data.writeInt(manifest.entries.size)
             manifest.entries.forEach { entry ->
                 writeString(data, entry.id, MAX_ID_BYTES)
@@ -180,7 +188,10 @@ internal object KellvynMultiBlockCheckpointBundle {
         return buffer.toByteArray()
     }
 
-    private fun decodeManifest(bytes: ByteArray): KellvynMultiBlockTrainingManifest {
+    private fun decodeManifest(
+        bytes: ByteArray,
+        formatVersion: Int
+    ): KellvynMultiBlockTrainingManifest {
         require(bytes.size in 1..MAX_MANIFEST_BYTES)
         val data = DataInputStream(ByteArrayInputStream(bytes))
         val createdAtMillis = data.readLong()
@@ -199,6 +210,13 @@ internal object KellvynMultiBlockCheckpointBundle {
         val testLoss = data.readDouble()
         val steps = data.readLong()
         val vocabularySize = data.readInt()
+        val batchSize = if (formatVersion >= 2) data.readInt() else 1
+        val shuffleSeed = if (formatVersion >= 2) data.readLong() else 0L
+        val learningRateSchedule = if (formatVersion >= 2) readString(data, 32) else "CONSTANT"
+        val scheduledSamplingStartEpochFraction = if (formatVersion >= 3) data.readFloat() else 1.0f
+        val scheduledSamplingMaxProbability = if (formatVersion >= 3) data.readFloat() else 0.0f
+        val completedEpochs = if (formatVersion >= 4) data.readInt() else epochs
+        val testEvaluationComplete = if (formatVersion >= 4) data.readBoolean() else true
         val count = data.readInt()
         require(count in 1..MAX_ENTRIES)
         val entries = List(count) {
@@ -237,12 +255,26 @@ internal object KellvynMultiBlockCheckpointBundle {
             finalValidationLoss = finalLoss,
             heldOutTestLoss = testLoss,
             totalTrainingSteps = steps,
-            vocabularySize = vocabularySize
+            vocabularySize = vocabularySize,
+            batchSize = batchSize,
+            shuffleSeed = shuffleSeed,
+            learningRateSchedule = learningRateSchedule,
+            scheduledSamplingStartEpochFraction = scheduledSamplingStartEpochFraction,
+            scheduledSamplingMaxProbability = scheduledSamplingMaxProbability,
+            completedEpochs = completedEpochs,
+            testEvaluationComplete = testEvaluationComplete
         )
     }
 
     private fun validateManifest(manifest: KellvynMultiBlockTrainingManifest) {
         require(manifest.entries.size in 1..MAX_ENTRIES)
+        require(manifest.batchSize in 1..64)
+        require(manifest.learningRateSchedule in setOf("CONSTANT", "WARMUP_COSINE"))
+        require(manifest.scheduledSamplingStartEpochFraction.isFinite() &&
+            manifest.scheduledSamplingStartEpochFraction in 0.0f..1.0f)
+        require(manifest.scheduledSamplingMaxProbability.isFinite() &&
+            manifest.scheduledSamplingMaxProbability in 0.0f..0.5f)
+        require(manifest.completedEpochs in 0..manifest.epochsPerExample)
         require(manifest.entries.map { it.id }.distinct().size == manifest.entries.size)
         require(manifest.entries.all { entry ->
             entry.id.matches(Regex("[A-Za-z0-9_-]{1,80}")) &&

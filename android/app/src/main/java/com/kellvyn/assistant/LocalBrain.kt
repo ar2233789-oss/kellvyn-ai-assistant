@@ -25,6 +25,12 @@ class LocalBrain(context: Context) : AutoCloseable {
 
     fun hasModel(): Boolean = runtime.isReady()
 
+    /** Allows an explicit local JSONL training request before a checkpoint is installed. */
+    fun canStartLocalTraining(prompt: String, attachmentName: String?): Boolean =
+        !attachmentName.isNullOrBlank() &&
+            KellvynLocalTrainingRequest.isExplicit(prompt) &&
+            KellvynLocalTrainingRequest.isJsonlFile(attachmentName)
+
     fun hasActiveConversation(): Boolean = runtime.hasActiveConversation()
 
     fun resetConversation() = runtime.resetConversation()

@@ -1,5 +1,9 @@
 name: Build APK
 
+concurrency:
+  group: kn004-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   workflow_dispatch:
   pull_request:
@@ -54,6 +58,26 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+
+      - name: Generate and verify approved local intent-head asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          CORPUS="$GITHUB_WORKSPACE/tools/kn-lab/kn_seed_pt_v1.jsonl"
+          HEAD_ASSET="$GITHUB_WORKSPACE/android/app/src/main/assets/kn004/intent.head"
+          python3 tools/kn-lab/gen_corpus.py "$CORPUS"
+          mkdir -p "$(dirname "$HEAD_ASSET")"
+          export KN004_CORPUS_PATH="$CORPUS"
+          export KN004_INTENT_HEAD_OUTPUT_PATH="$HEAD_ASSET"
+          (
+            cd android
+            gradle -Pandroid.useAndroidX=true :app:testDebugUnitTest \
+              --tests "com.kellvyn.assistant.neural.KellvynCharacterIntentHeadTest.localHeadIsTrainedOnlyFromTrainAndClassifiesHeldOutIntentFamilies" \
+              --no-daemon --stacktrace
+          )
+          test -s "$HEAD_ASSET"
+          sha256sum "$HEAD_ASSET"
+          echo "Checkpoint de intenção aprovado incluído no APK: $(stat -c '%s' "$HEAD_ASSET") bytes"
 
       - name: Compile native Android APK
         working-directory: android

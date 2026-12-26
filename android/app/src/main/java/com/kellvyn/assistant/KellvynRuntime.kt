@@ -3,6 +3,7 @@ package com.kellvyn.assistant
 import android.content.Context
 import android.net.Uri
 import com.kellvyn.assistant.neural.KellvynNeuralModelStore
+import com.kellvyn.assistant.neural.KellvynCharacterIntentHead
 import com.kellvyn.assistant.neural.KellvynJsonlCorpusReader
 import com.kellvyn.assistant.neural.KellvynNeuralChatRuntime
 import com.kellvyn.assistant.neural.KellvynTrainingConfig
@@ -24,6 +25,7 @@ import com.kellvyn.assistant.neural.KellvynMultiBlockTransformer
 import com.kellvyn.assistant.neural.KellvynRestoredMultiBlockBundle
 import com.kellvyn.assistant.workspace.ProjectWorkspaceStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -340,66 +342,177 @@ internal class KellvynRuntime(context: Context) {
             depth = config.depth,
             seed = config.seed
         )
-        val trained = runHeavyTask(
+        val (trained, resumedFromCheckpoint) = runHeavyTask(
             taskId = "training-kn004-$createdAtMillis",
             estimatedWorkingSetBytes = modelConfig.estimatedTrainingWorkingSetBytes()
         ) {
+            val resumeCandidate = withContext(Dispatchers.IO) {
+                val storedCandidate = try {
+                    neuralModelStore.loadMultiBlockTrainingCandidate()
+                } catch (_: Exception) {
+                    null
+                }
+                if (storedCandidate != null &&
+                    KellvynMultiBlockTrainingPipeline.canResume(storedCandidate, examples, config)
+                ) {
+                    storedCandidate
+                } else {
+                    neuralModelStore.loadMultiBlock()?.takeIf {
+                        KellvynMultiBlockTrainingPipeline.canResume(it, examples, config)
+                    }
+                }
+            }
             withContext(Dispatchers.Default) {
                 val trainingContext = currentCoroutineContext()
-                KellvynMultiBlockTrainingPipeline.train(
+                val candidate = KellvynMultiBlockTrainingPipeline.train(
                     examples = examples,
                     config = config,
                     createdAtMillis = createdAtMillis,
-                    cancellationCheck = { trainingContext.ensureActive() }
+                    cancellationCheck = { trainingContext.ensureActive() },
+                    resumeFrom = resumeCandidate,
+                    checkpointCallback = { snapshot ->
+                        kotlinx.coroutines.runBlocking(Dispatchers.IO) {
+                            neuralModelStore.saveMultiBlockTrainingCandidate(snapshot)
+                        }
+                    }
                 )
+                candidate to (resumeCandidate != null)
             }
         }
 
-        // The candidate remains in memory until the numeric gate and TEST benchmark both pass.
+        // Train the closed-set capability separately: TRAIN fits, VALIDATION calibrates,
+        // and untouched TEST decides whether the local 68% intent gate is met.
+        val intentHeadReport = trainAndPersistCharacterIntentHead(examples)
+
+        // The Transformer candidate remains in memory until its own numeric and TEST gates pass.
         val status = withContext(Dispatchers.Default) {
             neuralChatRuntime.initializeCandidate(trained)
         }
         if (!status.ready || !status.qualityApprovedForBenchmark || status.modelFingerprint == null) {
+            withContext(Dispatchers.IO) {
+                neuralModelStore.saveMultiBlockTrainingCandidate(trained)
+            }
             neuralChatRuntime.unload()
+            if (intentHeadReport.approved) {
+                refreshCentralKernel()
+                initializationJob?.join()
+            }
             val reasons = status.qualityReasons.ifEmpty { listOf(status.detail) }
             return trained.manifest to buildString {
-                appendLine("CHECKPOINT NÃO INSTALADO")
+                appendLine(if (resumedFromCheckpoint) "TREINO CONTINUADO DO CHECKPOINT ADAMW" else "TREINO NOVO DO ZERO")
+                appendLine("CHECKPOINT TRANSFORMER NÃO INSTALADO")
                 appendLine("O gate numérico não aprovou este candidato.")
-                reasons.forEach { appendLine("- $it") }
-                append("O checkpoint anteriormente instalado foi preservado.")
+                reasons.forEach { appendLine("- " + it) }
+                appendLine(intentHeadReport.summary)
+                append("O checkpoint Transformer anteriormente instalado foi preservado.")
             }
         }
 
+        val protocolTestExamples = examples.filter {
+            it.split == com.kellvyn.assistant.neural.KellvynTrainingSplit.TEST &&
+                it.id.startsWith("kn004v4_protocol_")
+        }
+        val protocolGenerated = linkedMapOf<String, String>()
         val behavior = withContext(Dispatchers.Default) {
             neuralChatRuntime.runBehaviorBenchmark(
                 examples = examples.filter {
                     it.split == com.kellvyn.assistant.neural.KellvynTrainingSplit.TEST
+                },
+                onGenerated = { example, output ->
+                    if (example.id.startsWith("kn004v4_protocol_")) {
+                        protocolGenerated[example.id] = output
+                    }
                 }
             )
         }
-        if (behavior.modelFingerprint != status.modelFingerprint) {
-            neuralChatRuntime.unload()
-            return trained.manifest to
-                "CHECKPOINT NÃO INSTALADO: o fingerprint do benchmark TEST não corresponde aos pesos candidatos."
+        val protocolGate = if (protocolTestExamples.isEmpty()) {
+            null
+        } else {
+            KellvynProtocolBehaviorGate.evaluate(
+                examples = protocolTestExamples,
+                generatedById = protocolGenerated,
+                tools = createProjectWorkspaceToolRegistry()
+            )
         }
-        if (!behavior.eligibleForIntegrationReview) {
+        if (behavior.modelFingerprint != status.modelFingerprint) {
+            withContext(Dispatchers.IO) {
+                neuralModelStore.saveMultiBlockTrainingCandidate(trained)
+            }
+            neuralChatRuntime.unload()
+            if (intentHeadReport.approved) {
+                refreshCentralKernel()
+                initializationJob?.join()
+            }
+            return trained.manifest to buildString {
+                appendLine(if (resumedFromCheckpoint) "TREINO CONTINUADO DO CHECKPOINT ADAMW" else "TREINO NOVO DO ZERO")
+                appendLine("CHECKPOINT TRANSFORMER NÃO INSTALADO: fingerprint TEST divergente.")
+                appendLine(intentHeadReport.summary)
+                append("O checkpoint Transformer anteriormente instalado foi preservado.")
+            }
+        }
+        if (protocolGate == null) {
+            withContext(Dispatchers.IO) {
+                neuralModelStore.saveMultiBlockTrainingCandidate(trained)
+            }
+            neuralChatRuntime.unload()
+            if (intentHeadReport.approved) {
+                refreshCentralKernel()
+                initializationJob?.join()
+            }
+            return trained.manifest to buildString {
+                appendLine(if (resumedFromCheckpoint) "TREINO CONTINUADO DO CHECKPOINT ADAMW" else "TREINO NOVO DO ZERO")
+                appendLine("CHECKPOINT TRANSFORMER NÃO INSTALADO")
+                appendLine("Este corpus não contém o conjunto de decisões KELLVYN/1. O Transformer atual exige exemplos de FINAL, CALL_TOOL e PLAN no TEST.")
+                appendLine(intentHeadReport.summary)
+                append("O candidato foi preservado; o checkpoint ativo não foi substituído.")
+            }
+        }
+
+        if (protocolGate != null && !protocolGate.eligible) {
+            withContext(Dispatchers.IO) {
+                neuralModelStore.saveMultiBlockTrainingCandidate(trained)
+            }
             neuralChatRuntime.unload()
             return trained.manifest to buildString {
-                appendLine("CHECKPOINT NÃO INSTALADO")
+                appendLine(if (resumedFromCheckpoint) "TREINO CONTINUADO DO CHECKPOINT ADAMW" else "TREINO NOVO DO ZERO")
+                appendLine("CHECKPOINT TRANSFORMER NÃO INSTALADO")
+                appendLine("O gate específico KELLVYN/1 recusou este candidato.")
+                appendLine("TEST de protocolo: ${protocolGate.sampleCount} amostras; parse=${"%.1f".format(Locale.US, protocolGate.parseRate * 100.0)}%; decisões válidas=${"%.1f".format(Locale.US, protocolGate.validDecisionRate * 100.0)}%.")
+                protocolGate.reasons.forEach { appendLine("- " + it) }
+                appendLine(intentHeadReport.summary)
+                append("O checkpoint Transformer anteriormente instalado foi preservado.")
+            }
+        }
+
+        if (!behavior.eligibleForIntegrationReview) {
+            withContext(Dispatchers.IO) {
+                neuralModelStore.saveMultiBlockTrainingCandidate(trained)
+            }
+            neuralChatRuntime.unload()
+            if (intentHeadReport.approved) {
+                refreshCentralKernel()
+                initializationJob?.join()
+            }
+            return trained.manifest to buildString {
+                appendLine(if (resumedFromCheckpoint) "TREINO CONTINUADO DO CHECKPOINT ADAMW" else "TREINO NOVO DO ZERO")
+                appendLine("CHECKPOINT TRANSFORMER NÃO INSTALADO")
                 appendLine("O benchmark comportamental TEST recusou o candidato.")
-                appendLine("Amostras TEST: ${behavior.sampleCount}")
-                appendLine("Correspondência exata: ${"%.1f".format(Locale.US, behavior.exactMatchRate * 100.0)}%")
-                appendLine("F1 médio: ${"%.3f".format(Locale.US, behavior.meanTokenF1)}")
-                behavior.reasons.forEach { appendLine("- $it") }
-                append("O checkpoint anteriormente instalado foi preservado.")
+                appendLine("Amostras TEST: " + behavior.sampleCount)
+                appendLine("Correspondência exata: " + "%.1f".format(Locale.US, behavior.exactMatchRate * 100.0) + "%")
+                appendLine("F1 médio: " + "%.3f".format(Locale.US, behavior.meanTokenF1))
+                behavior.reasons.forEach { appendLine("- " + it) }
+                appendLine(intentHeadReport.summary)
+                append("O checkpoint Transformer anteriormente instalado foi preservado.")
             }
         }
 
         withContext(Dispatchers.IO) {
             neuralModelStore.saveMultiBlock(trained)
+            neuralModelStore.deleteMultiBlockTrainingCandidate()
         }
         readinessPreferences.edit()
             .putString(KEY_APPROVED_FINGERPRINT, behavior.modelFingerprint)
+            .putString(KEY_PROTOCOL_APPROVED_FINGERPRINT, behavior.modelFingerprint)
             .putInt(KEY_APPROVED_TEST_COUNT, behavior.sampleCount)
             .putFloat(KEY_APPROVED_EXACT_RATE, behavior.exactMatchRate.toFloat())
             .putFloat(KEY_APPROVED_TOKEN_F1, behavior.meanTokenF1.toFloat())
@@ -411,15 +524,109 @@ internal class KellvynRuntime(context: Context) {
         initializationJob?.join()
         val runtimeReady = isReady()
         return trained.manifest to buildString {
+            appendLine(if (resumedFromCheckpoint) "TREINO CONTINUADO DO CHECKPOINT ADAMW" else "TREINO NOVO DO ZERO")
             appendLine(if (runtimeReady) "KN-004 APROVADO E CONECTADO AO CHAT" else "CHECKPOINT APROVADO, MAS O CHAT NÃO INICIALIZOU")
             appendLine("Fingerprint: ${behavior.modelFingerprint}")
             appendLine("Amostras TEST: ${behavior.sampleCount}")
             appendLine("Correspondência exata: ${"%.1f".format(Locale.US, behavior.exactMatchRate * 100.0)}%")
             appendLine("F1 médio: ${"%.3f".format(Locale.US, behavior.meanTokenF1)}")
+            appendLine(intentHeadReport.summary)
+            protocolGate?.let {
+                appendLine("Gate KELLVYN/1 TEST: parse=${"%.1f".format(Locale.US, it.parseRate * 100.0)}%; decisões válidas=${"%.1f".format(Locale.US, it.validDecisionRate * 100.0)}%.")
+            }
             appendLine("Passos de treinamento: ${trained.model.trainingSteps}")
             appendLine("Vocabulário: ${trained.tokenizer.vocabularySize}")
             append("Estado do runtime: ${if (runtimeReady) "READY" else initializationDetail}")
         }
+    }
+
+    private data class IntentHeadTrainingReport(
+        val approved: Boolean,
+        val testExactAccuracy: Double,
+        val validationCoverage: Double,
+        val validationAcceptedAccuracy: Double,
+        val summary: String
+    )
+
+    private suspend fun trainAndPersistCharacterIntentHead(
+        examples: List<KellvynInstructionTrainingExample>
+    ): IntentHeadTrainingReport = withContext(Dispatchers.Default) {
+        if (examples.any { it.id.startsWith("kn004v4_protocol_") }) {
+            return@withContext IntentHeadTrainingReport(
+                false, 0.0, 0.0, 0.0,
+                "Cabeçalho de intenção separado não treinado: o corpus conjunto usa decisões KELLVYN/1; o Transformer central responde por FINAL, CALL_TOOL e PLAN."
+            )
+        }
+        val train = examples.filter { it.split == com.kellvyn.assistant.neural.KellvynTrainingSplit.TRAIN }
+        val validation = examples.filter { it.split == com.kellvyn.assistant.neural.KellvynTrainingSplit.VALIDATION }
+        val test = examples.filter { it.split == com.kellvyn.assistant.neural.KellvynTrainingSplit.TEST }
+        if (train.size < 3 || validation.isEmpty() || test.isEmpty()) {
+            return@withContext IntentHeadTrainingReport(
+                false, 0.0, 0.0, 0.0,
+                "Cabeçalho de intenção: não aprovado; corpus sem partições suficientes."
+            )
+        }
+        val context = currentCoroutineContext()
+        try {
+            val candidate = KellvynCharacterIntentHead.train(
+                examples = train,
+                cancellationCheck = { context.ensureActive() }
+            )
+            val calibration = candidate.calibrate(validation)
+            val exact = test.count { example ->
+                context.ensureActive()
+                val question = example.prompt.removePrefix("Pergunta: ").removeSuffix(" Resposta:")
+                val prediction = candidate.predict(question)
+                KellvynCharacterIntentHead.answersMatch(prediction.answer, example.completion)
+            }.toDouble() / test.size.toDouble()
+            if (!calibration.isUsable || exact < 0.68) {
+                IntentHeadTrainingReport(
+                    false, exact, calibration.validationCoverage,
+                    calibration.validationAcceptedAccuracy,
+                    "Cabeçalho de intenção: NÃO APROVADO; TEST=" +
+                        "%.2f".format(Locale.US, exact * 100.0) + "%, VALIDATION aceitos=" +
+                        "%.2f".format(Locale.US, calibration.validationAcceptedAccuracy * 100.0) +
+                        "%, cobertura=" + "%.1f".format(Locale.US, calibration.validationCoverage * 100.0) + "%."
+                )
+            } else {
+                val approved = candidate.withBehaviorApproval(calibration, exact)
+                withContext(Dispatchers.IO) {
+                    neuralModelStore.saveCharacterIntentHead(approved)
+                }
+                IntentHeadTrainingReport(
+                    true, exact, calibration.validationCoverage,
+                    calibration.validationAcceptedAccuracy,
+                    "Cabeçalho de intenção: APROVADO; TEST=" +
+                        "%.2f".format(Locale.US, exact * 100.0) + "%, VALIDATION aceitos=" +
+                        "%.2f".format(Locale.US, calibration.validationAcceptedAccuracy * 100.0) +
+                        "%, cobertura=" + "%.1f".format(Locale.US, calibration.validationCoverage * 100.0) +
+                        "%; salvo localmente."
+                )
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            IntentHeadTrainingReport(
+                false, 0.0, 0.0, 0.0,
+                "Cabeçalho de intenção: não aprovado; " +
+                    (error.message?.take(180) ?: "falha no treino/calibração") + "."
+            )
+        }
+    }
+
+    private suspend fun activateApprovedIntentOnlyKernel(): Boolean {
+        val head = withContext(Dispatchers.IO) {
+            neuralModelStore.loadCharacterIntentHead()
+        } ?: return false
+        if (!head.approvedForRouting) return false
+        centralKernel = createCentralCognition(
+            inference = KellvynCharacterIntentInferenceEngine(head)
+        )
+        initializationDetail =
+            "KN-004 ativo em modo restrito: cabeçalho local aprovado (" +
+                "%.1f".format(Locale.US, head.heldOutTestExactAccuracy * 100.0) +
+                "% TEST). Solicitações fora das intenções reconhecidas são recusadas até o Transformer passar pelo benchmark."
+        return true
     }
 
     /**
@@ -462,8 +669,46 @@ internal class KellvynRuntime(context: Context) {
             trainingSummary
     }
 
-    /** Starts an explicit owner-selected local JSONL training job; no network or provider is used. */
+    /** Starts the standard owner-selected KN-004 training profile. */
     fun trainOwnMultiBlockModelFromUri(uri: Uri, listener: TrainingListener) {
+        trainOwnMultiBlockModelFromUri(
+            uri,
+            KellvynMultiBlockTrainingConfig(),
+            listener
+        )
+    }
+
+    /**
+     * Starts the joint Q/A + KELLVYN/1 profile using one local Transformer.
+     * The corpus still passes the same streaming audit, numeric gate and held-out TEST gate.
+     */
+    fun trainOwnJointProtocolModelFromUri(uri: Uri, listener: TrainingListener) {
+        trainOwnMultiBlockModelFromUri(
+            uri,
+            jointProtocolTrainingConfig(),
+            listener
+        )
+    }
+
+    private fun jointProtocolTrainingConfig() = KellvynMultiBlockTrainingConfig(
+        contextLength = 512,
+        maxMerges = 48,
+        epochsPerExample = 6,
+        batchSize = 8,
+        learningRate = 0.003f,
+        weightDecay = 0.01f,
+        maxTotalTrainingSteps = 3_000_000L,
+        maxTrainingWorkingSetBytes = 128L * 1024L * 1024L,
+        scheduledSamplingStartEpochFraction = 0.25f,
+        scheduledSamplingMaxProbability = 0.15f
+    )
+
+    /** Shared local JSONL entry point; profile differences are explicit, never inferred from a provider. */
+    private fun trainOwnMultiBlockModelFromUri(
+        uri: Uri,
+        config: KellvynMultiBlockTrainingConfig,
+        listener: TrainingListener
+    ) {
         if (activeTrainingJob?.isActive == true) {
             listener.onError("Já existe um treinamento KN-004 em andamento.")
             return
@@ -479,9 +724,9 @@ internal class KellvynRuntime(context: Context) {
                     appContext.contentResolver.openInputStream(uri)
                 } ?: throw IOException("Não foi possível abrir o corpus selecionado.")
                 val summary = try {
-                    trainOwnMultiBlockModelFromJsonl(input)
+                    trainOwnMultiBlockModelFromJsonl(input, config)
                 } finally {
-                    withContext(Dispatchers.IO) { input.close() }
+                    withContext(NonCancellable + Dispatchers.IO) { input.close() }
                 }
                 listener.onComplete(summary)
             } catch (cancelled: CancellationException) {
@@ -494,6 +739,7 @@ internal class KellvynRuntime(context: Context) {
                 activeTrainingJob = null
             }
         }
+
     }
 
     /** Loads the independently versioned KN-004 tokenizer, model and provenance bundle. */
@@ -513,20 +759,43 @@ internal class KellvynRuntime(context: Context) {
             neuralModelStore.loadMultiBlockForInference()
         } ?: return null
         val contextLength = bundle.model.config.contextLength
-        if (contextLength < 128) return null
         val quality = KellvynMultiBlockTrainingQualityGate.evaluate(bundle.manifest)
-        if (!quality.eligibleForProtocolBenchmark) return null
-        val safeDefault = KellvynMultiBlockInferenceEngine.Config(
-            maxGenerationTokens = minOf(
-                256,
-                maxOf(64, contextLength / 8),
-                contextLength - 1
-            )
+        val modelFingerprint = bundle.model.parameterFingerprint()
+        val approvedFingerprint = readinessPreferences.getString(KEY_APPROVED_FINGERPRINT, null)
+        val protocolApprovedFingerprint = readinessPreferences.getString(
+            KEY_PROTOCOL_APPROVED_FINGERPRINT,
+            null
         )
+        val hasProtocolCorpus = bundle.manifest.entries.count {
+            it.id.startsWith("kn004v4_protocol_")
+        } >= KellvynProtocolBehaviorGate.MINIMUM_EXAMPLES
+        val transformerApproved = quality.eligibleForProtocolBenchmark &&
+            approvedFingerprint == modelFingerprint &&
+            hasProtocolCorpus &&
+            protocolApprovedFingerprint == modelFingerprint
+        val storedHead = withContext(Dispatchers.IO) {
+            neuralModelStore.loadCharacterIntentHead()
+        }
+        val matchingHead = storedHead?.takeIf {
+            it.approvedForRouting && it.matchesTrainingManifest(bundle.manifest.entries)
+        }
+        if (!transformerApproved && matchingHead == null) return null
+        if (transformerApproved && contextLength < 128) return null
+        // KN-004 generation uses a sliding KV window, so a structured PLAN may
+        // be longer than the prompt context. Keep the output ceiling independent of context size.
+        val safeDefault = KellvynMultiBlockInferenceEngine.Config(
+            maxGenerationTokens = minOf(1_024, maxOf(256, contextLength * 2))
+        )
+        // Once the joint KELLVYN/1 Transformer has passed both held-out gates, it owns
+        // every decision. The legacy closed-set head is retained only for restricted recovery
+        // when the protocol-capable Transformer is not yet approved.
+        val restrictedIntentHead = matchingHead.takeUnless { transformerApproved }
         return KellvynMultiBlockInferenceEngine(
             model = bundle.model,
             tokenizer = bundle.tokenizer,
-            config = config ?: safeDefault
+            config = config ?: safeDefault,
+            intentHead = restrictedIntentHead,
+            transformerFallbackEnabled = transformerApproved
         )
     }
 
@@ -540,9 +809,12 @@ internal class KellvynRuntime(context: Context) {
         agentConfig: KellvynAgentConfig = KellvynAgentConfig()
     ): KellvynCognitiveKernel? {
         val inference = createOwnMultiBlockInferenceEngine(inferenceConfig) ?: return null
+        val resolvedProjectId = activeProjectId ?: withContext(Dispatchers.IO) {
+            projectWorkspace.listProjects().singleOrNull()?.id
+        }
         return createCentralCognition(
             inference = inference,
-            activeProjectId = activeProjectId,
+            activeProjectId = resolvedProjectId,
             config = agentConfig
         )
     }
@@ -601,7 +873,7 @@ internal class KellvynRuntime(context: Context) {
     fun approveProjectFileDeletion(projectId: String, path: String): String =
         projectWriteApprovalGate.approveDelete(projectId, path)
 
-    /** Builds the local workspace tool catalogue. Specialist delegation filters this to READ_ONLY. */
+    /** Builds the shared local tool catalogue for the single central decision loop. */
     fun createProjectWorkspaceToolRegistry(
         activeProjectId: String? = null
     ): KellvynToolRegistry {
@@ -727,7 +999,6 @@ internal class KellvynRuntime(context: Context) {
             taskCheckpoints = taskCheckpointRepository,
             taskBroker = taskBroker,
             networkReadEnabled = { KellvynWebAccessGate.isEnabled(appContext) },
-            specialistProfiles = activeSpecialistProfileRegistry(),
             traceSessionFactory = {
                 KellvynAgentLabTraceSession.create(agentLabTraceRecorder)
             },
@@ -979,14 +1250,17 @@ internal class KellvynRuntime(context: Context) {
         initializationJob = chatScope.launch {
             try {
                 initializationDetail = "Validando checkpoint KN-004 local..."
+                ensureBundledCharacterIntentHeadAvailable()
                 val status = withContext(Dispatchers.IO) { neuralChatRuntime.initialize() }
                 if (!status.ready) {
                     neuralChatRuntime.unload()
+                    if (activateApprovedIntentOnlyKernel()) return@launch
                     initializationDetail = status.detail
                     return@launch
                 }
                 if (!status.qualityApprovedForBenchmark) {
                     neuralChatRuntime.unload()
+                    if (activateApprovedIntentOnlyKernel()) return@launch
                     initializationDetail = status.qualityReasons.joinToString(" ")
                         .ifBlank { "O checkpoint KN-004 não passou pelo gate numérico." }
                     return@launch
@@ -995,17 +1269,32 @@ internal class KellvynRuntime(context: Context) {
                     KEY_APPROVED_FINGERPRINT,
                     null
                 )
+                val protocolApprovedFingerprint = readinessPreferences.getString(
+                    KEY_PROTOCOL_APPROVED_FINGERPRINT,
+                    null
+                )
+                if (!status.protocolCorpusPresent ||
+                    protocolApprovedFingerprint.isNullOrBlank() ||
+                    protocolApprovedFingerprint != status.modelFingerprint
+                ) {
+                    neuralChatRuntime.unload()
+                    if (activateApprovedIntentOnlyKernel()) return@launch
+                    initializationDetail =
+                        "O checkpoint não possui aprovação KELLVYN/1 para FINAL, CALL_TOOL e PLAN. Treine o corpus conjunto e passe pelo gate específico de TEST."
+                    return@launch
+                }
                 if (approvedFingerprint.isNullOrBlank() ||
                     approvedFingerprint != status.modelFingerprint
                 ) {
                     neuralChatRuntime.unload()
+                    if (activateApprovedIntentOnlyKernel()) return@launch
                     initializationDetail =
                         "O checkpoint passou pela checagem numérica, mas ainda não foi aprovado " +
                         "pelo benchmark comportamental TEST deste mesmo conjunto de pesos."
                     return@launch
                 }
                 // Release the benchmark loader before loading the same weights into the
-                // central tool-calling engine; never keep two inference copies resident.
+                // central Q/A inference engine; never keep two inference copies resident.
                 neuralChatRuntime.unload()
                 val kernel = withContext(Dispatchers.IO) {
                     createOwnMultiBlockCognitiveKernel()
@@ -1016,7 +1305,7 @@ internal class KellvynRuntime(context: Context) {
                     return@launch
                 }
                 centralKernel = kernel
-                initializationDetail = "KN-004 aprovado e carregado para a conversa principal."
+                initializationDetail = "KN-004 KELLVYN/1 aprovado e carregado: FINAL, CALL_TOOL e PLAN passaram pelos gates de TEST."
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -1026,6 +1315,35 @@ internal class KellvynRuntime(context: Context) {
             }
         }
     }
+
+    /**
+     * Installs the Kotlin-trained, checksummed intent-head asset on first launch.
+     * This is a closed-set offline capability, not a replacement for the Transformer.
+     */
+    private suspend fun ensureBundledCharacterIntentHeadAvailable(): Boolean =
+        withContext(Dispatchers.IO) {
+            val existing = try {
+                neuralModelStore.loadCharacterIntentHead()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            if (existing?.approvedForRouting == true) return@withContext true
+
+            val bundled = try {
+                appContext.assets.open("kn004/intent.head").use { input ->
+                    KellvynCharacterIntentHead.readCheckpoint(input)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return@withContext false
+            }
+            if (!bundled.approvedForRouting) return@withContext false
+            neuralModelStore.saveCharacterIntentHead(bundled)
+            true
+        }
 
     private fun refreshCentralKernel() {
         centralKernel = null
@@ -1038,15 +1356,38 @@ internal class KellvynRuntime(context: Context) {
             listener.onError("A mensagem está vazia.")
             return
         }
-        if (activeTrainingJob?.isActive == true) {
-            listener.onError("O treinamento local KN-004 está em andamento; o chat será liberado após a validação.")
+        if (KellvynLocalTrainingRequest.isExplicit(prompt)) {
+            if (attachmentUri == null || !KellvynLocalTrainingRequest.isJsonlFile(attachmentName)) {
+                listener.onError(
+                    "Para treinar o KN-004, anexe um arquivo .jsonl em + → Imagem ou arquivo " +
+                        "e envie novamente com o comando 'Treinar cérebro local'."
+                )
+                return
+            }
+            val trainingListener = object : TrainingListener {
+                override fun onStatus(message: String) = listener.onStatus(message)
+
+                override fun onComplete(summary: String) =
+                    listener.onComplete(
+                        summary,
+                        if (KellvynLocalTrainingRequest.isJointProtocolExplicit(prompt)) {
+                            "KN-004 • treino conjunto KELLVYN/1"
+                        } else {
+                            "KN-004 • treinamento local"
+                        }
+                    )
+
+                override fun onError(message: String) = listener.onError(message)
+            }
+            if (KellvynLocalTrainingRequest.isJointProtocolExplicit(prompt)) {
+                trainOwnJointProtocolModelFromUri(attachmentUri, trainingListener)
+            } else {
+                trainOwnMultiBlockModelFromUri(attachmentUri, trainingListener)
+            }
             return
         }
-        val kernel = centralKernel
-        if (kernel == null) {
-            initializeCentralKernel()
-            listener.onStatus("Verificando o checkpoint KN-004...")
-            listener.onError(initializationDetail)
+        if (activeTrainingJob?.isActive == true) {
+            listener.onError("O treinamento local KN-004 está em andamento; o chat será liberado após a validação.")
             return
         }
         if (activeReplyJob?.isActive == true) {
@@ -1055,7 +1396,21 @@ internal class KellvynRuntime(context: Context) {
         }
         activeReplyJob = chatScope.launch {
             try {
-                listener.onStatus("KN-004: planejando e executando com ferramentas locais...")
+                if (centralKernel == null) {
+                    listener.onStatus("Preparando o cérebro local KN-004...")
+                    initializeCentralKernel()
+                    initializationJob?.join()
+                }
+                val kernel = centralKernel
+                if (kernel == null) {
+                    listener.onError(
+                        initializationDetail.ifBlank {
+                            "O kernel local KN-004 ainda não passou pela validação."
+                        }
+                    )
+                    return@launch
+                }
+                listener.onStatus("KN-004: gerando uma resposta local...")
                 var effectivePrompt = prompt
                 if (attachmentUri != null) {
                     val taskId = "chat-${System.currentTimeMillis()}"
@@ -1156,6 +1511,7 @@ internal class KellvynRuntime(context: Context) {
     private companion object {
         const val MAX_IMPORTED_IMAGE_BYTES = 64L * 1024L * 1024L
         const val KEY_APPROVED_FINGERPRINT = "kn004.behavior.fingerprint"
+        const val KEY_PROTOCOL_APPROVED_FINGERPRINT = "kn004.protocol.behavior.fingerprint"
         const val KEY_APPROVED_TEST_COUNT = "kn004.behavior.test_count"
         const val KEY_APPROVED_EXACT_RATE = "kn004.behavior.exact_rate"
         const val KEY_APPROVED_TOKEN_F1 = "kn004.behavior.token_f1"
