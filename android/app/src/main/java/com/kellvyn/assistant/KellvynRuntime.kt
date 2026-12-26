@@ -40,7 +40,6 @@ import java.io.File
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
-import java.util.zip.GZIPInputStream
 import java.util.Locale
 
 /**
@@ -739,7 +738,7 @@ internal class KellvynRuntime(context: Context) {
             jointProtocolProfile = true,
             listener = listener
         ) {
-            GZIPInputStream(appContext.assets.open(JOINT_CORPUS_ASSET))
+            appContext.assets.open(JOINT_CORPUS_ASSET)
         }
     }
 
@@ -1335,7 +1334,7 @@ internal class KellvynRuntime(context: Context) {
     /** True only when the APK contains the checksummed-in-build offline joint training corpus. */
     fun hasBundledJointTrainingCorpus(): Boolean = try {
         appContext.assets.open(JOINT_CORPUS_ASSET).use { input ->
-            input.read() == 0x1f && input.read() == 0x8b
+            input.read() == '{'.code
         }
     } catch (_: Exception) {
         false
@@ -1621,7 +1620,7 @@ internal class KellvynRuntime(context: Context) {
 
     private companion object {
         const val MAX_IMPORTED_IMAGE_BYTES = 64L * 1024L * 1024L
-        const val JOINT_CORPUS_ASSET = "kn004/kn_joint_seed_v8.jsonl.gz"
+        const val JOINT_CORPUS_ASSET = "kn004/kn_joint_seed_v8.jsonl"
         const val JOINT_CORPUS_MAX_EXAMPLES = 3_000
         const val JOINT_CORPUS_MAX_RETAINED_BYTES = 6_000_000L
         const val JOINT_CORPUS_MIN_TRAIN = 1_800
