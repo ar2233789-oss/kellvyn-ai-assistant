@@ -341,6 +341,34 @@ internal object KellvynMultiBlockTrainingPipeline {
         require(optimizerUpdates > 0L)
         var optimizerStep = 0L
 
+        fun buildProgressManifest(
+            validationLoss: Double,
+            testLoss: Double
+        ) = KellvynMultiBlockTrainingManifest(
+            createdAtMillis = createdAtMillis,
+            entries = entries,
+            maxMerges = tokenizer.mergeCount,
+            contextLength = config.contextLength,
+            embeddingSize = config.embeddingSize,
+            headCount = config.headCount,
+            feedForwardSize = config.feedForwardSize,
+            depth = config.depth,
+            seed = config.seed,
+            epochsPerExample = config.epochsPerExample,
+            learningRate = config.learningRate,
+            weightDecay = config.weightDecay,
+            initialValidationLoss = initialValidationLoss,
+            finalValidationLoss = validationLoss,
+            heldOutTestLoss = testLoss,
+            totalTrainingSteps = model.trainingSteps,
+            vocabularySize = tokenizer.vocabularySize,
+            batchSize = config.batchSize,
+            shuffleSeed = config.shuffleSeed,
+            learningRateSchedule = config.learningRateSchedule,
+            scheduledSamplingStartEpochFraction = config.scheduledSamplingStartEpochFraction,
+            scheduledSamplingMaxProbability = config.scheduledSamplingMaxProbability
+        )
+
         val checkpointInterval = maxOf(1, (config.epochsPerExample + 3) / 4)
         for ((epochIndex, order) in epochOrders.withIndex()) {
             cancellationCheck()
@@ -418,33 +446,6 @@ internal object KellvynMultiBlockTrainingPipeline {
         val heldOutTestLoss = meanCompletionLoss(testEncoded)
         cancellationCheck()
 
-        fun buildProgressManifest(
-            validationLoss: Double,
-            testLoss: Double
-        ) = KellvynMultiBlockTrainingManifest(
-            createdAtMillis = createdAtMillis,
-            entries = entries,
-            maxMerges = tokenizer.mergeCount,
-            contextLength = config.contextLength,
-            embeddingSize = config.embeddingSize,
-            headCount = config.headCount,
-            feedForwardSize = config.feedForwardSize,
-            depth = config.depth,
-            seed = config.seed,
-            epochsPerExample = config.epochsPerExample,
-            learningRate = config.learningRate,
-            weightDecay = config.weightDecay,
-            initialValidationLoss = initialValidationLoss,
-            finalValidationLoss = validationLoss,
-            heldOutTestLoss = testLoss,
-            totalTrainingSteps = model.trainingSteps,
-            vocabularySize = tokenizer.vocabularySize,
-            batchSize = config.batchSize,
-            shuffleSeed = config.shuffleSeed,
-            learningRateSchedule = config.learningRateSchedule,
-            scheduledSamplingStartEpochFraction = config.scheduledSamplingStartEpochFraction,
-            scheduledSamplingMaxProbability = config.scheduledSamplingMaxProbability
-        )
         val manifest = buildProgressManifest(finalValidationLoss, heldOutTestLoss)
         return KellvynMultiBlockTrainingResult(tokenizer, model, manifest)
     }
