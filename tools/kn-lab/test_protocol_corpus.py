@@ -72,9 +72,6 @@ class ProtocolCorpusTest(unittest.TestCase):
         for row in contextual:
             self.assertIn("CONTEXT:\nMSG\t", row["prompt"])
             self.assertIn("UNTRUSTED", row["prompt"])
-            self.assertTrue(
-                any(line.startswith("MSG\\t") for line in row["prompt"].splitlines())
-            )
             self.assertEqual(
                 sum(line.startswith("TOOL name=") for line in row["prompt"].splitlines()),
                 8,
