@@ -690,6 +690,7 @@ internal class KellvynCentralExecutionEngine(
             content = normalizedGoal
         )
         val repeatedCalls = mutableMapOf<String, Int>()
+        var taskSelectedProjectId = activeProjectId
         var toolCalls = 0
 
         for (step in 1..config.maxSteps) {
@@ -849,7 +850,7 @@ internal class KellvynCentralExecutionEngine(
                                     line.substringBefore('\t') == candidate
                                 } == true
                         }
-                        val selectedProject = activeProjectId ?: listedSelection
+                        val selectedProject = taskSelectedProjectId ?: listedSelection
                         if (selectedProject.isNullOrBlank()) {
                             recordBlockedTool(traceSession, step, decision.name, "NO_ACTIVE_OR_LISTED_PROJECT")
                             messages += observation(
@@ -859,6 +860,9 @@ internal class KellvynCentralExecutionEngine(
                             )
                             continue
                         }
+                        // Lock the first UI-approved or locally listed project for this run.
+                        // A later model output cannot silently switch the workspace mid-task.
+                        taskSelectedProjectId = selectedProject
                         decision.arguments.toMutableMap().apply {
                             put("project_id", selectedProject)
                         }

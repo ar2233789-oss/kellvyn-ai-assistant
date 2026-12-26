@@ -177,7 +177,7 @@ class KellvynAgentTest {
             ),
             KellvynModelDecision.CallTool(
                 "workspace_read_file",
-                mapOf("project_id" to "aurora", "path" to "src/Main.kt")
+                mapOf("project_id" to "nebula", "path" to "src/Main.kt")
             ),
             KellvynModelDecision.Final("O projeto Aurora contém src/Main.kt.")
         )
