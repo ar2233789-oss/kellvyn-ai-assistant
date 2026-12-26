@@ -12,6 +12,14 @@ import java.io.FileOutputStream
 import java.util.Locale
 import java.text.Normalizer
 
+// The classifier consumes the full TRAIN partition but uses neither BPE nor Transformer epochs.
+// Disable those unrelated budgets; VALIDATION and TEST remain the original held-out splits.
+private fun readIntentHeadCorpus(input: java.io.InputStream) =
+    KellvynJsonlCorpusReader.read(
+        input = input,
+        config = KellvynMultiBlockTrainingConfig(maxMerges = 0, epochsPerExample = 1)
+    )
+
 class KellvynCharacterIntentHeadTest {
     @Test
     fun localHeadIsTrainedOnlyFromTrainAndClassifiesHeldOutIntentFamilies() {
@@ -24,13 +32,13 @@ class KellvynCharacterIntentHeadTest {
         assumeTrue("Corpus gerado não encontrado: $corpus", corpus.isFile)
 
         val selection = FileInputStream(corpus).use { input ->
-            KellvynJsonlCorpusReader.read(input)
+            readIntentHeadCorpus(input)
         }
         val train = selection.examples.filter { it.split == KellvynTrainingSplit.TRAIN }
         val validation = selection.examples.filter { it.split == KellvynTrainingSplit.VALIDATION }
         val test = selection.examples.filter { it.split == KellvynTrainingSplit.TEST }
 
-        assertTrue(train.size in 1_000..1_200)
+        assertTrue(train.size in 1_200..1_800)
         assertEquals(240, validation.size)
         assertTrue(test.size in 400..480)
         val head = KellvynCharacterIntentHead.train(
@@ -239,11 +247,11 @@ class KellvynCharacterIntentHeadTest {
         val corpusPath = System.getenv("KN004_CORPUS_PATH")
         assumeTrue("Corpus integral ausente.", !corpusPath.isNullOrBlank())
         val selection = FileInputStream(File(requireNotNull(corpusPath))).use {
-            KellvynJsonlCorpusReader.read(it)
+            readIntentHeadCorpus(it)
         }
         val train = selection.examples.filter { it.split == KellvynTrainingSplit.TRAIN }
         val validation = selection.examples.filter { it.split == KellvynTrainingSplit.VALIDATION }
-        assertTrue(train.size in 1_000..1_200)
+        assertTrue(train.size in 1_200..1_800)
         assertEquals(240, validation.size)
 
         val config = when (profile) {
@@ -339,7 +347,7 @@ class KellvynCharacterIntentHeadTest {
         val corpusPath = System.getenv("KN004_CORPUS_PATH")
         assumeTrue("Corpus integral ausente.", !corpusPath.isNullOrBlank())
         val selection = FileInputStream(File(requireNotNull(corpusPath))).use {
-            KellvynJsonlCorpusReader.read(it)
+            readIntentHeadCorpus(it)
         }
         val train = selection.examples.filter { it.split == KellvynTrainingSplit.TRAIN }
         val base = KellvynCharacterIntentHead.train(
