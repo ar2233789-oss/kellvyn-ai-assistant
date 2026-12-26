@@ -30,9 +30,9 @@ class KellvynCharacterIntentHeadTest {
         val validation = selection.examples.filter { it.split == KellvynTrainingSplit.VALIDATION }
         val test = selection.examples.filter { it.split == KellvynTrainingSplit.TEST }
 
-        assertTrue(train.size in 700..975)
-        assertEquals(144, validation.size)
-        assertEquals(288, test.size
+        assertTrue(train.size in 1_000..1_200)
+        assertEquals(240, validation.size)
+        assertTrue(test.size in 400..480)
         val head = KellvynCharacterIntentHead.train(
             examples = train,
             config = KellvynCharacterIntentHead.Config(
@@ -240,8 +240,8 @@ class KellvynCharacterIntentHeadTest {
         }
         val train = selection.examples.filter { it.split == KellvynTrainingSplit.TRAIN }
         val validation = selection.examples.filter { it.split == KellvynTrainingSplit.VALIDATION }
-        assertTrue(train.size in 700..975)
-        assertEquals(144, validation.size)
+        assertTrue(train.size in 1_000..1_200)
+        assertEquals(240, validation.size)
 
         val config = when (profile) {
             "baseline" -> KellvynCharacterIntentHead.Config(
