@@ -31,6 +31,9 @@ class LocalBrain(context: Context) : AutoCloseable {
     fun hasModel(): Boolean =
         runtime.isReady() || runtime.hasBundledJointTrainingCorpus()
 
+    /** External bot services require an approved central kernel, never just a trainable corpus. */
+    fun hasApprovedRuntime(): Boolean = runtime.isReady()
+
     /** Allows an explicit local JSONL training request before a checkpoint is installed. */
     fun canStartLocalTraining(prompt: String, attachmentName: String?): Boolean =
         !attachmentName.isNullOrBlank() &&
