@@ -395,16 +395,8 @@ public class MainActivity extends Activity {
             prompt = promptWithProjectGuidelines(userText + "\n\nO arquivo anexado se chama " + fileName + ". Analise somente o conteúdo que o aplicativo conseguir extrair e enviar; se não recebeu o conteúdo real, diga isso claramente e não invente.");
         }
 
-        if (!brain.hasModel()) {
-            new AlertDialog.Builder(this)
-                    .setTitle("Preparar o cérebro local")
-                    .setMessage("Para ativar respostas reais no aparelho, é necessário baixar o modelo Gemma local (aproximadamente 2,01 GB). O download usa a conexão atual do celular e pode ser retomado se for interrompido. Depois de instalado, as respostas são processadas no aparelho, sem enviar suas mensagens a um serviço de IA na nuvem. Libere pelo menos 2,2 GB de espaço livre. Deseja baixar o modelo e enviar esta mensagem?")
-                    .setNegativeButton("Agora não", null)
-                    .setPositiveButton("Baixar e enviar", (dialog, which) ->
-                            startBrainRequest(displayText, prompt, fileUri, fileName))
-                    .show();
-            return;
-        }
+        // Toda mensagem segue diretamente para o único runtime neural local KN-004.
+        // A inicialização e os gates do checkpoint são responsabilidade de KellvynRuntime.
         startBrainRequest(displayText, prompt, fileUri, fileName);
     }
 
