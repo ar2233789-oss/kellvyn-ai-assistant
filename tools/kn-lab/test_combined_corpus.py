@@ -24,6 +24,13 @@ class CombinedCorpusTest(unittest.TestCase):
         self.assertEqual(len(direct), 2_400)
         self.assertEqual(len(protocol), 480)
         self.assertEqual(protocol, sorted(protocol, key=lambda row: row["id"]))
+        # All 2,880 examples teach the exact input/output envelope consumed by the central runtime.
+        for row in first:
+            self.assertTrue(row["prompt"].startswith("KELLVYN_PROTOCOL_CONTEXT/1\\n"))
+            self.assertTrue(row["completion"].startswith("KELLVYN/1\\n"))
+            self.assertTrue(row["completion"].endswith("\\nEND"))
+        direct_final = [row for row in direct if "\\nFINAL\\n" in row["completion"]]
+        self.assertEqual(len(direct_final), 2_400)
 
     def test_protocol_types_remain_balanced_and_non_delegating(self):
         rows = gen_protocol_corpus.build()
