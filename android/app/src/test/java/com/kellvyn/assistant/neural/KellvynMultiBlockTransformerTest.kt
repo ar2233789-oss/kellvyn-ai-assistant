@@ -591,4 +591,35 @@ class KellvynMultiBlockTransformerTest {
         )
     }
 
+
+    @Test
+    fun scheduledSamplingIsDeterministicInTheRollingContextPath() {
+        val tokenizer = smallTokenizer()
+        val config = smallConfig(tokenizer, depth = 2)
+        val prompt = tokenizer.encode("Oi")
+        val completion = tokenizer.encode("Kellvyn aprende com atenção causal. ".repeat(20))
+        assertTrue(prompt.size + completion.size - 1 > config.contextLength)
+
+        fun trained(probability: Float, seed: Long): KellvynMultiBlockTransformer {
+            val model = KellvynMultiBlockTransformer.create(config)
+            model.trainCompletionSequenceEpoch(
+                promptTokenIds = prompt,
+                completionTokenIds = completion,
+                learningRate = 0.001f,
+                weightDecay = 0.0f,
+                scheduledSamplingProbability = probability,
+                samplingSeed = seed
+            )
+            return model
+        }
+
+        val teacherForced = trained(0.0f, 314L)
+        val sampledA = trained(0.35f, 314L)
+        val sampledB = trained(0.35f, 314L)
+        assertEquals(completion.size.toLong(), sampledA.trainingSteps)
+        assertEquals(sampledA.parameterFingerprint(), sampledB.parameterFingerprint())
+        assertNotEquals(teacherForced.parameterFingerprint(), sampledA.parameterFingerprint())
+    }
+
+
 }

@@ -602,6 +602,7 @@ internal class KellvynMultiBlockTransformer private constructor(
         weightDecay: Float = DEFAULT_WEIGHT_DECAY,
         scheduledSamplingProbability: Float = 0.0f,
         samplingSeed: Long = 7L,
+        endOfSequenceTokenId: Int? = null,
         cancellationCheck: (() -> Unit)? = null
     ) {
         validateCompletion(promptTokenIds, completionTokenIds)
@@ -614,6 +615,7 @@ internal class KellvynMultiBlockTransformer private constructor(
             scheduledSamplingProbability in 0.0f..0.5f) {
             "A probabilidade de scheduled sampling KN-004 deve estar entre 0 e 0,5."
         }
+        require(endOfSequenceTokenId == null || endOfSequenceTokenId in 0 until config.vocabularySize)
         cancellationCheck?.invoke()
 
         if (promptTokenIds.size.toLong() + completionTokenIds.size.toLong() - 1L <=
@@ -624,6 +626,7 @@ internal class KellvynMultiBlockTransformer private constructor(
                 completionTokenIds = completionTokenIds,
                 replacementProbability = scheduledSamplingProbability,
                 random = Random(samplingSeed),
+                endOfSequenceTokenId = endOfSequenceTokenId,
                 cancellationCheck = cancellationCheck
             )
             val targetPositions = IntArray(completionTokenIds.size) { index ->
@@ -634,7 +637,14 @@ internal class KellvynMultiBlockTransformer private constructor(
             )
         } else {
             trainCompletionPassValidated(
-                promptTokenIds, completionTokenIds, learningRate, weightDecay, cancellationCheck
+                promptTokenIds = promptTokenIds,
+                completionTokenIds = completionTokenIds,
+                learningRate = learningRate,
+                weightDecay = weightDecay,
+                cancellationCheck = cancellationCheck,
+                scheduledSamplingProbability = scheduledSamplingProbability,
+                samplingSeed = samplingSeed,
+                endOfSequenceTokenId = endOfSequenceTokenId
             )
         }
         cancellationCheck?.invoke()
@@ -651,6 +661,7 @@ internal class KellvynMultiBlockTransformer private constructor(
         weightDecay: Float = DEFAULT_WEIGHT_DECAY,
         scheduledSamplingProbability: Float = 0.0f,
         samplingSeed: Long = 7L,
+        endOfSequenceTokenId: Int? = null,
         cancellationCheck: (() -> Unit)? = null
     ) {
         require(examples.size in 1..64)
@@ -662,6 +673,7 @@ internal class KellvynMultiBlockTransformer private constructor(
             scheduledSamplingProbability in 0.0f..0.5f) {
             "A probabilidade de scheduled sampling KN-004 deve estar entre 0 e 0,5."
         }
+        require(endOfSequenceTokenId == null || endOfSequenceTokenId in 0 until config.vocabularySize)
         val samplingRandom = Random(samplingSeed)
         val accumulated = zeroParameters(config)
         val accumulatedArrays = accumulated.arrays()
@@ -681,6 +693,7 @@ internal class KellvynMultiBlockTransformer private constructor(
                 completionTokenIds = completionTokenIds,
                 replacementProbability = scheduledSamplingProbability,
                 random = samplingRandom,
+                endOfSequenceTokenId = endOfSequenceTokenId,
                 cancellationCheck = cancellationCheck
             )
             val targetPositions = IntArray(completionTokenIds.size) { index ->
@@ -719,6 +732,7 @@ internal class KellvynMultiBlockTransformer private constructor(
         completionTokenIds: IntArray,
         replacementProbability: Float,
         random: Random,
+        endOfSequenceTokenId: Int?,
         cancellationCheck: (() -> Unit)?
     ): IntArray {
         val previousTokenCount = completionTokenIds.lastIndex
@@ -732,7 +746,11 @@ internal class KellvynMultiBlockTransformer private constructor(
             val goldToken = completionTokenIds[index]
             val selectedToken = if (random.nextFloat() < replacementProbability) {
                 val modelToken = session.predictNext()
-                if (modelToken != completionTokenIds.last()) modelToken else goldToken
+                if (endOfSequenceTokenId == null || modelToken != endOfSequenceTokenId) {
+                    modelToken
+                } else {
+                    goldToken
+                }
             } else {
                 goldToken
             }
@@ -783,16 +801,46 @@ internal class KellvynMultiBlockTransformer private constructor(
         completionTokenIds: IntArray,
         learningRate: Float,
         weightDecay: Float,
-        cancellationCheck: (() -> Unit)?
+        cancellationCheck: (() -> Unit)?,
+        scheduledSamplingProbability: Float = 0.0f,
+        samplingSeed: Long = 7L,
+        endOfSequenceTokenId: Int? = null
     ) {
+        require(scheduledSamplingProbability.isFinite() &&
+            scheduledSamplingProbability in 0.0f..0.5f)
+        if (scheduledSamplingProbability <= 0.0f) {
+            for (index in completionTokenIds.indices) {
+                if (index and 15 == 0) cancellationCheck?.invoke()
+                trainOne(
+                    contextFor(promptTokenIds, completionTokenIds, index),
+                    completionTokenIds[index],
+                    learningRate,
+                    weightDecay
+                )
+            }
+            return
+        }
+
+        require(endOfSequenceTokenId == null || endOfSequenceTokenId in 0 until config.vocabularySize)
+        val random = Random(samplingSeed)
+        val sampledPrefix = ArrayList<Int>(promptTokenIds.size + completionTokenIds.size)
+        promptTokenIds.forEach(sampledPrefix::add)
         for (index in completionTokenIds.indices) {
-            if (index and 15 == 0) cancellationCheck?.invoke()
-            trainOne(
-                contextFor(promptTokenIds, completionTokenIds, index),
-                completionTokenIds[index],
-                learningRate,
-                weightDecay
-            )
+            if (index and 7 == 0) cancellationCheck?.invoke()
+            val context = sampledPrefix.takeLast(config.contextLength).toIntArray()
+            val goldToken = completionTokenIds[index]
+            val selectedToken = if (random.nextFloat() < scheduledSamplingProbability) {
+                val predictedToken = predictNext(context)
+                if (endOfSequenceTokenId == null || predictedToken != endOfSequenceTokenId) {
+                    predictedToken
+                } else {
+                    goldToken
+                }
+            } else {
+                goldToken
+            }
+            trainOne(context, goldToken, learningRate, weightDecay)
+            sampledPrefix += selectedToken
         }
     }
 

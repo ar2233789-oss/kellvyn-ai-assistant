@@ -303,6 +303,7 @@ internal object KellvynMultiBlockTrainingPipeline {
                         weightDecay = config.weightDecay,
                         scheduledSamplingProbability = scheduledSamplingProbability,
                         samplingSeed = samplingSeed,
+                        endOfSequenceTokenId = requireNotNull(tokenizer.endOfSequenceTokenId),
                         cancellationCheck = cancellationCheck
                     )
                     optimizerStep += 1L
