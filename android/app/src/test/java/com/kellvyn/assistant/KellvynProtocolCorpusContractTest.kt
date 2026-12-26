@@ -29,7 +29,7 @@ class KellvynProtocolCorpusContractTest {
             )
         }
         val report = selection.report
-        assertEquals("Leitor recusou registros: " + report, 480L, report.validRecords)
+        assertEquals("Leitor recusou registros: " + report, 590L, report.validRecords)
         assertEquals(0L, report.malformedRecords)
         assertEquals(0L, report.sensitiveRecords)
         assertFalse(report.needsManualReview)
@@ -68,9 +68,9 @@ class KellvynProtocolCorpusContractTest {
                     throw AssertionError("Corpus de protocolo não pode ensinar delegação.")
             }
         }
-        assertTrue(counts.getValue("FINAL") >= 8)
-        assertTrue(counts.getValue("CALL_TOOL") >= 8)
-        assertTrue(counts.getValue("PLAN") >= 8)
+        assertEquals(180, counts.getValue("FINAL"))
+        assertEquals(240, counts.getValue("CALL_TOOL"))
+        assertEquals(170, counts.getValue("PLAN"))
     }
 
     private fun readOnlyTools(): List<KellvynAgentTool> {
@@ -107,15 +107,34 @@ class KellvynProtocolCorpusContractTest {
             KellvynToolSpec(
                 name = "code_file_outline", description = "Lê estrutura Kotlin/Java.",
                 requiredArguments = setOf("project_id", "path"),
-                argumentSchemas = listOf(project, path)
+                argumentSchemas = listOf(project, path),
+                risk = KellvynToolRisk.READ_ONLY
             ),
             KellvynToolSpec(
-                name = "automation_queue_status", description = "Consulta fila local."
+                name = "workspace_list_files", description = "Lista caminhos relativos do projeto local.",
+                requiredArguments = setOf("project_id"),
+                argumentSchemas = listOf(project),
+                risk = KellvynToolRisk.READ_ONLY
+            ),
+            KellvynToolSpec(
+                name = "workspace_list_projects", description = "Lista projetos locais disponíveis.",
+                risk = KellvynToolRisk.READ_ONLY
+            ),
+            KellvynToolSpec(
+                name = "workspace_read_file", description = "Lê trecho UTF-8 limitado do workspace.",
+                requiredArguments = setOf("project_id", "path"),
+                argumentSchemas = listOf(project, path),
+                risk = KellvynToolRisk.READ_ONLY
+            ),
+            KellvynToolSpec(
+                name = "automation_queue_status", description = "Consulta fila local.",
+                risk = KellvynToolRisk.READ_ONLY
             ),
             KellvynToolSpec(
                 name = "automation_task_status", description = "Consulta tarefa local.",
                 requiredArguments = setOf("task_id"),
-                argumentSchemas = listOf(taskId)
+                argumentSchemas = listOf(taskId),
+                risk = KellvynToolRisk.READ_ONLY
             )
         )
         return specs.map { item ->

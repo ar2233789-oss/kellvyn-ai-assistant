@@ -188,7 +188,7 @@ def build() -> list[dict[str, str]]:
     cases.extend(("call_" + ident, request, available, call_wire(tool, args)) for ident, request, tool, args in CALL)
     cases.extend(("plan_" + ident, goal, available, plan_wire(ident, goal, one, two, q1, q2)) for ident, goal, one, two, q1, q2 in PLAN)
     if len(cases) != 59:
-        raise RuntimeError("O corpus precisa ter exatamente 57 intenções.")
+        raise RuntimeError("O corpus precisa ter exatamente 59 intenções.")
     rows, seen = [], set()
     call_arguments = {ident: args for ident, _, _, args in CALL}
     for intent, request, tool_names, completion in cases:
@@ -249,7 +249,7 @@ def main() -> None:
     encoded = payload.encode("utf-8")
     destination.write_bytes(encoded)
     counts = {kind: sum(row["id"].startswith("kn004v4_protocol_" + kind + "_") for row in rows) for kind in ("final", "call", "plan")}
-    print(f"{len(rows)} exemplos, 48 intenções, {counts}, {len(encoded)} bytes, sha256={hashlib.sha256(encoded).hexdigest()} -> {destination}")
+    print(f"{len(rows)} exemplos, 59 intenções, {counts}, {len(encoded)} bytes, sha256={hashlib.sha256(encoded).hexdigest()} -> {destination}")
 
 if __name__ == "__main__":
     main()
