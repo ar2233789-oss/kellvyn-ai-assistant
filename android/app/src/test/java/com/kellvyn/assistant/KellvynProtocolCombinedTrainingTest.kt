@@ -26,6 +26,13 @@ class KellvynProtocolCombinedTrainingTest {
         val corpusFile = File(requireNotNull(path))
         assumeTrue("Corpus conjunto ausente: $corpusFile", corpusFile.isFile)
 
+        val scheduledSamplingMax = System.getenv("KN004_SCHEDULED_SAMPLING_MAX")
+            ?.toFloatOrNull() ?: 0.15f
+        val scheduledSamplingStart = System.getenv("KN004_SCHEDULED_SAMPLING_START")
+            ?.toFloatOrNull() ?: 0.25f
+        require(scheduledSamplingMax.isFinite() && scheduledSamplingMax in 0.0f..0.5f)
+        require(scheduledSamplingStart.isFinite() && scheduledSamplingStart in 0.0f..0.9f)
+        val validationOnly = System.getenv("KN004_VALIDATION_ONLY") == "true"
         val config = KellvynMultiBlockTrainingConfig(
             contextLength = 512,
             maxMerges = 48,
@@ -34,8 +41,8 @@ class KellvynProtocolCombinedTrainingTest {
             learningRate = 0.003f,
             weightDecay = 0.01f,
             maxTotalTrainingSteps = 3_000_000L,
-            scheduledSamplingStartEpochFraction = 0.25f,
-            scheduledSamplingMaxProbability = 0.15f
+            scheduledSamplingStartEpochFraction = scheduledSamplingStart,
+            scheduledSamplingMaxProbability = scheduledSamplingMax
         )
         val selection = FileInputStream(corpusFile).use { input ->
             KellvynJsonlCorpusReader.read(
@@ -107,6 +114,71 @@ class KellvynProtocolCombinedTrainingTest {
             return trained.tokenizer.decode(generated.toIntArray()).trim()
         }
 
+        if (validationOnly) {
+            fun normalize(text: String): String = text.lowercase()
+                .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+                .trim()
+                .replace(Regex("\\s+"), " ")
+
+            fun tokenF1(actual: String, expected: String): Double {
+                val actualTokens = normalize(actual).split(' ').filter { it.isNotBlank() }
+                val expectedTokens = normalize(expected).split(' ').filter { it.isNotBlank() }
+                if (actualTokens.isEmpty() || expectedTokens.isEmpty()) return 0.0
+                val remaining = expectedTokens.toMutableList()
+                var overlap = 0
+                for (token in actualTokens) {
+                    val index = remaining.indexOf(token)
+                    if (index >= 0) {
+                        overlap++
+                        remaining.removeAt(index)
+                    }
+                }
+                if (overlap == 0) return 0.0
+                val precision = overlap.toDouble() / actualTokens.size
+                val recall = overlap.toDouble() / expectedTokens.size
+                return 2.0 * precision * recall / (precision + recall)
+            }
+
+            var exactMatches = 0
+            var f1Total = 0.0
+            for (example in validation) {
+                val generated = greedyCompletion(example)
+                val expected = normalize(example.completion)
+                val actual = normalize(generated)
+                if (actual == expected) exactMatches++
+                f1Total += tokenF1(generated, example.completion)
+            }
+            val protocolValidationExamples = validation.filter {
+                it.id.startsWith("kn004v4_protocol_")
+            }
+            var protocolParsed = 0
+            for (example in protocolValidationExamples) {
+                val generated = greedyCompletion(example)
+                if (KellvynDecisionProtocol.parse(generated, 1_800_000_930_001L) is
+                    KellvynDecisionProtocol.ParseResult.Accepted
+                ) protocolParsed++
+            }
+            val exact = exactMatches.toDouble() / validation.size.toDouble()
+            val f1 = f1Total / validation.size.toDouble()
+            val protocolParseRate = if (protocolValidationExamples.isEmpty()) 0.0 else
+                protocolParsed.toDouble() / protocolValidationExamples.size.toDouble()
+            println(
+                "KN004_JOINT_VALIDATION_ONLY " +
+                    "scheduledSamplingMax=$scheduledSamplingMax; " +
+                    "scheduledSamplingStart=$scheduledSamplingStart; " +
+                    "train=${train.size}; validation=${validation.size}; " +
+                    "validationExact=$exact; validationTokenF1=$f1; " +
+                    "protocolValidation=${protocolValidationExamples.size}; " +
+                    "protocolValidationParsed=$protocolParsed; " +
+                    "protocolValidationParseRate=$protocolParseRate; " +
+                    "steps=${trained.model.trainingSteps}; " +
+                    "fingerprint=${trained.model.parameterFingerprint()}"
+            )
+            assertEquals(299, validation.size)
+            assertEquals(59, protocolValidationExamples.size)
+            return
+        }
+
         val generatedById = linkedMapOf<String, String>()
         val behavior = KellvynNeuralBehaviorBenchmark.evaluate(
             modelFingerprint = trained.model.parameterFingerprint(),
@@ -140,6 +212,8 @@ class KellvynProtocolCombinedTrainingTest {
                 "exact=${behavior.exactMatchRate}; tokenF1=${behavior.meanTokenF1}; " +
                 "protocolParsed=$parsedProtocol; protocolRejected=$rejectedProtocol; " +
                 "protocolParseRate=$protocolParseRate; protocolTypeAccuracy=$protocolTypeAccuracy; " +
+                "scheduledSamplingMax=$scheduledSamplingMax; " +
+                "scheduledSamplingStart=$scheduledSamplingStart; " +
                 "fingerprint=${behavior.modelFingerprint}"
         )
 
