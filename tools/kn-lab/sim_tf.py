@@ -134,12 +134,12 @@ def run_tf(path, d, f, L, merges, epochs, lr, batch, ctx=256, selection_only=Fal
                 )
         minimum_train = 700 if epochs == 40 else 100
         if selection_only:
-            valid_shape = minimum_train <= len(tr) <= 975 and len(va) == 144
-            expected_shape = f"TRAIN {minimum_train}..975, VALIDATION 144"
+            valid_shape = minimum_train <= len(tr) <= 1_200 and len(va) == 240
+            expected_shape = f"TRAIN {minimum_train}..1200, VALIDATION 240"
             observed_shape = f"{len(tr)}/{len(va)}"
         else:
-            valid_shape = minimum_train <= len(tr) <= 975 and len(va) == 144 and len(te) == 288
-            expected_shape = f"TRAIN {minimum_train}..975, VALIDATION 144, TEST 288"
+            valid_shape = minimum_train <= len(tr) <= 1_200 and len(va) == 240 and len(te) == 480
+            expected_shape = f"TRAIN {minimum_train}..1200, VALIDATION 240, TEST 480"
             observed_shape = f"{len(tr)}/{len(va)}/{len(te)}"
         if not valid_shape:
             raise AssertionError(
