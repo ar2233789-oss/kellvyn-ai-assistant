@@ -74,6 +74,7 @@ jobs:
           gzip -t "$JOINT_ASSET"
           test -s "$JOINT_ASSET"
           sha256sum "$CORPUS" "$JOINT_ASSET"
+          echo "KN004_JOINT_CORPUS_SHA256=$(sha256sum "$CORPUS" | cut -d' ' -f1)" >> "$GITHUB_ENV"
           echo "Corpus sintético offline incluído na APK: $(stat -c '%s' "$JOINT_ASSET") bytes comprimidos"
 
       - name: Generate and verify approved local intent-head asset
@@ -108,6 +109,11 @@ jobs:
           test -s "$APK"
           unzip -t "$APK" >/dev/null
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.kellvyn.assistant'"
+          unzip -p "$APK" assets/kn004/kn_joint_seed_v8.jsonl.gz > "$RUNNER_TEMP/kn_joint_seed_v8.jsonl.gz"
+          gzip -t "$RUNNER_TEMP/kn_joint_seed_v8.jsonl.gz"
+          EMBEDDED_SHA="$(gzip -dc "$RUNNER_TEMP/kn_joint_seed_v8.jsonl.gz" | sha256sum | cut -d' ' -f1)"
+          test "$EMBEDDED_SHA" = "$KN004_JOINT_CORPUS_SHA256"
+          echo "Corpus empacotado verificado: $EMBEDDED_SHA"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$APK"
           cp "$APK" Kellvyn-IA.apk
 
