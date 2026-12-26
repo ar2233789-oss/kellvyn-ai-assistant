@@ -59,6 +59,18 @@ class LocalBrain(context: Context) : AutoCloseable {
         })
     }
 
+    /** The bundled corpus is used only after an explicit owner training command. */
+    fun canStartBundledJointProtocolTraining(prompt: String): Boolean =
+        KellvynLocalTrainingRequest.isJointProtocolExplicit(prompt)
+
+    fun trainOwnBundledJointProtocolModel(listener: TrainingListener) {
+        runtime.trainOwnBundledJointProtocolModel(object : KellvynRuntime.TrainingListener {
+            override fun onStatus(message: String) = listener.onStatus(message)
+            override fun onComplete(summary: String) = listener.onComplete(summary)
+            override fun onError(message: String) = listener.onError(message)
+        })
+    }
+
     fun reply(
         prompt: String,
         attachmentUri: Uri?,
