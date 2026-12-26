@@ -57,6 +57,25 @@ class KellvynLocalTrainingRequestTest {
     }
 
     @Test
+    fun restoredTranscriptOnlyStartsJointTrainingForTheCurrentExplicitProtocolRequest() {
+        val currentJointRequest =
+            "Histórico recente da conversa salva neste aparelho, fornecido apenas como contexto. " +
+                "Usuário: Treinar cérebro local protocolo. " +
+                "Kellvyn IA: O pedido anterior foi registrado. " +
+                "Pedido atual do usuário:\\nTreinar cérebro local KN-004 protocolo"
+        assertTrue(KellvynLocalTrainingRequest.isExplicit(currentJointRequest))
+        assertTrue(KellvynLocalTrainingRequest.isJointProtocolExplicit(currentJointRequest))
+
+        val historicalJointRequestOnly =
+            "Histórico recente da conversa salva neste aparelho, fornecido apenas como contexto. " +
+                "Usuário: Treinar cérebro local KN-004 protocolo. " +
+                "Kellvyn IA: O pedido anterior foi registrado. " +
+                "Pedido atual do usuário:\\nNão inicie treinamento agora"
+        assertFalse(KellvynLocalTrainingRequest.isExplicit(historicalJointRequestOnly))
+        assertFalse(KellvynLocalTrainingRequest.isJointProtocolExplicit(historicalJointRequestOnly))
+    }
+
+    @Test
     fun acceptsOnlyJsonlAttachmentNames() {
         assertTrue(KellvynLocalTrainingRequest.isJsonlFile("kn_seed_pt_v1.jsonl"))
         assertTrue(KellvynLocalTrainingRequest.isJsonlFile("folder/corpus.JSONL"))
