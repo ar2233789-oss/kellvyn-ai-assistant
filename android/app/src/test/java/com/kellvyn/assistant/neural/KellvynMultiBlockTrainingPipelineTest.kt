@@ -34,6 +34,45 @@ class KellvynMultiBlockTrainingPipelineTest {
         assertEquals(0.15f, final, 0.000001f)
     }
 
+    @Test
+    fun trainingPipelineEmitsOneProgressEventPerCompletedEpoch() {
+        val config = KellvynMultiBlockTrainingConfig(
+            contextLength = 128,
+            embeddingSize = 8,
+            headCount = 2,
+            feedForwardSize = 12,
+            depth = 2,
+            maxMerges = 8,
+            epochsPerExample = 3,
+            batchSize = 1,
+            maxTotalTrainingSteps = 10_000L,
+            learningRate = 0.003f,
+            weightDecay = 0.0f,
+            scheduledSamplingStartEpochFraction = 0.0f,
+            scheduledSamplingMaxProbability = 0.15f
+        )
+        val progress = mutableListOf<Triple<Int, Long, Float>>()
+
+        val trained = KellvynMultiBlockTrainingPipeline.train(
+            examples = sampleExamples(),
+            config = config,
+            createdAtMillis = 1_800_000_950_001L,
+            epochProgressCallback = { completed, total, updates, sampling ->
+                assertEquals(3, total)
+                progress += Triple(completed, updates, sampling)
+            }
+        )
+
+        assertEquals(listOf(1, 2, 3), progress.map { it.first })
+        assertTrue(progress.all { it.second > 0L })
+        assertTrue(progress.zipWithNext().all { (previous, next) ->
+            next.second >= previous.second
+        })
+        assertEquals(0.0f, progress.first().third, 0.000001f)
+        assertEquals(0.15f, progress.last().third, 0.000001f)
+        assertEquals(3, trained.manifest.completedEpochs)
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun scheduledSamplingConfigurationRejectsUnsafeReplacementProbability() {
         KellvynMultiBlockTrainingConfig(scheduledSamplingMaxProbability = 0.75f)
