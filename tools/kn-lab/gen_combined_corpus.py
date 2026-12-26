@@ -24,11 +24,11 @@ def build() -> list[dict[str, str]]:
             question, list(gen_protocol_corpus.TOOLS.keys())
         )
         row["completion"] = gen_protocol_corpus.final_wire(row["completion"].strip())
-        row["sourceReference"] = "tools/kn-lab/gen_combined_corpus.py v9"
+        row["sourceReference"] = "tools/kn-lab/gen_combined_corpus.py v10"
     protocol = gen_protocol_corpus.build()
     rows = direct + protocol
     ids = [row["id"] for row in rows]
-    if len(rows) != 2_990 or len(set(ids)) != len(ids):
+    if len(rows) != 3_170 or len(set(ids)) != len(ids):
         raise RuntimeError(
             f"Combined corpus contract failed: rows={len(rows)} unique_ids={len(set(ids))}"
         )

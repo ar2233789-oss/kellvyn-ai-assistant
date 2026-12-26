@@ -15,14 +15,14 @@ class CombinedCorpusTest(unittest.TestCase):
         first = gen_combined_corpus.build()
         second = gen_combined_corpus.build()
         self.assertEqual(first, second)
-        self.assertEqual(len(first), 2_990)
-        self.assertEqual(len({row["id"] for row in first}), 2_990)
+        self.assertEqual(len(first), 3_170)
+        self.assertEqual(len({row["id"] for row in first}), 3_170)
         self.assertTrue(all(set(row) == REQUIRED for row in first))
 
         direct = [row for row in first if not row["id"].startswith("kn004v4_protocol_")]
         protocol = [row for row in first if row["id"].startswith("kn004v4_protocol_")]
         self.assertEqual(len(direct), 2_400)
-        self.assertEqual(len(protocol), 590)
+        self.assertEqual(len(protocol), 770)
         self.assertEqual(protocol, sorted(protocol, key=lambda row: row["id"]))
         # All 2,990 examples teach the exact input/output envelope consumed by the central runtime.
         for row in first:
@@ -31,7 +31,7 @@ class CombinedCorpusTest(unittest.TestCase):
             self.assertTrue(row["completion"].endswith("\nEND"))
             self.assertEqual(
                 sum(line.startswith("TOOL name=") for line in row["prompt"].splitlines()),
-                8,
+                14,
             )
         direct_final = [row for row in direct if "\nFINAL\n" in row["completion"]]
         self.assertEqual(len(direct_final), 2_400)
@@ -47,12 +47,12 @@ class CombinedCorpusTest(unittest.TestCase):
             self.assertIn(kind, counts)
             counts[kind] += 1
             self.assertNotIn("DELEGATE", row["completion"])
-        self.assertEqual(counts, {"final": 180, "call": 240, "plan": 170})
+        self.assertEqual(counts, {"final": 180, "call": 420, "plan": 170})
         tool_counts = {
             name: sum(1 for _, _, tool, _ in gen_protocol_corpus.CALL if tool == name)
             for name in gen_protocol_corpus.TOOLS
         }
-        self.assertEqual(len(tool_counts), 8)
+        self.assertEqual(len(tool_counts), 14)
         self.assertTrue(all(count >= 2 for count in tool_counts.values()), tool_counts)
 
 

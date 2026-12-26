@@ -226,6 +226,12 @@ class KellvynMultiBlockInferenceEngineTest {
             "TOOL name=workspace_read_file risk=READ_ONLY args=path,project_id",
             "TOOL name=automation_queue_status risk=READ_ONLY args=none",
             "TOOL name=automation_task_status risk=READ_ONLY args=task_id",
+            "TOOL name=device_resource_snapshot risk=READ_ONLY args=none",
+            "TOOL name=memory_search risk=READ_ONLY args=limit,query",
+            "TOOL name=artifact_store_status risk=READ_ONLY args=none",
+            "TOOL name=artifact_list_task risk=READ_ONLY args=task_id",
+            "TOOL name=artifact_verify risk=READ_ONLY args=artifact_id",
+            "TOOL name=studio_capability_inventory risk=READ_ONLY args=none",
             "DECISION:"
         ).joinToString("\n")
         val tokenizer = KellvynBpeTokenizer.train(listOf(samplePrompt), maxMerges = 48)
@@ -343,6 +349,30 @@ class KellvynMultiBlockInferenceEngineTest {
         KellvynToolSpec(
             name = "automation_task_status", description = "test",
             requiredArguments = setOf("task_id"), risk = KellvynToolRisk.READ_ONLY
+        ),
+        KellvynToolSpec(
+            name = "device_resource_snapshot", description = "test",
+            risk = KellvynToolRisk.READ_ONLY
+        ),
+        KellvynToolSpec(
+            name = "memory_search", description = "test",
+            requiredArguments = setOf("query", "limit"), risk = KellvynToolRisk.READ_ONLY
+        ),
+        KellvynToolSpec(
+            name = "artifact_store_status", description = "test",
+            risk = KellvynToolRisk.READ_ONLY
+        ),
+        KellvynToolSpec(
+            name = "artifact_list_task", description = "test",
+            requiredArguments = setOf("task_id"), risk = KellvynToolRisk.READ_ONLY
+        ),
+        KellvynToolSpec(
+            name = "artifact_verify", description = "test",
+            requiredArguments = setOf("artifact_id"), risk = KellvynToolRisk.READ_ONLY
+        ),
+        KellvynToolSpec(
+            name = "studio_capability_inventory", description = "test",
+            risk = KellvynToolRisk.READ_ONLY
         )
     )
 

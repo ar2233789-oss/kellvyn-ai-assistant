@@ -51,32 +51,32 @@ class KellvynProtocolCombinedTrainingTest {
                 maxExamples = 3_000,
                 maxRetainedUtf8Bytes = 6_000_000L,
                 minimumTrainExamples = 1_800,
-                minimumValidationExamples = 299,
-                minimumTestExamples = 598
+                minimumValidationExamples = 317,
+                minimumTestExamples = 634
             )
         }
-        assertEquals(2_990L, selection.report.validRecords)
+        assertEquals(3_170L, selection.report.validRecords)
         assertEquals(0L, selection.report.malformedRecords)
         assertEquals(0L, selection.report.sensitiveRecords)
         assertTrue("A seleção conjunta não cabe nos limites: ${selection.report.reasons}",
             selection.report.readyForTraining)
         assertEquals(1_800, selection.report.selectedTrain)
-        assertEquals(299, selection.report.selectedValidation)
-        assertEquals(598, selection.report.selectedTest)
+        assertEquals(317, selection.report.selectedValidation)
+        assertEquals(634, selection.report.selectedTest)
 
         val train = selection.examples.filter { it.split == KellvynTrainingSplit.TRAIN }
         val validation = selection.examples.filter { it.split == KellvynTrainingSplit.VALIDATION }
         val test = selection.examples.filter { it.split == KellvynTrainingSplit.TEST }
         assertEquals(1_800, train.size)
-        assertEquals(299, validation.size)
-        assertEquals(598, test.size)
+        assertEquals(317, validation.size)
+        assertEquals(634, test.size)
 
         val protocolTrain = train.count { it.id.startsWith("kn004v4_protocol_") }
         val protocolValidation = validation.count { it.id.startsWith("kn004v4_protocol_") }
         val protocolTest = test.filter { it.id.startsWith("kn004v4_protocol_") }
         assertTrue("Exemplos de protocolo insuficientes no TRAIN: $protocolTrain", protocolTrain >= 300)
-        assertEquals(59, protocolValidation)
-        assertEquals(118, protocolTest.size)
+        assertEquals(77, protocolValidation)
+        assertEquals(154, protocolTest.size)
 
         val trained = KellvynMultiBlockTrainingPipeline.train(
             examples = selection.examples,
@@ -277,7 +277,13 @@ class KellvynProtocolCombinedTrainingTest {
             protocolTool("workspace_list_projects", emptySet()),
             protocolTool("workspace_read_file", setOf("path", "project_id")),
             protocolTool("automation_queue_status", emptySet()),
-            protocolTool("automation_task_status", setOf("task_id"))
+            protocolTool("automation_task_status", setOf("task_id")),
+            protocolTool("device_resource_snapshot", emptySet()),
+            protocolTool("memory_search", setOf("query", "limit")),
+            protocolTool("artifact_store_status", emptySet()),
+            protocolTool("artifact_list_task", setOf("task_id")),
+            protocolTool("artifact_verify", setOf("artifact_id")),
+            protocolTool("studio_capability_inventory", emptySet())
         )
     )
 

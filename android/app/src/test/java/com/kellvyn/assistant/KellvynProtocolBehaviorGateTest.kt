@@ -12,10 +12,10 @@ import org.junit.Test
 class KellvynProtocolBehaviorGateTest {
     @Test
     fun jointTestGateRequiresValidFinalCallsAndReadOnlyPlans() {
-        val examples = List(28) { index ->
+        val examples = List(42) { index ->
             val kind = when {
                 index < 6 -> "final"
-                index < 22 -> "call"
+                index < 34 -> "call"
                 else -> "plan"
             }
             example("kn004v4_protocol_${kind}_case${index.toString().padStart(2, '0')}_10_00_00")
@@ -36,9 +36,9 @@ class KellvynProtocolBehaviorGateTest {
         )
 
         assertTrue(report.eligible)
-        assertEquals(28, report.sampleCount)
-        assertEquals(28, report.parsedCount)
-        assertEquals(28, report.validDecisionCount)
+        assertEquals(42, report.sampleCount)
+        assertEquals(42, report.parsedCount)
+        assertEquals(42, report.validDecisionCount)
         assertEquals(1.0, report.parseRate, 0.0)
         assertEquals(1.0, report.validDecisionRate, 0.0)
     }
@@ -116,7 +116,13 @@ class KellvynProtocolBehaviorGateTest {
             "workspace_list_projects",
             "workspace_read_file",
             "automation_queue_status",
-            "automation_task_status"
+            "automation_task_status",
+            "device_resource_snapshot",
+            "memory_search",
+            "artifact_store_status",
+            "artifact_list_task",
+            "artifact_verify",
+            "studio_capability_inventory"
         )
         val index = ((caseNumber - 6) % names.size + names.size) % names.size
         return names[index]
@@ -161,6 +167,12 @@ class KellvynProtocolBehaviorGateTest {
             "workspace_read_file" -> mapOf("project_id" to "kn004-protocolo", "path" to "src/Main.kt")
             "automation_queue_status" -> emptyMap()
             "automation_task_status" -> mapOf("task_id" to "task-demo-001")
+            "device_resource_snapshot" -> emptyMap()
+            "memory_search" -> mapOf("query" to "decisões do projeto KN-004", "limit" to "3")
+            "artifact_store_status" -> emptyMap()
+            "artifact_list_task" -> mapOf("task_id" to "task-demo-001")
+            "artifact_verify" -> mapOf("artifact_id" to "a".repeat(64))
+            "studio_capability_inventory" -> emptyMap()
             else -> error("Ferramenta não prevista: $name")
         }
         return buildList {
@@ -197,7 +209,13 @@ class KellvynProtocolBehaviorGateTest {
             tool("workspace_list_projects", emptySet()),
             tool("workspace_read_file", setOf("path", "project_id")),
             tool("automation_queue_status", emptySet()),
-            tool("automation_task_status", setOf("task_id"))
+            tool("automation_task_status", setOf("task_id")),
+            tool("device_resource_snapshot", emptySet()),
+            tool("memory_search", setOf("query", "limit")),
+            tool("artifact_store_status", emptySet()),
+            tool("artifact_list_task", setOf("task_id")),
+            tool("artifact_verify", setOf("artifact_id")),
+            tool("studio_capability_inventory", emptySet())
         )
     )
 

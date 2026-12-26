@@ -29,7 +29,7 @@ class KellvynProtocolCorpusContractTest {
             )
         }
         val report = selection.report
-        assertEquals("Leitor recusou registros: " + report, 590L, report.validRecords)
+        assertEquals("Leitor recusou registros: " + report, 770L, report.validRecords)
         assertEquals(0L, report.malformedRecords)
         assertEquals(0L, report.sensitiveRecords)
         assertFalse(report.needsManualReview)
@@ -40,7 +40,7 @@ class KellvynProtocolCorpusContractTest {
         val registry = KellvynToolRegistry(readOnlyTools())
         val risks = registry.names().associateWith { KellvynStepRisk.READ_ONLY }
         val planner = KellvynTaskPlanner()
-        // report.validRecords covers the complete JSONL (590 rows); selection.examples
+        // report.validRecords covers the complete JSONL (770 rows); selection.examples
         // is intentionally smaller because the reader applies the training/resource budget.
         val counts = mutableMapOf("FINAL" to 0, "CALL_TOOL" to 0, "PLAN" to 0)
         val selectedCallTools = mutableSetOf<String>()
@@ -77,7 +77,7 @@ class KellvynProtocolCorpusContractTest {
         assertTrue("A amostra selecionada precisa conter CALL_TOOL.", counts.getValue("CALL_TOOL") >= 8)
         assertTrue("A amostra selecionada precisa conter PLAN.", counts.getValue("PLAN") >= 8)
         assertEquals(
-            "A amostra selecionada precisa cobrir as oito ferramentas.",
+            "A amostra selecionada precisa cobrir as 14 ferramentas.",
             registry.names().toSet(),
             selectedCallTools
         )
@@ -146,6 +146,48 @@ class KellvynProtocolCorpusContractTest {
                 name = "automation_task_status", description = "Consulta tarefa local.",
                 requiredArguments = setOf("task_id"),
                 argumentSchemas = listOf(taskId),
+                risk = KellvynToolRisk.READ_ONLY
+            ),
+            KellvynToolSpec(
+                name = "device_resource_snapshot", description = "Consulta recursos do aparelho.",
+                risk = KellvynToolRisk.READ_ONLY
+            ),
+            KellvynToolSpec(
+                name = "memory_search", description = "Pesquisa memória não sensível.",
+                requiredArguments = setOf("query"),
+                optionalArguments = setOf("limit"),
+                argumentSchemas = listOf(
+                    KellvynToolArgumentSchema("query", KellvynToolArgumentType.TEXT, maxLength = 160),
+                    KellvynToolArgumentSchema(
+                        "limit", KellvynToolArgumentType.INTEGER, required = false,
+                        maxLength = 2, minInteger = 1L, maxInteger = 5L
+                    )
+                ),
+                risk = KellvynToolRisk.READ_ONLY
+            ),
+            KellvynToolSpec(
+                name = "artifact_store_status", description = "Consulta armazenamento de artefatos.",
+                risk = KellvynToolRisk.READ_ONLY
+            ),
+            KellvynToolSpec(
+                name = "artifact_list_task", description = "Lista metadados de tarefa.",
+                requiredArguments = setOf("task_id"),
+                argumentSchemas = listOf(taskId),
+                risk = KellvynToolRisk.READ_ONLY
+            ),
+            KellvynToolSpec(
+                name = "artifact_verify", description = "Verifica artefato sem abrir binário.",
+                requiredArguments = setOf("artifact_id"),
+                argumentSchemas = listOf(
+                    KellvynToolArgumentSchema(
+                        "artifact_id", KellvynToolArgumentType.TEXT, maxLength = 64,
+                        pattern = "^[a-f0-9]{64}$"
+                    )
+                ),
+                risk = KellvynToolRisk.READ_ONLY
+            ),
+            KellvynToolSpec(
+                name = "studio_capability_inventory", description = "Lista capacidades registradas.",
                 risk = KellvynToolRisk.READ_ONLY
             )
         )

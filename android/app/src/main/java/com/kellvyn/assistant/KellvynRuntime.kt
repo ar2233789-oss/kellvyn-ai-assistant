@@ -1643,12 +1643,12 @@ internal class KellvynRuntime(context: Context) {
 
     private companion object {
         const val MAX_IMPORTED_IMAGE_BYTES = 64L * 1024L * 1024L
-        const val JOINT_CORPUS_ASSET = "kn004/kn_joint_seed_v8.jsonl"
+        const val JOINT_CORPUS_ASSET = "kn004/kn_joint_seed_v9.jsonl"
         const val JOINT_CORPUS_MAX_EXAMPLES = 3_000
         const val JOINT_CORPUS_MAX_RETAINED_BYTES = 6_000_000L
         const val JOINT_CORPUS_MIN_TRAIN = 1_800
-        const val JOINT_CORPUS_MIN_VALIDATION = 299
-        const val JOINT_CORPUS_MIN_TEST = 598
+        const val JOINT_CORPUS_MIN_VALIDATION = 317
+        const val JOINT_CORPUS_MIN_TEST = 634
         const val KEY_APPROVED_FINGERPRINT = "kn004.behavior.fingerprint"
         const val KEY_PROTOCOL_APPROVED_FINGERPRINT = "kn004.protocol.behavior.fingerprint"
         const val KEY_APPROVED_TEST_COUNT = "kn004.behavior.test_count"

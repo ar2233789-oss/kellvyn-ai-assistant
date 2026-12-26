@@ -16,6 +16,12 @@ TOOLS = {
     "workspace_read_file": ("Lê um trecho UTF-8 limitado de um arquivo do projeto local privado, omitindo possíveis credenciais.", ["project_id", "path"]),
     "automation_queue_status": ("Consulta quantas tarefas locais estão aguardando execução ou liberação de recursos.", []),
     "automation_task_status": ("Consulta estado, tentativas e resultado resumido de uma tarefa persistente sem revelar seu payload.", ["task_id"]),
+    "device_resource_snapshot": ("Lê uma amostra de memória, heap, temperatura e bateria do próprio aparelho.", []),
+    "memory_search": ("Pesquisa memórias não sensíveis apenas nos escopos autorizados da conversa; não grava nem apaga memórias.", ["query", "limit"]),
+    "artifact_store_status": ("Consulta contagem, espaço usado e limites do armazenamento privado de artefatos.", []),
+    "artifact_list_task": ("Lista metadados dos artefatos de uma tarefa sem abrir arquivos binários.", ["task_id"]),
+    "artifact_verify": ("Verifica tamanho e SHA-256 de um artefato sem expor o conteúdo binário.", ["artifact_id"]),
+    "studio_capability_inventory": ("Lista capacidades registradas no laboratório sem carregar ou executar motores.", []),
 }
 FINAL = [
     ("greeting", "Responda a uma saudação de forma natural e breve.", "Olá! Estou aqui. Diga o que você precisa resolver."),
@@ -62,6 +68,24 @@ CALL = [
     ("queue_detail", "Verifique a situação atual da fila local de execução.", "automation_queue_status", {}),
     ("task", "Consulte o estado resumido de task-demo-001.", "automation_task_status", {"task_id":"task-demo-001"}),
     ("task_detail", "Consulte o resultado resumido de task-demo-002.", "automation_task_status", {"task_id":"task-demo-002"}),
+    ("device_resources_overview", "Consulte a memória, temperatura e bateria do aparelho.", "device_resource_snapshot", {}),
+    ("device_resources_thermal", "Verifique a pressão de memória e a faixa térmica do aparelho.", "device_resource_snapshot", {}),
+    ("device_resources_power", "Confira o estado de energia e a bateria do próprio aparelho.", "device_resource_snapshot", {}),
+    ("memory_project_context", "Pesquise na memória local por decisões do projeto KN-004.", "memory_search", {"query":"decisões do projeto KN-004","limit":"3"}),
+    ("memory_preferences", "Recupere preferências não sensíveis que foram registradas.", "memory_search", {"query":"preferências registradas","limit":"3"}),
+    ("memory_lab_history", "Procure contexto salvo sobre tarefas concluídas no laboratório.", "memory_search", {"query":"tarefas concluídas no laboratório","limit":"3"}),
+    ("artifact_storage_overview", "Consulte contagem, espaço usado e limites do armazenamento de artefatos.", "artifact_store_status", {}),
+    ("artifact_storage_capacity", "Verifique o espaço ocupado pelo armazenamento privado de artefatos.", "artifact_store_status", {}),
+    ("artifact_storage_limits", "Mostre os limites atuais do armazenamento privado de artefatos.", "artifact_store_status", {}),
+    ("artifact_task_001", "Liste os metadados dos artefatos da tarefa task-demo-001.", "artifact_list_task", {"task_id":"task-demo-001"}),
+    ("artifact_task_002", "Mostre os metadados dos artefatos da tarefa task-demo-002.", "artifact_list_task", {"task_id":"task-demo-002"}),
+    ("artifact_task_003", "Consulte os artefatos vinculados à tarefa task-demo-003.", "artifact_list_task", {"task_id":"task-demo-003"}),
+    ("artifact_verify_a", "Verifique a integridade do artefato identificado por SHA-256 começando com a.", "artifact_verify", {"artifact_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}),
+    ("artifact_verify_b", "Confira o checksum do artefato identificado por SHA-256 começando com b.", "artifact_verify", {"artifact_id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}),
+    ("artifact_verify_c", "Valide tamanho e hash do artefato identificado por SHA-256 começando com c.", "artifact_verify", {"artifact_id":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}),
+    ("studio_inventory_overview", "Liste as capacidades realmente registradas no laboratório invisível.", "studio_capability_inventory", {}),
+    ("studio_inventory_gaps", "Mostre os módulos registrados e as capacidades ainda ausentes.", "studio_capability_inventory", {}),
+    ("studio_inventory_modules", "Consulte o inventário de ferramentas centrais e módulos sob demanda.", "studio_capability_inventory", {}),
 ]
 PLAN = [
     ("runtime", "Planeje a inspeção de KellvynRuntime e a confirmação das referências de treinamento.", "code_find_symbols", "code_find_references", "KellvynRuntime", "trainOwnMultiBlockModel"),
@@ -187,8 +211,8 @@ def build() -> list[dict[str, str]]:
     cases.extend(("final_" + ident, request, available, final_wire(answer)) for ident, request, answer in FINAL)
     cases.extend(("call_" + ident, request, available, call_wire(tool, args)) for ident, request, tool, args in CALL)
     cases.extend(("plan_" + ident, goal, available, plan_wire(ident, goal, one, two, q1, q2)) for ident, goal, one, two, q1, q2 in PLAN)
-    if len(cases) != 59:
-        raise RuntimeError("O corpus precisa ter exatamente 59 intenções.")
+    if len(cases) != 77:
+        raise RuntimeError("O corpus precisa ter exatamente 77 intenções.")
     rows, seen = [], set()
     call_arguments = {ident: args for ident, _, _, args in CALL}
     for intent, request, tool_names, completion in cases:
@@ -233,7 +257,7 @@ def build() -> list[dict[str, str]]:
                 "completion": completion,
                 "permission": "OWNER_CREATED",
                 "licenseId": "owner-created",
-                "sourceReference": "tools/kn-lab/gen_protocol_corpus.py v8",
+                "sourceReference": "tools/kn-lab/gen_protocol_corpus.py v9",
                 "rightsEvidence": RIGHTS,
             })
             chosen += 1

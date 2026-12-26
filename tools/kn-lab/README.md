@@ -36,13 +36,15 @@ Esta pasta contém experimentos reprodutíveis para preparar e avaliar o pipelin
 
 ## Corpus experimental de protocolo KELLVYN/1
 
-- `gen_protocol_corpus.py` gera separadamente 480 exemplos sintéticos: 48 intenções, com 160 saídas `FINAL`, 160 `CALL_TOOL` e 160 `PLAN`.
-- O catálogo limita as chamadas a cinco ferramentas locais `READ_ONLY`: busca de símbolos, busca de referências, contorno de arquivo e consultas de fila/tarefa. Os argumentos respeitam os nomes e formatos dos contratos do registro de ferramentas.
-- Os planos usam apenas etapas de leitura, dependências explícitas, pré-condições e critérios verificáveis. Nenhum exemplo `DELEGATE` é gerado.
-- Os IDs mantêm o formato de famílias v4; as dez paráfrases de cada intenção permanecem na mesma família lógica para o particionamento do leitor Kotlin.
-- CI valida determinismo/JSONL/hex no Python e passa os exemplos pelo leitor JSONL, parser KELLVYN/1, schemas de ferramentas e planner Kotlin.
-- **Não está ligado ao runtime nem liberado para o treinamento ativo.** O adapter atual continua sendo pergunta/resposta de uma mensagem e não inclui catálogo de capacidades no prompt. A ativação exige adapter protocol-aware, seleção de ferramentas contextual, benchmark TEST independente e gate de promoção com fingerprint.
-- O corpus é uma base de contrato e não uma prova de competência do modelo. Mesmo que o parser aceite os registros, só um treinamento Kotlin real e um benchmark comportamental aprovado podem qualificar os pesos.
+- A versão v9 do gerador produz 770 exemplos sintéticos em 77 intenções: 180 saídas `FINAL`, 420 `CALL_TOOL` e 170 `PLAN`.
+- O inventário contém 14 ferramentas locais `READ_ONLY`: oito de navegação do workspace/estado da automação e seis de consulta a recursos do aparelho, memória não sensível, armazenamento/metadados de artefatos e inventário de capacidades.
+- `memory_search` recebe somente escopos autorizados da conversa e filtra entradas sensíveis; consultas de artefatos expõem apenas metadados/checksum, nunca binários no contexto do modelo.
+- Nenhuma ferramenta de escrita, exclusão, agendamento, execução de comandos ou delegação entra na allowlist neural.
+- Os planos usam etapas `READ_ONLY`, dependências explícitas, pré-condições e critérios verificáveis. Nenhum exemplo `DELEGATE` é gerado.
+- Os IDs mantêm famílias v4; as dez paráfrases de cada intenção são particionadas como duas famílias TEST, uma VALIDATION e sete TRAIN.
+- CI valida determinismo/JSONL/hex no Python e passa os exemplos pelo leitor JSONL, parser KELLVYN/1, schemas reais das ferramentas e planner Kotlin.
+- A promoção continua bloqueada até treino Kotlin real, geração livre e gates independentes TEST geral/protocolo aprovados para o mesmo fingerprint.
+- O corpus é uma base de contrato, não uma prova de competência. Parser aceitando exemplos não demonstra que os pesos aprenderam a selecionar corretamente as ferramentas.
 
 
 ## Ajuste de decodificação para tokens BPE repetidos
@@ -56,12 +58,12 @@ Esta pasta contém experimentos reprodutíveis para preparar e avaliar o pipelin
 ## Treinar o KN-004 conjunto no aparelho
 
 O workflow **KN-004 joint Q&A + KELLVYN protocol training diagnostic** publica o artefato
-`kn004-joint-corpus-v8`, contendo `kn_joint_seed_v8.jsonl` e seu SHA-256.
+`kn004-joint-corpus-v9`, contendo `kn_joint_seed_v9.jsonl` e seu SHA-256.
 
-1. Baixe o artefato `kn004-joint-corpus-v8` na execução mais recente concluída do workflow.
-2. Extraia `kn_joint_seed_v8.jsonl` no telefone.
+1. Baixe o artefato `kn004-joint-corpus-v9` na execução mais recente concluída do workflow.
+2. Extraia `kn_joint_seed_v9.jsonl` no telefone.
 3. No chat da Kellvyn, anexe esse arquivo e envie: **Treinar cérebro local KN-004 protocolo**.
 4. O Android fará a auditoria JSONL, treinamento local, checkpoint candidato e os dois gates de TEST.
-5. O protocolo disponibiliza oito ferramentas locais somente de leitura (navegação de código, descoberta/listagem de projetos, leitura limitada do workspace e estado da fila); o checkpoint só substitui o anterior se passar pelo gate geral e pelo gate KELLVYN/1 (FINAL, CALL_TOOL e PLAN), incluindo cobertura por ferramenta.
+5. O protocolo disponibiliza 14 consultas locais somente de leitura. Escrita, exclusão, execução de comandos e delegação continuam fora da allowlist; o checkpoint só substitui o anterior se passar pelos gates geral e KELLVYN/1 (FINAL, CALL_TOOL e PLAN), incluindo cobertura individual das ferramentas.
 
 O artefato contém apenas dados de treinamento originais. Ele não é um modelo pré-treinado e não executa inferência remota. Depois de importado, o treinamento e a inferência usam o próprio aparelho.

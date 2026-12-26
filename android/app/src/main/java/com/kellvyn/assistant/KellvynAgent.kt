@@ -1432,7 +1432,13 @@ internal class KellvynToolRegistry(tools: List<KellvynAgentTool>) {
             "workspace_list_projects",
             "workspace_read_file",
             "automation_queue_status",
-            "automation_task_status"
+            "automation_task_status",
+            "device_resource_snapshot",
+            "memory_search",
+            "artifact_store_status",
+            "artifact_list_task",
+            "artifact_verify",
+            "studio_capability_inventory"
         )
         return names.map { name ->
             val spec = registered[name]?.spec
