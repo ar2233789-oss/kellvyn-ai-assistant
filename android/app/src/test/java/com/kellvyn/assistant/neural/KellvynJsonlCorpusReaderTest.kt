@@ -161,7 +161,7 @@ class KellvynJsonlCorpusReaderTest {
         assertEquals(320L, result.report.validRecords)
         assertEquals(208, result.report.selectedTrain)
         assertEquals(32, result.report.selectedValidation)
-        assertEquals(64, result.report.selectedTest
+        assertEquals(64, result.report.selectedTest)
 
         // The v4 family hash uses real NUL separators between seed, intent and index.
         // These fixed families detect accidental literal backslash-u hashing.
