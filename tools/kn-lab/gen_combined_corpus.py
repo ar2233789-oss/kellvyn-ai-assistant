@@ -13,6 +13,18 @@ import gen_protocol_corpus
 
 def build() -> list[dict[str, str]]:
     direct = gen_corpus.build()
+    # Preserve the closed-set head's raw training source in the separate legacy corpus;
+    # the joint Transformer sees a single KELLVYN/1 prompt and FINAL wire contract.
+    for row in direct:
+        prompt = row["prompt"]
+        if not prompt.startswith("Pergunta: ") or not prompt.endswith(" Resposta:"):
+            raise RuntimeError("Direct Q/A record does not match the seven-field seed prompt contract.")
+        question = prompt[len("Pergunta: "):-len(" Resposta:")].strip()
+        row["prompt"] = gen_protocol_corpus.make_prompt(
+            question, list(gen_protocol_corpus.TOOLS.keys())
+        )
+        row["completion"] = gen_protocol_corpus.final_wire(row["completion"].strip())
+        row["sourceReference"] = "tools/kn-lab/gen_combined_corpus.py v2"
     protocol = gen_protocol_corpus.build()
     rows = direct + protocol
     ids = [row["id"] for row in rows]
