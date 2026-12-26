@@ -425,6 +425,40 @@ class KellvynMultiBlockTrainingPipelineTest {
     }
 
     @Test
+    fun trainingPipelineEmitsPeriodicFullStateCheckpoints() {
+        val checkpoints = mutableListOf<KellvynMultiBlockTrainingResult>()
+        val examples = sampleExamples()
+        val config = KellvynMultiBlockTrainingConfig(
+            contextLength = 48,
+            embeddingSize = 8,
+            headCount = 2,
+            feedForwardSize = 12,
+            depth = 2,
+            seed = 8510L,
+            maxMerges = 8,
+            epochsPerExample = 2,
+            batchSize = 1,
+            learningRate = 0.004f,
+            weightDecay = 0.0f,
+            maxTotalTrainingSteps = 10_000L
+        )
+
+        val result = KellvynMultiBlockTrainingPipeline.train(
+            examples = examples,
+            config = config,
+            createdAtMillis = 1_800_000_851_000L,
+            checkpointCallback = { checkpoints += it }
+        )
+
+        assertEquals(2, checkpoints.size)
+        assertEquals(1L, checkpoints.first().model.trainingSteps)
+        assertEquals(result.model.trainingSteps, checkpoints.last().model.trainingSteps)
+        assertTrue(checkpoints.all { it.model.hasTrainingState() })
+        assertTrue(checkpoints.all { it.manifest.finalValidationLoss.isFinite() })
+        assertTrue(checkpoints.all { it.manifest.heldOutTestLoss.isFinite() })
+    }
+
+    @Test
     fun inferenceBundleRestoresFromVerifiedModelSliceWithoutAdamWState() {
         val trained = KellvynMultiBlockTrainingPipeline.train(
             examples = sampleExamples(),

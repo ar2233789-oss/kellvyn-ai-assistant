@@ -369,7 +369,12 @@ internal class KellvynRuntime(context: Context) {
                     config = config,
                     createdAtMillis = createdAtMillis,
                     cancellationCheck = { trainingContext.ensureActive() },
-                    resumeFrom = resumeCandidate
+                    resumeFrom = resumeCandidate,
+                    checkpointCallback = { snapshot ->
+                        kotlinx.coroutines.runBlocking(Dispatchers.IO) {
+                            neuralModelStore.saveMultiBlockTrainingCandidate(snapshot)
+                        }
+                    }
                 )
                 candidate to (resumeCandidate != null)
             }

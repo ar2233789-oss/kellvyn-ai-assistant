@@ -190,7 +190,8 @@ internal object KellvynMultiBlockTrainingPipeline {
         config: KellvynMultiBlockTrainingConfig = KellvynMultiBlockTrainingConfig(),
         createdAtMillis: Long = System.currentTimeMillis(),
         cancellationCheck: () -> Unit = {},
-        resumeFrom: KellvynRestoredMultiBlockBundle? = null
+        resumeFrom: KellvynRestoredMultiBlockBundle? = null,
+        checkpointCallback: ((KellvynMultiBlockTrainingResult) -> Unit)? = null
     ): KellvynMultiBlockTrainingResult {
         cancellationCheck()
         require(createdAtMillis > 0L)
@@ -340,6 +341,7 @@ internal object KellvynMultiBlockTrainingPipeline {
         require(optimizerUpdates > 0L)
         var optimizerStep = 0L
 
+        val checkpointInterval = maxOf(1, (config.epochsPerExample + 3) / 4)
         for ((epochIndex, order) in epochOrders.withIndex()) {
             cancellationCheck()
             val scheduledSamplingProbability = scheduledSamplingProbability(config, epochIndex)
@@ -386,6 +388,23 @@ internal object KellvynMultiBlockTrainingPipeline {
                     }
                 }
             }
+            if (checkpointCallback != null &&
+                (epochIndex + 1) % checkpointInterval == 0
+            ) {
+                cancellationCheck()
+                val checkpointValidationLoss = meanCompletionLoss(validationEncoded)
+                val checkpointTestLoss = meanCompletionLoss(testEncoded)
+                checkpointCallback(
+                    KellvynMultiBlockTrainingResult(
+                        tokenizer = tokenizer,
+                        model = model,
+                        manifest = buildProgressManifest(
+                            checkpointValidationLoss,
+                            checkpointTestLoss
+                        )
+                    )
+                )
+            }
         }
         check(optimizerStep == optimizerUpdates) {
             "Contagem de updates KN-004 divergiu: esperado=$optimizerUpdates, real=$optimizerStep."
@@ -399,7 +418,10 @@ internal object KellvynMultiBlockTrainingPipeline {
         val heldOutTestLoss = meanCompletionLoss(testEncoded)
         cancellationCheck()
 
-        val manifest = KellvynMultiBlockTrainingManifest(
+        fun buildProgressManifest(
+            validationLoss: Double,
+            testLoss: Double
+        ) = KellvynMultiBlockTrainingManifest(
             createdAtMillis = createdAtMillis,
             entries = entries,
             maxMerges = tokenizer.mergeCount,
@@ -413,8 +435,8 @@ internal object KellvynMultiBlockTrainingPipeline {
             learningRate = config.learningRate,
             weightDecay = config.weightDecay,
             initialValidationLoss = initialValidationLoss,
-            finalValidationLoss = finalValidationLoss,
-            heldOutTestLoss = heldOutTestLoss,
+            finalValidationLoss = validationLoss,
+            heldOutTestLoss = testLoss,
             totalTrainingSteps = model.trainingSteps,
             vocabularySize = tokenizer.vocabularySize,
             batchSize = config.batchSize,
@@ -423,6 +445,7 @@ internal object KellvynMultiBlockTrainingPipeline {
             scheduledSamplingStartEpochFraction = config.scheduledSamplingStartEpochFraction,
             scheduledSamplingMaxProbability = config.scheduledSamplingMaxProbability
         )
+        val manifest = buildProgressManifest(finalValidationLoss, heldOutTestLoss)
         return KellvynMultiBlockTrainingResult(tokenizer, model, manifest)
     }
 
