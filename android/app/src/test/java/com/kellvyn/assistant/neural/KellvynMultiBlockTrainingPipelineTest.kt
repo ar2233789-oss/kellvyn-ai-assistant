@@ -106,6 +106,7 @@ class KellvynMultiBlockTrainingPipelineTest {
         val config = when (profile) {
             "longer" -> baseConfig.copy(epochsPerExample = 60)
             "coverage" -> baseConfig.copy(epochsPerExample = 30)
+            "coverage25" -> baseConfig.copy(epochsPerExample = 25)
             "deeper" -> baseConfig.copy(depth = 6)
             "wider" -> baseConfig.copy(embeddingSize = 96, feedForwardSize = 192)
             "baseline" -> baseConfig
