@@ -26,16 +26,23 @@ class KellvynProtocolCombinedTrainingTest {
         val corpusFile = File(requireNotNull(path))
         assumeTrue("Corpus conjunto ausente: $corpusFile", corpusFile.isFile)
 
+        // Full-capacity diagnostic: the former six-epoch profile exposed only 10,800
+        // example presentations (1,800 TRAIN x 6). Match the proven seed-run update budget
+        // while using the wider profile that led VALIDATION in the capacity sweep.
         val config = KellvynMultiBlockTrainingConfig(
             contextLength = 512,
+            embeddingSize = 96,
+            headCount = 4,
+            feedForwardSize = 192,
+            depth = 4,
             maxMerges = 48,
-            epochsPerExample = 6,
+            epochsPerExample = 24,
             batchSize = 8,
             learningRate = 0.003f,
             weightDecay = 0.01f,
             maxTotalTrainingSteps = 3_000_000L,
-            scheduledSamplingStartEpochFraction = 0.25f,
-            scheduledSamplingMaxProbability = 0.15f
+            scheduledSamplingStartEpochFraction = 0.10f,
+            scheduledSamplingMaxProbability = 0.30f
         )
         val selection = FileInputStream(corpusFile).use { input ->
             KellvynJsonlCorpusReader.read(
@@ -108,12 +115,25 @@ class KellvynProtocolCombinedTrainingTest {
         }
 
         val generatedById = linkedMapOf<String, String>()
+        val modelFingerprint = trained.model.parameterFingerprint()
         val behavior = KellvynNeuralBehaviorBenchmark.evaluate(
-            modelFingerprint = trained.model.parameterFingerprint(),
+            modelFingerprint = modelFingerprint,
             examples = test
         ) { example ->
             greedyCompletion(example).also { generatedById[example.id] = it }
         }
+        // Keep one generation pass and break down TEST metrics by task family. This shows
+        // whether the common Transformer learns natural-language FINALs and protocol decisions
+        // equally well, without changing or weakening the aggregate gate.
+        val directTest = test.filterNot { it.id.startsWith("kn004v4_protocol_") }
+        val directBehavior = KellvynNeuralBehaviorBenchmark.evaluate(
+            modelFingerprint = modelFingerprint,
+            examples = directTest
+        ) { generatedById.getValue(it.id) }
+        val protocolBehavior = KellvynNeuralBehaviorBenchmark.evaluate(
+            modelFingerprint = modelFingerprint,
+            examples = protocolTest
+        ) { generatedById.getValue(it.id) }
 
         val protocolGeneratedById = protocolTest.associate { example ->
             example.id to generatedById.getValue(example.id)
@@ -135,9 +155,14 @@ class KellvynProtocolCombinedTrainingTest {
                 "records=${selection.report.validRecords}; train=${train.size}; " +
                 "validation=${validation.size}; test=${test.size}; " +
                 "protocolTrain=$protocolTrain; protocolValidation=$protocolValidation; " +
-                "protocolTest=${protocolTest.size}; steps=${trained.model.trainingSteps}; " +
+                "protocolTest=${protocolTest.size}; epochs=${config.epochsPerExample}; " +
+                "embedding=${config.embeddingSize}; feedForward=${config.feedForwardSize}; " +
+                "scheduledSamplingMax=${config.scheduledSamplingMaxProbability}; " +
+                "steps=${trained.model.trainingSteps}; " +
                 "numericGate=${numeric.eligibleForProtocolBenchmark}; " +
                 "exact=${behavior.exactMatchRate}; tokenF1=${behavior.meanTokenF1}; " +
+                "directExact=${directBehavior.exactMatchRate}; directF1=${directBehavior.meanTokenF1}; " +
+                "protocolExact=${protocolBehavior.exactMatchRate}; protocolF1=${protocolBehavior.meanTokenF1}; " +
                 "protocolParsed=$parsedProtocol; protocolRejected=$rejectedProtocol; " +
                 "protocolParseRate=$protocolParseRate; protocolTypeAccuracy=$protocolTypeAccuracy; " +
                 "fingerprint=${behavior.modelFingerprint}"
