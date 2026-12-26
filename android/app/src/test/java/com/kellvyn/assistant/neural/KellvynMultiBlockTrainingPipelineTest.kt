@@ -374,6 +374,56 @@ class KellvynMultiBlockTrainingPipelineTest {
     }
 
     @Test
+    fun exactCorpusTrainingResumesFromCheckpointWithAdamWMoments() {
+        val examples = sampleExamples()
+        val config = KellvynMultiBlockTrainingConfig(
+            contextLength = 48,
+            embeddingSize = 8,
+            headCount = 2,
+            feedForwardSize = 12,
+            depth = 2,
+            seed = 8509L,
+            maxMerges = 8,
+            epochsPerExample = 2,
+            learningRate = 0.004f,
+            weightDecay = 0.0f,
+            maxTotalTrainingSteps = 10_000L
+        )
+        val first = KellvynMultiBlockTrainingPipeline.train(
+            examples = examples,
+            config = config,
+            createdAtMillis = 1_800_000_850_009L
+        )
+        val firstSteps = first.model.trainingSteps
+        val firstFingerprint = first.model.parameterFingerprint()
+        val checkpointBytes = ByteArrayOutputStream().also { output ->
+            KellvynMultiBlockCheckpointBundle.writeCheckpoint(first, output)
+        }.toByteArray()
+        val restored = KellvynMultiBlockCheckpointBundle.readCheckpoint(
+            ByteArrayInputStream(checkpointBytes)
+        )
+
+        assertTrue(restored.model.hasTrainingState())
+        assertTrue(KellvynMultiBlockTrainingPipeline.canResume(restored, examples, config))
+
+        val resumed = KellvynMultiBlockTrainingPipeline.train(
+            examples = examples,
+            config = config,
+            createdAtMillis = 1_800_000_850_010L,
+            resumeFrom = restored
+        )
+        assertEquals(firstSteps * 2L, resumed.model.trainingSteps)
+        assertEquals(resumed.model.trainingSteps, resumed.manifest.totalTrainingSteps)
+        assertNotEquals(firstFingerprint, resumed.model.parameterFingerprint())
+        assertTrue(resumed.model.hasTrainingState())
+        assertEquals(first.manifest.entries, resumed.manifest.entries)
+
+        val changed = examples.toMutableList()
+        changed[0] = changed[0].copy(completion = "Resposta nova incompatível.")
+        assertTrue(!KellvynMultiBlockTrainingPipeline.canResume(restored, changed, config))
+    }
+
+    @Test
     fun inferenceBundleRestoresFromVerifiedModelSliceWithoutAdamWState() {
         val trained = KellvynMultiBlockTrainingPipeline.train(
             examples = sampleExamples(),
