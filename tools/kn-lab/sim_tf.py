@@ -107,7 +107,7 @@ def tf_check():
     assert abs(scheduled_learning_rate(0.003, 99, 100) - 0.0003) < 1.0e-12
     return worst, abs(np.mean(per) - loss)
 
-def fit(tr, d, f, L, merges, epochs, lr=0.003, batch=8, seed=11, ctx=256, log=None, validation=None):
+def fit(tr, d, f, L, merges, epochs, lr=0.003, batch=8, seed=11, ctx=256, log=None, validation=None, sampling_max=0.15, sampling_start=0.25):
     """Treina com teacher forcing; devolve modelo, tokenizer e loss inicial de validação."""
     tok = BPE.train([r["prompt"] for r in tr] + [r["completion"] for r in tr], merges)
     m = KNTF(tok.vocab, d=d, H=4, f=f, L=L)
@@ -120,7 +120,9 @@ def fit(tr, d, f, L, merges, epochs, lr=0.003, batch=8, seed=11, ctx=256, log=No
     nb = math.ceil(len(X) / batch); total = nb * epochs; step = 0; t0 = time.time()
     for ep in range(epochs):
         order = list(range(len(X))); rng.shuffle(order); eloss = 0.0
-        sampling_probability = scheduled_sampling_probability(ep, epochs)
+        sampling_probability = scheduled_sampling_probability(
+            ep, epochs, start_fraction=sampling_start, maximum=sampling_max
+        )
         for b in range(nb):
             idx = order[b * batch:(b + 1) * batch]; acc = None; bl = 0.0
             sampling_seed = 7 ^ 11 ^ (ep * 1_000_003) ^ (b * 97_409) ^ step
@@ -163,7 +165,7 @@ def evaluate(m, tok, rows, ctx=256):
         out = decode_greedy(m, tok, tok.encode(r["prompt"]), ctx); em += int(norm(out) == norm(r["completion"])); f1s += f1(out, r["completion"])
     return em / len(rows), f1s / len(rows)
 
-def run_tf(path, d, f, L, merges, epochs, lr, batch, ctx=256, selection_only=False):
+def run_tf(path, d, f, L, merges, epochs, lr, batch, ctx=256, selection_only=False, sampling_max=0.15, sampling_start=0.25):
     rows = load(path, epochs=epochs, merges=merges)
     tr = [r for r in rows if r["split"] == "TRAIN"]; va = [r for r in rows if r["split"] == "VALIDATION"]; te = [r for r in rows if r["split"] == "TEST"]
     print(f"TF d={d} f={f} L={L} merges={merges} epochs={epochs} batch={batch} lr={lr} | treino={len(tr)} val={len(va)} teste={len(te)}", flush=True)
@@ -195,7 +197,10 @@ def run_tf(path, d, f, L, merges, epochs, lr, batch, ctx=256, selection_only=Fal
                 f"{expected_shape}; got {observed_shape}"
             )
     t0 = time.time()
-    m, tok, v0 = fit(tr, d, f, L, merges, epochs, lr, batch, ctx=ctx, log=True, validation=va)
+    m, tok, v0 = fit(
+        tr, d, f, L, merges, epochs, lr, batch, ctx=ctx, log=True, validation=va,
+        sampling_max=sampling_max, sampling_start=sampling_start
+    )
     Xva = examples_tokens(va, tok, ctx)
     v1 = mean_loss(m, Xva, ctx)
     base = math.log(tok.vocab)
@@ -206,7 +211,8 @@ def run_tf(path, d, f, L, merges, epochs, lr, batch, ctx=256, selection_only=Fal
         gate_val = v1 < 0.9 * base and v1 <= 0.95 * v0
         print(
             f"  VALIDAÇÃO n={len(va)}: loss inicial={v0:.3f} final={v1:.3f}; "
-            f"exact={em:.1%} F1={f1s:.3f} | "
+            f"exact={em:.1%} F1={f1s:.3f}; scheduled_sampling_max={sampling_max:.2f}; "
+            f"scheduled_sampling_start={sampling_start:.2f} | "
             f"portão exploratório de seleção: {'PASSA' if gate_val else 'FALHA'}; "
             f"total {time.time()-t0:.0f}s"
         )
@@ -225,9 +231,16 @@ if __name__ == "__main__":
     ap.add_argument("--f", type=int, default=64); ap.add_argument("--layers", type=int, default=2)
     ap.add_argument("--merges", type=int, default=192); ap.add_argument("--epochs", type=int, default=50)
     ap.add_argument("--lr", type=float, default=0.003); ap.add_argument("--batch", type=int, default=8)
+    ap.add_argument("--ss-max", type=float, default=0.15, help="maximum scheduled-sampling replacement probability (0..0.5)")
+    ap.add_argument("--ss-start", type=float, default=0.25, help="epoch fraction at which scheduled sampling starts (0..0.9)")
     ap.add_argument("--selection-only", action="store_true", help="select hyperparameters with VALIDATION only; do not evaluate TEST")
     ap.add_argument("--check", action="store_true")
     a = ap.parse_args()
     if a.check:
         w, diff = tf_check(); print(f"gradiente TF (pior erro relativo): {w:.2e} | |perda TF - média das perdas por token|: {diff:.2e}"); sys.exit()
-    run_tf(a.corpus, a.d, a.f, a.layers, a.merges, a.epochs, a.lr, a.batch, selection_only=a.selection_only)
+    if not 0.0 <= a.ss_max <= 0.5 or not 0.0 <= a.ss_start <= 0.9:
+        ap.error("--ss-max must be 0..0.5 and --ss-start must be 0..0.9")
+    run_tf(
+        a.corpus, a.d, a.f, a.layers, a.merges, a.epochs, a.lr, a.batch,
+        selection_only=a.selection_only, sampling_max=a.ss_max, sampling_start=a.ss_start
+    )
