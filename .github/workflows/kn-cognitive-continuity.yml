@@ -67,7 +67,9 @@ jobs:
           echo "KN004_PROTOCOL_CORPUS_PATH=$GITHUB_WORKSPACE/tools/kn-lab/kn_protocol_seed_v1.jsonl" >> "$GITHUB_ENV"
 
       - name: Install NumPy for deterministic model experiments
-        run: python3 -m pip install --quiet numpy
+        run: |
+          python3 -m pip install --quiet numpy
+          python3 -c "import numpy; print('NumPy', numpy.__version__)"
 
       - name: Verify teacher-forcing gradients and loss parity
         run: python3 tools/kn-lab/sim_tf.py --check

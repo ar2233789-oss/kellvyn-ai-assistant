@@ -56,10 +56,10 @@ Esta pasta contém experimentos reprodutíveis para preparar e avaliar o pipelin
 ## Treinar o KN-004 conjunto no aparelho
 
 O workflow **KN-004 joint Q&A + KELLVYN protocol training diagnostic** publica o artefato
-`kn004-joint-corpus-v7`, contendo `kn_joint_seed_v7.jsonl` e seu SHA-256.
+`kn004-joint-corpus-v8`, contendo `kn_joint_seed_v8.jsonl` e seu SHA-256.
 
-1. Baixe o artefato `kn004-joint-corpus-v7` na execução mais recente concluída do workflow.
-2. Extraia `kn_joint_seed_v7.jsonl` no telefone.
+1. Baixe o artefato `kn004-joint-corpus-v8` na execução mais recente concluída do workflow.
+2. Extraia `kn_joint_seed_v8.jsonl` no telefone.
 3. No chat da Kellvyn, anexe esse arquivo e envie: **Treinar cérebro local KN-004 protocolo**.
 4. O Android fará a auditoria JSONL, treinamento local, checkpoint candidato e os dois gates de TEST.
 5. O protocolo disponibiliza oito ferramentas locais somente de leitura (navegação de código, descoberta/listagem de projetos, leitura limitada do workspace e estado da fila); o checkpoint só substitui o anterior se passar pelo gate geral e pelo gate KELLVYN/1 (FINAL, CALL_TOOL e PLAN), incluindo cobertura por ferramenta.
