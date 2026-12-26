@@ -743,16 +743,23 @@ internal class KellvynRuntime(context: Context) {
     }
 
     private fun jointProtocolTrainingConfig() = KellvynMultiBlockTrainingConfig(
+        // Keep the on-device profile identical to the candidate evaluated by the
+        // joint held-out benchmark; the larger width stays within the 128 MiB
+        // training working-set budget on supported devices.
         contextLength = 512,
+        embeddingSize = 96,
+        headCount = 4,
+        feedForwardSize = 192,
+        depth = 4,
         maxMerges = 48,
-        epochsPerExample = 6,
+        epochsPerExample = 24,
         batchSize = 8,
         learningRate = 0.003f,
         weightDecay = 0.01f,
         maxTotalTrainingSteps = 3_000_000L,
         maxTrainingWorkingSetBytes = 128L * 1024L * 1024L,
-        scheduledSamplingStartEpochFraction = 0.25f,
-        scheduledSamplingMaxProbability = 0.15f
+        scheduledSamplingStartEpochFraction = 0.10f,
+        scheduledSamplingMaxProbability = 0.30f
     )
 
     /** Shared local JSONL entry point; profile differences are explicit, never inferred from a provider. */
