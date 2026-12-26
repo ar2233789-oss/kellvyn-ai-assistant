@@ -776,7 +776,7 @@ internal object KellvynJsonlCorpusReader {
     private const val MAX_EXAMPLE_BYTES = 65_536
     private const val BASE_VOCABULARY_SIZE = 256
     private const val MAX_STEPS_PER_EXAMPLE = 50_000L
-    private const val MAX_TOKENIZER_TRAINING_WORK = 40_000_000L
+    private const val MAX_TOKENIZER_TRAINING_WORK = 160_000_000L
     private val REQUIRED_FIELDS = setOf(
         "id", "prompt", "completion", "permission",
         "licenseId", "sourceReference", "rightsEvidence"

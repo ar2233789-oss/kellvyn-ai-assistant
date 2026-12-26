@@ -26,7 +26,7 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        profile: [baseline, wide-ngrams, short-ngrams, higher-c, lower-c, word-half, word-double, word-triple]
+        profile: [baseline, wide-ngrams, wide-higher-c, wide-lower-c, wide-word-half, wide-word-double, wide-more-sweeps, short-ngrams, higher-c, lower-c, word-half, word-double, word-triple]
     steps:
       - uses: actions/checkout@v4
 

@@ -268,6 +268,28 @@ class KellvynCharacterIntentHeadTest {
                 minNgram = 2, maxNgram = 5, regularizationC = 0.1,
                 maximumSweeps = 120, stoppingTolerance = 0.001, seed = 7L
             )
+            "wide-higher-c" -> KellvynCharacterIntentHead.Config(
+                minNgram = 2, maxNgram = 5, regularizationC = 0.2,
+                maximumSweeps = 120, stoppingTolerance = 0.001, seed = 7L
+            )
+            "wide-lower-c" -> KellvynCharacterIntentHead.Config(
+                minNgram = 2, maxNgram = 5, regularizationC = 0.05,
+                maximumSweeps = 120, stoppingTolerance = 0.001, seed = 7L
+            )
+            "wide-word-half" -> KellvynCharacterIntentHead.Config(
+                minNgram = 2, maxNgram = 5, regularizationC = 0.1,
+                maximumSweeps = 120, stoppingTolerance = 0.001, seed = 7L,
+                wordFeatureWeight = 0.5
+            )
+            "wide-word-double" -> KellvynCharacterIntentHead.Config(
+                minNgram = 2, maxNgram = 5, regularizationC = 0.1,
+                maximumSweeps = 120, stoppingTolerance = 0.001, seed = 7L,
+                wordFeatureWeight = 2.0
+            )
+            "wide-more-sweeps" -> KellvynCharacterIntentHead.Config(
+                minNgram = 2, maxNgram = 5, regularizationC = 0.1,
+                maximumSweeps = 240, stoppingTolerance = 0.0001, seed = 7L
+            )
             "short-ngrams" -> KellvynCharacterIntentHead.Config(
                 minNgram = 2, maxNgram = 3, regularizationC = 0.1,
                 maximumSweeps = 120, stoppingTolerance = 0.001, seed = 7L
