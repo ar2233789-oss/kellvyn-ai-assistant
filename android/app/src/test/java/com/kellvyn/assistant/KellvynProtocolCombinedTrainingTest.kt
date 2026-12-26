@@ -1,0 +1,167 @@
+package com.kellvyn.assistant
+
+import com.kellvyn.assistant.neural.KellvynJsonlCorpusReader
+import com.kellvyn.assistant.neural.KellvynMultiBlockTrainingConfig
+import com.kellvyn.assistant.neural.KellvynMultiBlockTrainingPipeline
+import com.kellvyn.assistant.neural.KellvynMultiBlockTrainingQualityGate
+import com.kellvyn.assistant.neural.KellvynNeuralBehaviorBenchmark
+import com.kellvyn.assistant.neural.KellvynTrainingSplit
+import java.io.File
+import java.io.FileInputStream
+import kotlin.math.max
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+
+/**
+ * Diagnostic-only joint training experiment. It never installs or replaces the active model.
+ * Direct Q/A and KELLVYN/1 decisions share one tokenizer, one Transformer and one held-out split.
+ */
+class KellvynProtocolCombinedTrainingTest {
+    @Test
+    fun oneLocalTransformerLearnsDirectAnswersAndStructuredProtocolFromJointCorpus() {
+        val path = System.getenv("KN004_JOINT_CORPUS_PATH")
+        assumeTrue("O workflow precisa gerar o corpus conjunto.", !path.isNullOrBlank())
+        val corpusFile = File(requireNotNull(path))
+        assumeTrue("Corpus conjunto ausente: $corpusFile", corpusFile.isFile)
+
+        val config = KellvynMultiBlockTrainingConfig(
+            maxMerges = 48,
+            epochsPerExample = 10,
+            batchSize = 8,
+            learningRate = 0.003f,
+            weightDecay = 0.01f,
+            maxTotalTrainingSteps = 3_000_000L,
+            scheduledSamplingStartEpochFraction = 0.25f,
+            scheduledSamplingMaxProbability = 0.15f
+        )
+        val selection = FileInputStream(corpusFile).use { input ->
+            KellvynJsonlCorpusReader.read(
+                input = input,
+                config = config,
+                maxExamples = 3_000,
+                maxRetainedUtf8Bytes = 1_500_000L,
+                minimumTrainExamples = 1_800,
+                minimumValidationExamples = 288,
+                minimumTestExamples = 576
+            )
+        }
+        assertEquals(2_880L, selection.report.validRecords)
+        assertEquals(0L, selection.report.malformedRecords)
+        assertEquals(0L, selection.report.sensitiveRecords)
+        assertTrue("A seleção conjunta não cabe nos limites: ${selection.report.reasons}",
+            selection.report.readyForTraining)
+        assertEquals(1_800, selection.report.selectedTrain)
+        assertEquals(288, selection.report.selectedValidation)
+        assertEquals(576, selection.report.selectedTest)
+
+        val train = selection.examples.filter { it.split == KellvynTrainingSplit.TRAIN }
+        val validation = selection.examples.filter { it.split == KellvynTrainingSplit.VALIDATION }
+        val test = selection.examples.filter { it.split == KellvynTrainingSplit.TEST }
+        assertEquals(1_800, train.size)
+        assertEquals(288, validation.size)
+        assertEquals(576, test.size)
+
+        val protocolTrain = train.count { it.id.startsWith("kn004v4_protocol_") }
+        val protocolValidation = validation.count { it.id.startsWith("kn004v4_protocol_") }
+        val protocolTest = test.filter { it.id.startsWith("kn004v4_protocol_") }
+        assertTrue("Exemplos de protocolo insuficientes no TRAIN: $protocolTrain", protocolTrain >= 250)
+        assertEquals(48, protocolValidation)
+        assertEquals(96, protocolTest.size)
+
+        val trained = KellvynMultiBlockTrainingPipeline.train(
+            examples = selection.examples,
+            config = config,
+            createdAtMillis = 1_800_000_930_001L
+        )
+        val numeric = KellvynMultiBlockTrainingQualityGate.evaluate(trained.manifest)
+
+        fun greedyCompletion(example: com.kellvyn.assistant.neural.KellvynInstructionTrainingExample): String {
+            val prompt = trained.tokenizer.encode(example.prompt)
+                .takeLast(trained.model.config.contextLength)
+                .toIntArray()
+            val targetLength = trained.tokenizer.encode(example.completion).size
+            val maximumTokens = max(32, targetLength + 32).coerceAtMost(1_024)
+            val eos = requireNotNull(trained.tokenizer.endOfSequenceTokenId)
+            val session = trained.model.newGenerationSession(prompt)
+            val generated = ArrayList<Int>(maximumTokens)
+            for (step in 0 until maximumTokens) {
+                val probabilities = session.nextTokenProbabilities()
+                var best = 0
+                for (index in 1 until probabilities.size) {
+                    if (probabilities[index] > probabilities[best]) best = index
+                }
+                if (best == eos) break
+                generated += best
+                session.appendToken(best)
+            }
+            return trained.tokenizer.decode(generated.toIntArray()).trim()
+        }
+
+        val generatedById = linkedMapOf<String, String>()
+        val behavior = KellvynNeuralBehaviorBenchmark.evaluate(
+            modelFingerprint = trained.model.parameterFingerprint(),
+            examples = test
+        ) { example ->
+            greedyCompletion(example).also { generatedById[example.id] = it }
+        }
+
+        val allowedTools = setOf(
+            "code_find_symbols",
+            "code_find_references",
+            "code_file_outline",
+            "automation_queue_status",
+            "automation_task_status"
+        )
+        var parsedProtocol = 0
+        var correctProtocolType = 0
+        var rejectedProtocol = 0
+        protocolTest.forEach { example ->
+            val generated = generatedById.getValue(example.id)
+            when (val parsed = KellvynDecisionProtocol.parse(
+                generated,
+                nowMillis = 1_800_000_930_001L
+            )) {
+                is KellvynDecisionProtocol.ParseResult.Rejected -> rejectedProtocol++
+                is KellvynDecisionProtocol.ParseResult.Accepted -> {
+                    parsedProtocol++
+                    val expectedKind = example.id.split('_').getOrNull(2)
+                    val actualKind = parsed.decision::class.simpleName
+                    val matches = when (expectedKind) {
+                        "final" -> actualKind == "Final"
+                        "call" -> actualKind == "CallTool" &&
+                            (parsed.decision as KellvynModelDecision.CallTool).name in allowedTools
+                        "plan" -> actualKind == "Plan"
+                        else -> false
+                    }
+                    if (matches) correctProtocolType++
+                }
+            }
+        }
+        val protocolParseRate = parsedProtocol.toDouble() / protocolTest.size.toDouble()
+        val protocolTypeAccuracy = correctProtocolType.toDouble() / protocolTest.size.toDouble()
+
+        println(
+            "KN004_JOINT_TRAINING_METRICS " +
+                "records=${selection.report.validRecords}; train=${train.size}; " +
+                "validation=${validation.size}; test=${test.size}; " +
+                "protocolTrain=$protocolTrain; protocolValidation=$protocolValidation; " +
+                "protocolTest=${protocolTest.size}; steps=${trained.model.trainingSteps}; " +
+                "numericGate=${numeric.eligibleForProtocolBenchmark}; " +
+                "exact=${behavior.exactMatchRate}; tokenF1=${behavior.meanTokenF1}; " +
+                "protocolParsed=$parsedProtocol; protocolRejected=$rejectedProtocol; " +
+                "protocolParseRate=$protocolParseRate; protocolTypeAccuracy=$protocolTypeAccuracy; " +
+                "fingerprint=${behavior.modelFingerprint}"
+        )
+
+        assertTrue("Gate numérico: ${numeric.reasons}", numeric.eligibleForProtocolBenchmark)
+        assertTrue(
+            "Gate comportamental conjunto: ${behavior.reasons}; " +
+                "exact=${behavior.exactMatchRate}; F1=${behavior.meanTokenF1}",
+            behavior.eligibleForIntegrationReview
+        )
+        assertTrue("O parser aceitou menos de 90% do TEST de protocolo.", protocolParseRate >= 0.90)
+        assertTrue("A decisão protocolada não correspondeu ao tipo esperado.", protocolTypeAccuracy >= 0.90)
+    }
+}
