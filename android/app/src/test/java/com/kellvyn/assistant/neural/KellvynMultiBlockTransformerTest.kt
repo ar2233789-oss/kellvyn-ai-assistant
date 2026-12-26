@@ -545,5 +545,50 @@ class KellvynMultiBlockTransformerTest {
         assertArrayEquals(expected.toIntArray(), actual)
     }
 
+    @Test
+    fun scheduledSamplingIsDeterministicAndChangesTheTrainingPrefix() {
+        val tokenizer = smallTokenizer()
+        val config = smallConfig(tokenizer, depth = 2)
+        val promptA = tokenizer.encode("Pergunta: responda B. Resposta:")
+        val promptB = tokenizer.encode("Pergunta: diga a resposta. Resposta:")
+        val completion = tokenizer.encode("A resposta é B!") +
+            intArrayOf(requireNotNull(tokenizer.endOfSequenceTokenId))
+        val examples = listOf(promptA to completion, promptB to completion)
+
+        fun trained(probability: Float, seed: Long): KellvynMultiBlockTransformer {
+            val model = KellvynMultiBlockTransformer.create(config)
+            model.trainCompletionSequenceBatch(
+                examples = examples,
+                learningRate = 0.001f,
+                weightDecay = 0.0f,
+                scheduledSamplingProbability = probability,
+                samplingSeed = seed
+            )
+            return model
+        }
+
+        val teacherA = trained(0.0f, 991L)
+        val teacherB = trained(0.0f, 991L)
+        assertEquals(teacherA.parameterFingerprint(), teacherB.parameterFingerprint())
+
+        val sampledA = trained(0.5f, 991L)
+        val sampledB = trained(0.5f, 991L)
+        assertEquals(sampledA.parameterFingerprint(), sampledB.parameterFingerprint())
+        assertNotEquals(teacherA.parameterFingerprint(), sampledA.parameterFingerprint())
+        assertEquals(1L, sampledA.trainingSteps)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun scheduledSamplingRejectsProbabilitiesAboveItsSafetyBound() {
+        val tokenizer = smallTokenizer()
+        val model = KellvynMultiBlockTransformer.create(smallConfig(tokenizer))
+        val prompt = tokenizer.encode("Pergunta: responda B. Resposta:")
+        val completion = tokenizer.encode("B!") +
+            intArrayOf(requireNotNull(tokenizer.endOfSequenceTokenId))
+        model.trainCompletionSequenceBatch(
+            examples = listOf(prompt to completion),
+            scheduledSamplingProbability = 0.75f
+        )
+    }
 
 }
