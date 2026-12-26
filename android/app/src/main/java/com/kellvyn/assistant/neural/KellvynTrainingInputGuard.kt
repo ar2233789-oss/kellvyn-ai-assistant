@@ -76,7 +76,7 @@ internal object KellvynTrainingInputGuard {
                 .toString()
         }.getOrNull() ?: return null
         return decoded.takeIf { value ->
-            value.none { it.isISOControl() && it !in '\n' && it !in '\r' && it != '\t' }
+            value.none { it.isISOControl() && it != '\n' && it != '\r' && it != '\t' }
         }
     }
 
