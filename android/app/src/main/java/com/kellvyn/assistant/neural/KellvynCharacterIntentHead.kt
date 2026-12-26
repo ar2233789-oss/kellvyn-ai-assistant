@@ -73,7 +73,8 @@ internal class KellvynCharacterIntentHead private constructor(
         val regularizationC: Double = 0.1,
         val maximumSweeps: Int = 120,
         val stoppingTolerance: Double = 0.001,
-        val seed: Long = 7L
+        val seed: Long = 7L,
+        val wordFeatureWeight: Double = 1.0
     ) {
         init {
             require(minNgram in 2..4)
@@ -81,6 +82,7 @@ internal class KellvynCharacterIntentHead private constructor(
             require(regularizationC.isFinite() && regularizationC in 0.001..10.0)
             require(maximumSweeps in 1..500)
             require(stoppingTolerance.isFinite() && stoppingTolerance in 0.00001..0.1)
+            require(wordFeatureWeight.isFinite() && wordFeatureWeight in 0.25..4.0)
         }
     }
 
@@ -471,7 +473,17 @@ internal class KellvynCharacterIntentHead private constructor(
             require(idf.all { it.isFinite() && it > 0.0f })
             val classCount = data.readInt()
             require(classCount in 2..256)
-            val classes = List(classCount) {
+            // Scale only lexical features; character n-grams retain their original IDF.
+        // The adjusted IDF is serialized inside the same checkpoint, so inference is identical.
+        if (config.wordFeatureWeight != 1.0) {
+            vocabulary.forEachIndexed { index, feature ->
+                if (feature.startsWith(WORD_FEATURE_PREFIX)) {
+                    idf[index] = (idf[index].toDouble() * config.wordFeatureWeight).toFloat()
+                }
+            }
+        }
+
+        val classes = List(classCount) {
                 AnswerClass(
                     normalized = readHeadString(data, 8_000),
                     answer = readHeadString(data, 8_000)

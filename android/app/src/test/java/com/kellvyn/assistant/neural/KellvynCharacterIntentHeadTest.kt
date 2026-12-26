@@ -246,7 +246,23 @@ class KellvynCharacterIntentHeadTest {
         val config = when (profile) {
             "baseline" -> KellvynCharacterIntentHead.Config(
                 minNgram = 2, maxNgram = 4, regularizationC = 0.1,
-                maximumSweeps = 120, stoppingTolerance = 0.001, seed = 7L
+                maximumSweeps = 120, stoppingTolerance = 0.001, seed = 7L,
+                wordFeatureWeight = 1.0
+            )
+            "word-half" -> KellvynCharacterIntentHead.Config(
+                minNgram = 2, maxNgram = 4, regularizationC = 0.1,
+                maximumSweeps = 120, stoppingTolerance = 0.001, seed = 7L,
+                wordFeatureWeight = 0.5
+            )
+            "word-double" -> KellvynCharacterIntentHead.Config(
+                minNgram = 2, maxNgram = 4, regularizationC = 0.1,
+                maximumSweeps = 120, stoppingTolerance = 0.001, seed = 7L,
+                wordFeatureWeight = 2.0
+            )
+            "word-triple" -> KellvynCharacterIntentHead.Config(
+                minNgram = 2, maxNgram = 4, regularizationC = 0.1,
+                maximumSweeps = 120, stoppingTolerance = 0.001, seed = 7L,
+                wordFeatureWeight = 3.0
             )
             "wide-ngrams" -> KellvynCharacterIntentHead.Config(
                 minNgram = 2, maxNgram = 5, regularizationC = 0.1,
@@ -285,6 +301,35 @@ class KellvynCharacterIntentHeadTest {
         assertTrue("O cabeçalho precisa preservar a amostra mínima.", calibration.acceptedExamples >= 5)
         assertTrue("A seleção deve manter pelo menos 12 exemplos e 90% de precisão.", calibration.acceptedExamples >= 12 && calibration.validationAcceptedAccuracy >= 0.90)
     }
+    @Test
+    fun lexicalFeatureWeightChangesTheLearnedHeadAndRemainsInItsCheckpoint() {
+        val corpusPath = System.getenv("KN004_CORPUS_PATH")
+        assumeTrue("Corpus integral ausente.", !corpusPath.isNullOrBlank())
+        val selection = FileInputStream(File(requireNotNull(corpusPath))).use {
+            KellvynJsonlCorpusReader.read(it)
+        }
+        val train = selection.examples.filter { it.split == KellvynTrainingSplit.TRAIN }
+        val base = KellvynCharacterIntentHead.train(
+            train,
+            KellvynCharacterIntentHead.Config(wordFeatureWeight = 1.0)
+        )
+        val lexical = KellvynCharacterIntentHead.train(
+            train,
+            KellvynCharacterIntentHead.Config(wordFeatureWeight = 2.0)
+        )
+        assertTrue(base.wordFeatureCount > 0)
+        assertTrue(lexical.wordFeatureCount > 0)
+        assertTrue(base.fingerprint != lexical.fingerprint)
+
+        val bytes = ByteArrayOutputStream().use { output ->
+            lexical.writeCheckpoint(output)
+            output.toByteArray()
+        }
+        val restored = KellvynCharacterIntentHead.readCheckpoint(ByteArrayInputStream(bytes))
+        assertEquals(lexical.fingerprint, restored.fingerprint)
+        assertEquals(lexical.wordFeatureCount, restored.wordFeatureCount)
+    }
+
     @Test
     fun answerNormalizationPreservesWordsAndDistinguishesDifferentAnswers() {
         assertTrue(KellvynCharacterIntentHead.answersMatch("Olá, Kellvyn!", "Olá Kellvyn."))
