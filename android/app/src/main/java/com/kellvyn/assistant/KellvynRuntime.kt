@@ -342,18 +342,26 @@ internal class KellvynRuntime(context: Context) {
             depth = config.depth,
             seed = config.seed
         )
-        val trained = runHeavyTask(
+        val (trained, resumedFromCheckpoint) = runHeavyTask(
             taskId = "training-kn004-$createdAtMillis",
             estimatedWorkingSetBytes = modelConfig.estimatedTrainingWorkingSetBytes()
         ) {
+            val previous = withContext(Dispatchers.IO) {
+                neuralModelStore.loadMultiBlock()
+            }
+            val resumeCandidate = previous?.takeIf {
+                KellvynMultiBlockTrainingPipeline.canResume(it, examples, config)
+            }
             withContext(Dispatchers.Default) {
                 val trainingContext = currentCoroutineContext()
-                KellvynMultiBlockTrainingPipeline.train(
+                val candidate = KellvynMultiBlockTrainingPipeline.train(
                     examples = examples,
                     config = config,
                     createdAtMillis = createdAtMillis,
-                    cancellationCheck = { trainingContext.ensureActive() }
+                    cancellationCheck = { trainingContext.ensureActive() },
+                    resumeFrom = resumeCandidate
                 )
+                candidate to (resumeCandidate != null)
             }
         }
 
@@ -373,6 +381,7 @@ internal class KellvynRuntime(context: Context) {
             }
             val reasons = status.qualityReasons.ifEmpty { listOf(status.detail) }
             return trained.manifest to buildString {
+                appendLine(if (resumedFromCheckpoint) "TREINO CONTINUADO DO CHECKPOINT ADAMW" else "TREINO NOVO DO ZERO")
                 appendLine("CHECKPOINT TRANSFORMER NÃO INSTALADO")
                 appendLine("O gate numérico não aprovou este candidato.")
                 reasons.forEach { appendLine("- " + it) }
@@ -395,6 +404,7 @@ internal class KellvynRuntime(context: Context) {
                 initializationJob?.join()
             }
             return trained.manifest to buildString {
+                appendLine(if (resumedFromCheckpoint) "TREINO CONTINUADO DO CHECKPOINT ADAMW" else "TREINO NOVO DO ZERO")
                 appendLine("CHECKPOINT TRANSFORMER NÃO INSTALADO: fingerprint TEST divergente.")
                 appendLine(intentHeadReport.summary)
                 append("O checkpoint Transformer anteriormente instalado foi preservado.")
@@ -407,6 +417,7 @@ internal class KellvynRuntime(context: Context) {
                 initializationJob?.join()
             }
             return trained.manifest to buildString {
+                appendLine(if (resumedFromCheckpoint) "TREINO CONTINUADO DO CHECKPOINT ADAMW" else "TREINO NOVO DO ZERO")
                 appendLine("CHECKPOINT TRANSFORMER NÃO INSTALADO")
                 appendLine("O benchmark comportamental TEST recusou o candidato.")
                 appendLine("Amostras TEST: " + behavior.sampleCount)
@@ -434,6 +445,7 @@ internal class KellvynRuntime(context: Context) {
         initializationJob?.join()
         val runtimeReady = isReady()
         return trained.manifest to buildString {
+            appendLine(if (resumedFromCheckpoint) "TREINO CONTINUADO DO CHECKPOINT ADAMW" else "TREINO NOVO DO ZERO")
             appendLine(if (runtimeReady) "KN-004 APROVADO E CONECTADO AO CHAT" else "CHECKPOINT APROVADO, MAS O CHAT NÃO INICIALIZOU")
             appendLine("Fingerprint: ${behavior.modelFingerprint}")
             appendLine("Amostras TEST: ${behavior.sampleCount}")
