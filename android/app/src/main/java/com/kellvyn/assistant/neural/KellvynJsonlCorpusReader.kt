@@ -123,8 +123,8 @@ internal object KellvynJsonlCorpusReader {
         input: InputStream,
         config: KellvynMultiBlockTrainingConfig = KellvynMultiBlockTrainingConfig(),
         samplingSeed: Long = FAMILY_SPLIT_SEED,
-        maxExamples: Int = 1_500,
-        maxRetainedUtf8Bytes: Long = 480_000L,
+        maxExamples: Int = 2_000,
+        maxRetainedUtf8Bytes: Long = 500_000L,
         maxSourceUtf8Bytes: Long = 512L * 1024L * 1024L,
         maxLines: Long = 10_000_000L,
         minimumTrainExamples: Int = 100,
@@ -132,22 +132,22 @@ internal object KellvynJsonlCorpusReader {
         minimumTestExamples: Int = KellvynNeuralBehaviorBenchmark.MINIMUM_EXAMPLES,
         cancellationCheck: () -> Unit = {}
     ): Selection {
-        require(maxExamples in 3..1_500)
+        require(maxExamples in 3..2_000)
         require(maxExamples >= minimumTrainExamples + minimumValidationExamples + minimumTestExamples)
         require(maxRetainedUtf8Bytes in 1L..500_000L)
         require(maxSourceUtf8Bytes in 1L..(2L * 1024L * 1024L * 1024L))
         require(maxLines > 0L)
         require(minimumTrainExamples > 0 && minimumValidationExamples > 0 && minimumTestExamples > 0)
 
-        val trainQuota = maxExamples * 65 / 100
+        val trainQuota = maxExamples * 60 / 100
         val validationQuota = maxExamples * 15 / 100
         val testQuota = maxExamples - trainQuota - validationQuota
         require(trainQuota >= minimumTrainExamples)
         require(validationQuota >= minimumValidationExamples)
         require(testQuota >= minimumTestExamples)
 
-        val validationBytes = maxRetainedUtf8Bytes / 5L
-        val testBytes = maxRetainedUtf8Bytes / 5L
+        val validationBytes = maxRetainedUtf8Bytes * 15L / 100L
+        val testBytes = maxRetainedUtf8Bytes * 25L / 100L
         val trainBytes = maxRetainedUtf8Bytes - validationBytes - testBytes
         val trainTargetBudget = config.maxTotalTrainingSteps / config.epochsPerExample.toLong()
         val tokenizerTrainingBudget = if (config.maxMerges == 0) {
@@ -771,7 +771,7 @@ internal object KellvynJsonlCorpusReader {
     }
 
     private const val MAX_LICENSE_SUMMARY_ENTRIES = 32
-    private const val SPLIT_POLICY_VERSION = "sha256-kn004v4-intent-all-heldout-variants-65-15-20-seed64-nul-v7"
+    private const val SPLIT_POLICY_VERSION = "sha256-kn004v4-intent-all-heldout-variants-60-15-25-seed64-nul-v8"
     private const val MAX_JSONL_LINE_CHARS = 500_000
     private const val MAX_EXAMPLE_BYTES = 65_536
     private const val BASE_VOCABULARY_SIZE = 256
