@@ -53,7 +53,9 @@ CALL = [
     ("outline_transformer", "Mostre o contorno estrutural de KellvynMultiBlockTransformer.kt.", "code_file_outline", {"project_id":"kn004-protocolo","path":"android/app/src/main/java/com/kellvyn/assistant/neural/KellvynMultiBlockTransformer.kt"}),
     ("outline_pipeline", "Mostre o contorno estrutural de KellvynMultiBlockTrainingPipeline.kt.", "code_file_outline", {"project_id":"kn004-protocolo","path":"android/app/src/main/java/com/kellvyn/assistant/neural/KellvynMultiBlockTrainingPipeline.kt"}),
     ("workspace_files", "Liste os caminhos dos arquivos do projeto ativo.", "workspace_list_files", {"project_id":"kn004-protocolo"}),
+    ("workspace_files_detail", "Mostre também os caminhos relativos disponíveis no projeto ativo.", "workspace_list_files", {"project_id":"kn004-protocolo"}),
     ("workspace_projects", "Liste os projetos locais disponíveis para eu escolher qual workspace analisar.", "workspace_list_projects", {}),
+    ("workspace_projects_detail", "Mostre os IDs e nomes dos projetos locais disponíveis.", "workspace_list_projects", {}),
     ("workspace_read_runtime", "Leia um trecho limitado de KellvynRuntime.kt.", "workspace_read_file", {"project_id":"kn004-protocolo","path":"android/app/src/main/java/com/kellvyn/assistant/KellvynRuntime.kt"}),
     ("workspace_read_transformer", "Leia um trecho limitado do Transformer local.", "workspace_read_file", {"project_id":"kn004-protocolo","path":"android/app/src/main/java/com/kellvyn/assistant/neural/KellvynMultiBlockTransformer.kt"}),
     ("queue", "Consulte quantas tarefas locais estão aguardando na fila.", "automation_queue_status", {}),
@@ -185,7 +187,7 @@ def build() -> list[dict[str, str]]:
     cases.extend(("final_" + ident, request, available, final_wire(answer)) for ident, request, answer in FINAL)
     cases.extend(("call_" + ident, request, available, call_wire(tool, args)) for ident, request, tool, args in CALL)
     cases.extend(("plan_" + ident, goal, available, plan_wire(ident, goal, one, two, q1, q2)) for ident, goal, one, two, q1, q2 in PLAN)
-    if len(cases) != 57:
+    if len(cases) != 59:
         raise RuntimeError("O corpus precisa ter exatamente 57 intenções.")
     rows, seen = [], set()
     call_arguments = {ident: args for ident, _, _, args in CALL}
@@ -231,7 +233,7 @@ def build() -> list[dict[str, str]]:
                 "completion": completion,
                 "permission": "OWNER_CREATED",
                 "licenseId": "owner-created",
-                "sourceReference": "tools/kn-lab/gen_protocol_corpus.py v7",
+                "sourceReference": "tools/kn-lab/gen_protocol_corpus.py v8",
                 "rightsEvidence": RIGHTS,
             })
             chosen += 1

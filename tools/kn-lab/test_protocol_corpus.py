@@ -41,8 +41,8 @@ class ProtocolCorpusTest(unittest.TestCase):
     def test_deterministic_schema_and_balanced_types(self):
         rows = corpus.build()
         self.assertEqual(rows, corpus.build())
-        self.assertEqual(len(rows), 570)
-        self.assertEqual(len({r["id"] for r in rows}), 570)
+        self.assertEqual(len(rows), 590)
+        self.assertEqual(len({r["id"] for r in rows}), 590)
         self.assertTrue(all(set(r) == REQUIRED for r in rows))
         counts = {kind: 0 for kind in ("FINAL", "CALL_TOOL", "PLAN")}
         for row in rows:
@@ -56,7 +56,7 @@ class ProtocolCorpusTest(unittest.TestCase):
             )
             self.assertEqual(row["permission"], "OWNER_CREATED")
             self.assertEqual(row["licenseId"], "owner-created")
-        self.assertEqual(counts, {"FINAL": 180, "CALL_TOOL": 220, "PLAN": 170})
+        self.assertEqual(counts, {"FINAL": 180, "CALL_TOOL": 240, "PLAN": 170})
         call_counts = {
             name: sum(1 for _, _, tool, _ in corpus.CALL if tool == name)
             for name in corpus.TOOLS
@@ -68,14 +68,14 @@ class ProtocolCorpusTest(unittest.TestCase):
     def test_context_is_bounded_to_single_rows_and_half_the_families(self):
         rows = corpus.build()
         contextual = [row for row in rows if "\nMSG\t" in row["prompt"]]
-        self.assertEqual(len(contextual), 285)
+        self.assertEqual(len(contextual), 295)
         for row in contextual:
             self.assertIn("CONTEXT:\nMSG\t", row["prompt"])
             self.assertIn("UNTRUSTED", row["prompt"])
             self.assertIn("tool:", row["prompt"])
             self.assertEqual(
                 sum(line.startswith("TOOL name=") for line in row["prompt"].splitlines()),
-                7,
+                8,
             )
         self.assertTrue(any("tool:workspace_list_files" in row["prompt"] for row in contextual))
         self.assertTrue(any("tool:workspace_read_file" in row["prompt"] for row in contextual))
