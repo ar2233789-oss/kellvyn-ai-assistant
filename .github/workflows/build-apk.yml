@@ -108,6 +108,10 @@ jobs:
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
           unzip -t "$APK" >/dev/null
+          echo "APK asset entries:"
+          unzip -l "$APK" | grep -E 'assets/|intent.head|kn_joint' || true
+          echo "Merged Android asset files:"
+          find android/app/build/intermediates/merged_assets -type f -print 2>/dev/null | sort | tail -80 || true
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.kellvyn.assistant'"
           unzip -p "$APK" assets/kn004/kn_joint_seed_v8.jsonl.gz > "$RUNNER_TEMP/kn_joint_seed_v8.jsonl.gz"
           gzip -t "$RUNNER_TEMP/kn_joint_seed_v8.jsonl.gz"
