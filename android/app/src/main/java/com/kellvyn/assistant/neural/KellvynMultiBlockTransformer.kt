@@ -1042,45 +1042,69 @@ internal class KellvynMultiBlockTransformer private constructor(
         data class ActiveBeam(
             val session: GenerationSession,
             val generated: IntArray,
+            val pathKey: String,
             val logProbability: Double
         )
         data class Expansion(
-            val parent: GenerationSession,
+            val parent: ActiveBeam,
             val token: Int,
-            val generated: IntArray,
             val logProbability: Double,
+            val score: Double,
             val finished: Boolean
         )
         data class FinishedBeam(
             val generated: IntArray,
             val logProbability: Double,
-            val endedWithEos: Boolean
+            val endedWithEos: Boolean,
+            val score: Double,
+            val pathKey: String
         )
 
-        fun normalizedScore(
-            generated: IntArray,
-            logProbability: Double,
-            finished: Boolean
-        ): Double {
-            val length = (generated.size + if (finished) 1 else 0).coerceAtLeast(1)
+        fun normalizedScore(generatedLength: Int, logProbability: Double): Double {
+            val length = generatedLength.coerceAtLeast(1)
             val penalty = ((5.0 + length.toDouble()) / 6.0).pow(lengthPenalty)
             return logProbability / penalty
         }
 
-        fun expansionComparator() =
-            compareByDescending<Expansion> {
-                normalizedScore(it.generated, it.logProbability, it.finished)
-            }.thenBy { it.generated.joinToString(",") }.thenBy { it.token }
+        // Retain only the best K token IDs. Sorting every vocabulary entry at every beam
+        // expansion allocated a full index list even though only a handful of tokens survived.
+        fun topTokenIds(probabilities: FloatArray, limit: Int): MutableList<Int> {
+            val selected = ArrayList<Int>(minOf(limit, probabilities.size))
+            for (token in probabilities.indices) {
+                var insertionIndex = selected.size
+                for (index in selected.indices) {
+                    val current = selected[index]
+                    val candidateProbability = probabilities[token]
+                    val currentProbability = probabilities[current]
+                    if (
+                        candidateProbability > currentProbability ||
+                        (candidateProbability == currentProbability && token < current)
+                    ) {
+                        insertionIndex = index
+                        break
+                    }
+                }
+                if (insertionIndex < limit) {
+                    selected.add(insertionIndex, token)
+                    if (selected.size > limit) selected.removeAt(selected.lastIndex)
+                } else if (selected.size < limit) {
+                    selected.add(token)
+                }
+            }
+            return selected
+        }
 
-        fun finishedComparator() =
-            compareByDescending<FinishedBeam> {
-                normalizedScore(it.generated, it.logProbability, true)
-            }.thenBy { it.generated.joinToString(",") }
+        val expansionComparator = compareByDescending<Expansion> { it.score }
+            .thenBy { it.parent.pathKey }
+            .thenBy { it.token }
+        val finishedComparator = compareByDescending<FinishedBeam> { it.score }
+            .thenBy { it.pathKey }
 
         var active = listOf(
             ActiveBeam(
                 session = newGenerationSession(prefixTokenIds),
                 generated = intArrayOf(),
+                pathKey = "",
                 logProbability = 0.0
             )
         )
@@ -1089,23 +1113,22 @@ internal class KellvynMultiBlockTransformer private constructor(
         for (step in 0 until maxNewTokens) {
             cancellationCheck?.invoke()
             val expansions = ArrayList<Expansion>(active.size * (candidatesPerBeam + 1))
-            for (beam in active) {
+            active.forEach { beam ->
                 cancellationCheck?.invoke()
                 val probabilities = beam.session.nextTokenProbabilities()
-                val candidates = probabilities.indices.sortedWith(
-                    compareByDescending<Int> { probabilities[it] }.thenBy { it }
-                ).take(candidatesPerBeam).toMutableList()
+                val candidates = topTokenIds(probabilities, candidatesPerBeam)
                 if (endTokenId != null && endTokenId !in candidates) {
                     candidates += endTokenId
                 }
                 for (token in candidates) {
                     val finished = endTokenId != null && token == endTokenId
+                    val logProbability = beam.logProbability +
+                        ln(max(probabilities[token].toDouble(), 1.0e-30))
                     expansions += Expansion(
-                        parent = beam.session,
+                        parent = beam,
                         token = token,
-                        generated = if (finished) beam.generated else beam.generated + token,
-                        logProbability = beam.logProbability +
-                            ln(max(probabilities[token].toDouble(), 1.0e-30)),
+                        logProbability = logProbability,
+                        score = normalizedScore(beam.generated.size + 1, logProbability),
                         finished = finished
                     )
                 }
@@ -1113,21 +1136,36 @@ internal class KellvynMultiBlockTransformer private constructor(
 
             expansions.asSequence()
                 .filter { it.finished }
-                .map { FinishedBeam(it.generated, it.logProbability, endedWithEos = true) }
+                .map {
+                    // Parent token arrays are immutable: completed beams can share them safely.
+                    FinishedBeam(
+                        generated = it.parent.generated,
+                        logProbability = it.logProbability,
+                        endedWithEos = true,
+                        score = it.score,
+                        pathKey = it.parent.pathKey
+                    )
+                }
                 .forEach(completed::add)
-            completed.sortWith(finishedComparator())
+            completed.sortWith(finishedComparator)
             while (completed.size > beamWidth) completed.removeAt(completed.lastIndex)
 
             active = expansions.asSequence()
                 .filterNot { it.finished }
-                .sortedWith(expansionComparator())
+                .sortedWith(expansionComparator)
                 .take(beamWidth)
                 .map { candidate ->
-                    val fork = candidate.parent.fork()
+                    val parent = candidate.parent
+                    val fork = parent.session.fork()
                     fork.appendToken(candidate.token)
                     ActiveBeam(
                         session = fork,
-                        generated = candidate.generated,
+                        generated = parent.generated + candidate.token,
+                        pathKey = if (parent.pathKey.isEmpty()) {
+                            candidate.token.toString()
+                        } else {
+                            parent.pathKey + "," + candidate.token
+                        },
                         logProbability = candidate.logProbability
                     )
                 }
@@ -1135,15 +1173,17 @@ internal class KellvynMultiBlockTransformer private constructor(
             if (active.isEmpty()) break
         }
 
-        val unfinished = active.map {
-            FinishedBeam(it.generated, it.logProbability, endedWithEos = false)
+        val unfinished = active.map { beam ->
+            FinishedBeam(
+                generated = beam.generated,
+                logProbability = beam.logProbability,
+                endedWithEos = false,
+                score = normalizedScore(beam.generated.size, beam.logProbability),
+                pathKey = beam.pathKey
+            )
         }
         return (completed + unfinished)
-            .maxWithOrNull(
-                compareBy<FinishedBeam> {
-                    normalizedScore(it.generated, it.logProbability, it.endedWithEos)
-                }.thenBy { it.generated.joinToString(",") }
-            )
+            .maxWithOrNull(compareBy<FinishedBeam> { it.score }.thenBy { it.pathKey })
             ?.generated
             ?.copyOf()
             ?: intArrayOf()
