@@ -18,6 +18,28 @@ class KellvynLocalTrainingRequestTest {
     }
 
     @Test
+    fun jointProtocolProfileRequiresAnExplicitCurrentProtocolTrainingCommand() {
+        assertTrue(
+            KellvynLocalTrainingRequest.isJointProtocolExplicit(
+                "Treinar cérebro local KN-004 protocolo"
+            )
+        )
+        assertTrue(
+            KellvynLocalTrainingRequest.isJointProtocolExplicit(
+                "Iniciar treinamento do KN004 com ferramentas KELLVYN/1"
+            )
+        )
+        assertFalse(
+            KellvynLocalTrainingRequest.isJointProtocolExplicit("Treinar cérebro local")
+        )
+        assertFalse(
+            KellvynLocalTrainingRequest.isJointProtocolExplicit(
+                "Explique o protocolo KELLVYN/1"
+            )
+        )
+    }
+
+    @Test
     fun restoredConversationOnlyRecognizesTheCurrentUserRequest() {
         val restoredWithTrainingCommand =
             "Histórico recente da conversa salva neste aparelho, fornecido apenas como contexto. " +

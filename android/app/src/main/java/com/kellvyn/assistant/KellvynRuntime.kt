@@ -612,8 +612,46 @@ internal class KellvynRuntime(context: Context) {
             trainingSummary
     }
 
-    /** Starts an explicit owner-selected local JSONL training job; no network or provider is used. */
+    /** Starts the standard owner-selected KN-004 training profile. */
     fun trainOwnMultiBlockModelFromUri(uri: Uri, listener: TrainingListener) {
+        trainOwnMultiBlockModelFromUri(
+            uri,
+            KellvynMultiBlockTrainingConfig(),
+            listener
+        )
+    }
+
+    /**
+     * Starts the joint Q/A + KELLVYN/1 profile using one local Transformer.
+     * The corpus still passes the same streaming audit, numeric gate and held-out TEST gate.
+     */
+    fun trainOwnJointProtocolModelFromUri(uri: Uri, listener: TrainingListener) {
+        trainOwnMultiBlockModelFromUri(
+            uri,
+            jointProtocolTrainingConfig(),
+            listener
+        )
+    }
+
+    private fun jointProtocolTrainingConfig() = KellvynMultiBlockTrainingConfig(
+        contextLength = 512,
+        maxMerges = 48,
+        epochsPerExample = 6,
+        batchSize = 8,
+        learningRate = 0.003f,
+        weightDecay = 0.01f,
+        maxTotalTrainingSteps = 3_000_000L,
+        maxTrainingWorkingSetBytes = 128L * 1024L * 1024L,
+        scheduledSamplingStartEpochFraction = 0.25f,
+        scheduledSamplingMaxProbability = 0.15f
+    )
+
+    /** Shared local JSONL entry point; profile differences are explicit, never inferred from a provider. */
+    private fun trainOwnMultiBlockModelFromUri(
+        uri: Uri,
+        config: KellvynMultiBlockTrainingConfig,
+        listener: TrainingListener
+    ) {
         if (activeTrainingJob?.isActive == true) {
             listener.onError("Já existe um treinamento KN-004 em andamento.")
             return
@@ -629,7 +667,7 @@ internal class KellvynRuntime(context: Context) {
                     appContext.contentResolver.openInputStream(uri)
                 } ?: throw IOException("Não foi possível abrir o corpus selecionado.")
                 val summary = try {
-                    trainOwnMultiBlockModelFromJsonl(input)
+                    trainOwnMultiBlockModelFromJsonl(input, config)
                 } finally {
                     withContext(NonCancellable + Dispatchers.IO) { input.close() }
                 }
@@ -644,6 +682,7 @@ internal class KellvynRuntime(context: Context) {
                 activeTrainingJob = null
             }
         }
+
     }
 
     /** Loads the independently versioned KN-004 tokenizer, model and provenance bundle. */
@@ -1240,17 +1279,26 @@ internal class KellvynRuntime(context: Context) {
                 )
                 return
             }
-            trainOwnMultiBlockModelFromUri(
-                uri = attachmentUri,
-                listener = object : TrainingListener {
-                    override fun onStatus(message: String) = listener.onStatus(message)
+            val trainingListener = object : TrainingListener {
+                override fun onStatus(message: String) = listener.onStatus(message)
 
-                    override fun onComplete(summary: String) =
-                        listener.onComplete(summary, "KN-004 • treinamento local")
+                override fun onComplete(summary: String) =
+                    listener.onComplete(
+                        summary,
+                        if (KellvynLocalTrainingRequest.isJointProtocolExplicit(prompt)) {
+                            "KN-004 • treino conjunto KELLVYN/1"
+                        } else {
+                            "KN-004 • treinamento local"
+                        }
+                    )
 
-                    override fun onError(message: String) = listener.onError(message)
-                }
-            )
+                override fun onError(message: String) = listener.onError(message)
+            }
+            if (KellvynLocalTrainingRequest.isJointProtocolExplicit(prompt)) {
+                trainOwnJointProtocolModelFromUri(attachmentUri, trainingListener)
+            } else {
+                trainOwnMultiBlockModelFromUri(attachmentUri, trainingListener)
+            }
             return
         }
         if (activeTrainingJob?.isActive == true) {
