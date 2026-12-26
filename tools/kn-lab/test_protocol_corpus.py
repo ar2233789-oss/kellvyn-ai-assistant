@@ -52,7 +52,7 @@ class ProtocolCorpusTest(unittest.TestCase):
             self.assertIn("DECISION:", row["prompt"])
             self.assertEqual(
                 sum(line.startswith("TOOL name=") for line in row["prompt"].splitlines()),
-                7,
+                8,
             )
             self.assertEqual(row["permission"], "OWNER_CREATED")
             self.assertEqual(row["licenseId"], "owner-created")
@@ -62,6 +62,7 @@ class ProtocolCorpusTest(unittest.TestCase):
             for name in corpus.TOOLS
         }
         self.assertEqual(set(call_counts), set(corpus.TOOLS))
+        self.assertEqual(len(call_counts), 8)
         self.assertTrue(all(count >= 2 for count in call_counts.values()), call_counts)
 
     def test_context_is_bounded_to_single_rows_and_half_the_families(self):

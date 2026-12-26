@@ -31,7 +31,7 @@ class CombinedCorpusTest(unittest.TestCase):
             self.assertTrue(row["completion"].endswith("\nEND"))
             self.assertEqual(
                 sum(line.startswith("TOOL name=") for line in row["prompt"].splitlines()),
-                7,
+                8,
             )
         direct_final = [row for row in direct if "\nFINAL\n" in row["completion"]]
         self.assertEqual(len(direct_final), 2_400)

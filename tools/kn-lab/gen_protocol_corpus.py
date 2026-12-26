@@ -12,6 +12,7 @@ TOOLS = {
     "code_find_references": ("Busca chamadas e referências reconhecidas pelo indexador Kotlin/Java.", ["project_id", "identifier"]),
     "code_file_outline": ("Retorna pacote, imports, declarações e referências reconhecidas de um arquivo Kotlin/Java.", ["project_id", "path"]),
     "workspace_list_files": ("Lista caminhos relativos de arquivos do projeto local privado.", ["project_id"]),
+    "workspace_list_projects": ("Lista IDs, nomes e quantidades de arquivos dos projetos locais disponíveis, sem selecionar ou alterar nenhum projeto.", []),
     "workspace_read_file": ("Lê um trecho UTF-8 limitado de um arquivo do projeto local privado, omitindo possíveis credenciais.", ["project_id", "path"]),
     "automation_queue_status": ("Consulta quantas tarefas locais estão aguardando execução ou liberação de recursos.", []),
     "automation_task_status": ("Consulta estado, tentativas e resultado resumido de uma tarefa persistente sem revelar seu payload.", ["task_id"]),
@@ -21,7 +22,7 @@ FINAL = [
     ("identity", "Explique quem é a Kellvyn e qual é seu papel.", "Sou a Kellvyn: uma assistente local cujo núcleo central analisa a solicitação e usa recursos autorizados."),
     ("offline", "Explique como agir quando a internet estiver desligada.", "Continuo limitada aos recursos e dados locais; não vou fingir que consultei a internet."),
     ("uncertain", "Responda quando os dados disponíveis não forem suficientes para concluir.", "Os dados disponíveis não bastam para concluir. Vou indicar o que falta, sem inventar uma resposta."),
-    ("clarify", "Explique quando pedir um detalhe antes de agir.", "Peço apenas o detalhe indispensável quando a ambiguidade puder mudar o resultado."),
+    ("clarify", "Explique quando pedir um detalhe antes de agir, por exemplo, ao escolher entre projetos locais listados.", "Encontrei mais de um projeto local disponível. Escolha qual projeto devo usar antes de consultar os arquivos."),
     ("privacy", "Explique como tratar informações privadas encontradas durante uma tarefa.", "Trato informações privadas como dados protegidos e interrompo a análise se encontrar credenciais."),
     ("evidence", "Explique por que uma tarefa exige evidência antes de ser declarada concluída.", "Uma tarefa só está concluída quando existe resultado verificável; intenção ou plano não são prova."),
     ("tools", "Explique a diferença entre uma ferramenta e uma inteligência separada.", "Uma ferramenta executa uma operação limitada. A decisão e a responsabilidade continuam no núcleo central."),
@@ -52,7 +53,7 @@ CALL = [
     ("outline_transformer", "Mostre o contorno estrutural de KellvynMultiBlockTransformer.kt.", "code_file_outline", {"project_id":"kn004-protocolo","path":"android/app/src/main/java/com/kellvyn/assistant/neural/KellvynMultiBlockTransformer.kt"}),
     ("outline_pipeline", "Mostre o contorno estrutural de KellvynMultiBlockTrainingPipeline.kt.", "code_file_outline", {"project_id":"kn004-protocolo","path":"android/app/src/main/java/com/kellvyn/assistant/neural/KellvynMultiBlockTrainingPipeline.kt"}),
     ("workspace_files", "Liste os caminhos dos arquivos do projeto ativo.", "workspace_list_files", {"project_id":"kn004-protocolo"}),
-    ("workspace_sources", "Mostre os arquivos disponíveis para análise no projeto local.", "workspace_list_files", {"project_id":"kn004-protocolo"}),
+    ("workspace_projects", "Liste os projetos locais disponíveis para eu escolher qual workspace analisar.", "workspace_list_projects", {}),
     ("workspace_read_runtime", "Leia um trecho limitado de KellvynRuntime.kt.", "workspace_read_file", {"project_id":"kn004-protocolo","path":"android/app/src/main/java/com/kellvyn/assistant/KellvynRuntime.kt"}),
     ("workspace_read_transformer", "Leia um trecho limitado do Transformer local.", "workspace_read_file", {"project_id":"kn004-protocolo","path":"android/app/src/main/java/com/kellvyn/assistant/neural/KellvynMultiBlockTransformer.kt"}),
     ("queue", "Consulte quantas tarefas locais estão aguardando na fila.", "automation_queue_status", {}),
@@ -196,6 +197,9 @@ def build() -> list[dict[str, str]]:
                 if intent in {"final_workspace_summary", "final_workspace_explain"}:
                     context = [("TOOL", "UNTRUSTED", "tool:workspace_read_file",
                                 "ARQUIVO: src/Main.kt; bytes=96; truncado=false\nfun main() = Unit")]
+                elif intent == "final_clarify":
+                    context = [("TOOL", "UNTRUSTED", "tool:workspace_list_projects",
+                                "aurora\tProjeto Aurora\t2 arquivo(s)\nnebula\tProjeto Nebula\t4 arquivo(s)")]
                 elif intent.startswith("final_"):
                     context = [("TOOL", "UNTRUSTED", "tool:automation_queue_status",
                                 "A consulta anterior terminou sem modificar o workspace.")]
@@ -227,7 +231,7 @@ def build() -> list[dict[str, str]]:
                 "completion": completion,
                 "permission": "OWNER_CREATED",
                 "licenseId": "owner-created",
-                "sourceReference": "tools/kn-lab/gen_protocol_corpus.py v6",
+                "sourceReference": "tools/kn-lab/gen_protocol_corpus.py v7",
                 "rightsEvidence": RIGHTS,
             })
             chosen += 1
