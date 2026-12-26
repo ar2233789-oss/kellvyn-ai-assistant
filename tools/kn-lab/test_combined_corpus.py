@@ -1,0 +1,43 @@
+import unittest
+
+import gen_combined_corpus
+import gen_protocol_corpus
+
+
+REQUIRED = {
+    "id", "prompt", "completion", "permission",
+    "licenseId", "sourceReference", "rightsEvidence",
+}
+
+
+class CombinedCorpusTest(unittest.TestCase):
+    def test_combined_corpus_is_deterministic_and_preserves_contracts(self):
+        first = gen_combined_corpus.build()
+        second = gen_combined_corpus.build()
+        self.assertEqual(first, second)
+        self.assertEqual(len(first), 2_880)
+        self.assertEqual(len({row["id"] for row in first}), 2_880)
+        self.assertTrue(all(set(row) == REQUIRED for row in first))
+
+        direct = [row for row in first if not row["id"].startswith("kn004v4_protocol_")]
+        protocol = [row for row in first if row["id"].startswith("kn004v4_protocol_")]
+        self.assertEqual(len(direct), 2_400)
+        self.assertEqual(len(protocol), 480)
+        self.assertEqual(protocol, sorted(protocol, key=lambda row: row["id"]))
+
+    def test_protocol_types_remain_balanced_and_non_delegating(self):
+        rows = gen_protocol_corpus.build()
+        counts = {"final": 0, "call": 0, "plan": 0}
+        for row in rows:
+            parts = row["id"].split("_")
+            self.assertEqual(parts[0], "kn004v4")
+            self.assertEqual(parts[1], "protocol")
+            kind = parts[2]
+            self.assertIn(kind, counts)
+            counts[kind] += 1
+            self.assertNotIn("DELEGATE", row["completion"])
+        self.assertEqual(counts, {"final": 160, "call": 160, "plan": 160})
+
+
+if __name__ == "__main__":
+    unittest.main()
