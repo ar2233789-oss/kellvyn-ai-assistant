@@ -600,6 +600,8 @@ internal class KellvynMultiBlockTransformer private constructor(
         completionTokenIds: IntArray,
         learningRate: Float = 0.003f,
         weightDecay: Float = DEFAULT_WEIGHT_DECAY,
+        scheduledSamplingProbability: Float = 0.0f,
+        samplingSeed: Long = 7L,
         cancellationCheck: (() -> Unit)? = null
     ) {
         validateCompletion(promptTokenIds, completionTokenIds)
@@ -608,13 +610,21 @@ internal class KellvynMultiBlockTransformer private constructor(
         }
         require(completionTokenIds.size.toLong() <= MAX_TRAINING_STEPS_PER_CALL)
         validateOptimizerArguments(learningRate, weightDecay)
+        require(scheduledSamplingProbability.isFinite() &&
+            scheduledSamplingProbability in 0.0f..0.5f) {
+            "A probabilidade de scheduled sampling KN-004 deve estar entre 0 e 0,5."
+        }
         cancellationCheck?.invoke()
 
         if (promptTokenIds.size.toLong() + completionTokenIds.size.toLong() - 1L <=
             config.contextLength.toLong()
         ) {
-            val context = promptTokenIds + completionTokenIds.copyOfRange(
-                0, completionTokenIds.lastIndex
+            val context = buildScheduledSamplingContext(
+                promptTokenIds = promptTokenIds,
+                completionTokenIds = completionTokenIds,
+                replacementProbability = scheduledSamplingProbability,
+                random = Random(samplingSeed),
+                cancellationCheck = cancellationCheck
             )
             val targetPositions = IntArray(completionTokenIds.size) { index ->
                 promptTokenIds.lastIndex + index
@@ -639,6 +649,8 @@ internal class KellvynMultiBlockTransformer private constructor(
         examples: List<Pair<IntArray, IntArray>>,
         learningRate: Float = 0.003f,
         weightDecay: Float = DEFAULT_WEIGHT_DECAY,
+        scheduledSamplingProbability: Float = 0.0f,
+        samplingSeed: Long = 7L,
         cancellationCheck: (() -> Unit)? = null
     ) {
         require(examples.size in 1..64)
@@ -646,6 +658,11 @@ internal class KellvynMultiBlockTransformer private constructor(
             "Treinamento KN-004 indisponível: o modelo foi carregado em modo somente inferência."
         }
         validateOptimizerArguments(learningRate, weightDecay)
+        require(scheduledSamplingProbability.isFinite() &&
+            scheduledSamplingProbability in 0.0f..0.5f) {
+            "A probabilidade de scheduled sampling KN-004 deve estar entre 0 e 0,5."
+        }
+        val samplingRandom = Random(samplingSeed)
         val accumulated = zeroParameters(config)
         val accumulatedArrays = accumulated.arrays()
         cancellationCheck?.invoke()
@@ -659,8 +676,12 @@ internal class KellvynMultiBlockTransformer private constructor(
             ) {
                 "A amostra do mini-lote excede a janela de contexto KN-004."
             }
-            val context = promptTokenIds + completionTokenIds.copyOfRange(
-                0, completionTokenIds.lastIndex
+            val context = buildScheduledSamplingContext(
+                promptTokenIds = promptTokenIds,
+                completionTokenIds = completionTokenIds,
+                replacementProbability = scheduledSamplingProbability,
+                random = samplingRandom,
+                cancellationCheck = cancellationCheck
             )
             val targetPositions = IntArray(completionTokenIds.size) { index ->
                 promptTokenIds.lastIndex + index
@@ -686,6 +707,37 @@ internal class KellvynMultiBlockTransformer private constructor(
         cancellationCheck?.invoke()
         applyGradients(accumulated, learningRate, weightDecay)
         cancellationCheck?.invoke()
+    }
+
+    /**
+     * Builds a causal prefix with a deterministic fraction of previous gold tokens replaced
+     * by greedy predictions from the current KN-004 weights. Gold targets remain unchanged,
+     * teaching the decoder to recover when its own generated output diverges.
+     */
+    private fun buildScheduledSamplingContext(
+        promptTokenIds: IntArray,
+        completionTokenIds: IntArray,
+        replacementProbability: Float,
+        random: Random,
+        cancellationCheck: (() -> Unit)?
+    ): IntArray {
+        val previousTokenCount = completionTokenIds.lastIndex
+        if (replacementProbability <= 0.0f || previousTokenCount <= 0) {
+            return promptTokenIds + completionTokenIds.copyOfRange(0, previousTokenCount)
+        }
+        val session = newGenerationSession(promptTokenIds)
+        val sampledPreviousTokens = IntArray(previousTokenCount)
+        for (index in 0 until previousTokenCount) {
+            if (index and 7 == 0) cancellationCheck?.invoke()
+            val selectedToken = if (random.nextFloat() < replacementProbability) {
+                session.predictNext()
+            } else {
+                completionTokenIds[index]
+            }
+            sampledPreviousTokens[index] = selectedToken
+            session.appendToken(selectedToken)
+        }
+        return promptTokenIds + sampledPreviousTokens
     }
 
     internal fun evaluateSequenceLoss(
