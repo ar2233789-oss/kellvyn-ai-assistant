@@ -139,7 +139,7 @@ internal data class KellvynRestoredMultiBlockBundle(
 internal object KellvynMultiBlockTrainingPipeline {
     private const val MAX_EXAMPLES = 3_000
     private const val MAX_EXAMPLE_BYTES = 65_536
-    private const val MAX_TOTAL_BYTES = 3_000_000L
+    private const val MAX_TOTAL_BYTES = 6_000_000L
     private const val MAX_STEPS_PER_EXAMPLE = 50_000L
     private const val MAX_TOKENIZED_EXAMPLE = 100_000L
 
@@ -153,10 +153,12 @@ internal object KellvynMultiBlockTrainingPipeline {
         config: KellvynMultiBlockTrainingConfig
     ): Boolean {
         if (!existing.model.hasTrainingState()) return false
-        if (examples.size !in 3..MAX_EXAMPLES || config.maxMerges != existing.tokenizer.mergeCount) {
+        if (examples.size !in 3..MAX_EXAMPLES || existing.manifest.maxMerges != config.maxMerges) {
             return false
         }
-        if (existing.manifest.maxMerges != existing.tokenizer.mergeCount) return false
+        // maxMerges is an upper bound. BPE may learn fewer merges on a small corpus;
+        // the actual mergeCount must not exceed that bound, but need not equal it.
+        if (existing.tokenizer.mergeCount > config.maxMerges) return false
         val expectedModelConfig = KellvynMultiBlockTransformer.Config(
             vocabularySize = existing.tokenizer.vocabularySize,
             contextLength = config.contextLength,

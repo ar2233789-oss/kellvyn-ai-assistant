@@ -134,7 +134,7 @@ internal object KellvynJsonlCorpusReader {
     ): Selection {
         require(maxExamples in 3..3_000)
         require(maxExamples >= minimumTrainExamples + minimumValidationExamples + minimumTestExamples)
-        require(maxRetainedUtf8Bytes in 1L..3_000_000L)
+        require(maxRetainedUtf8Bytes in 1L..6_000_000L)
         require(maxSourceUtf8Bytes in 1L..(2L * 1024L * 1024L * 1024L))
         require(maxLines > 0L)
         require(minimumTrainExamples > 0 && minimumValidationExamples > 0 && minimumTestExamples > 0)

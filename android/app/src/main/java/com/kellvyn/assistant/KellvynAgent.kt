@@ -853,7 +853,7 @@ internal class KellvynCentralExecutionEngine(
                         if (selectedProject.isNullOrBlank()) {
                             recordBlockedTool(traceSession, step, decision.name, "NO_ACTIVE_OR_LISTED_PROJECT")
                             messages += observation(
-                                "tool:\${decision.name}",
+                                "tool:${decision.name}",
                                 false,
                                 "Selecione um projeto local válido. Sem seleção na interface, primeiro liste os projetos disponíveis."
                             )
