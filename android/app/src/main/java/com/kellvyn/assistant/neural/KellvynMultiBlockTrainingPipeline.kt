@@ -140,11 +140,57 @@ internal object KellvynMultiBlockTrainingPipeline {
     private const val MAX_STEPS_PER_EXAMPLE = 50_000L
     private const val MAX_TOKENIZED_EXAMPLE = 100_000L
 
+    /**
+     * A saved KN-004 training checkpoint can be resumed only with the exact same corpus,
+     * tokenizer merge count and model architecture. Otherwise the caller must start fresh.
+     */
+    internal fun canResume(
+        existing: KellvynRestoredMultiBlockBundle,
+        examples: List<KellvynInstructionTrainingExample>,
+        config: KellvynMultiBlockTrainingConfig
+    ): Boolean {
+        if (!existing.model.hasTrainingState()) return false
+        if (examples.size !in 3..MAX_EXAMPLES || config.maxMerges != existing.tokenizer.mergeCount) {
+            return false
+        }
+        if (existing.manifest.maxMerges != existing.tokenizer.mergeCount) return false
+        val expectedModelConfig = KellvynMultiBlockTransformer.Config(
+            vocabularySize = existing.tokenizer.vocabularySize,
+            contextLength = config.contextLength,
+            embeddingSize = config.embeddingSize,
+            headCount = config.headCount,
+            feedForwardSize = config.feedForwardSize,
+            depth = config.depth,
+            seed = config.seed
+        )
+        if (existing.model.config != expectedModelConfig) return false
+        val incoming = manifestEntries(examples).associateBy { it.id }
+        val previous = existing.manifest.entries.associateBy { it.id }
+        return incoming.size == examples.size &&
+            previous.size == existing.manifest.entries.size &&
+            incoming == previous
+    }
+
+    private fun manifestEntries(
+        examples: List<KellvynInstructionTrainingExample>
+    ): List<KellvynTrainingManifestEntry> = examples.map { example ->
+        KellvynTrainingManifestEntry(
+            id = example.id,
+            split = example.split,
+            permission = example.provenance.permission,
+            licenseId = example.provenance.licenseId,
+            sourceReference = example.provenance.sourceReference,
+            rightsEvidence = example.provenance.rightsEvidence,
+            contentSha256 = sha256(example.prompt + "\u0000" + example.completion)
+        )
+    }
+
     fun train(
         examples: List<KellvynInstructionTrainingExample>,
         config: KellvynMultiBlockTrainingConfig = KellvynMultiBlockTrainingConfig(),
         createdAtMillis: Long = System.currentTimeMillis(),
-        cancellationCheck: () -> Unit = {}
+        cancellationCheck: () -> Unit = {},
+        resumeFrom: KellvynRestoredMultiBlockBundle? = null
     ): KellvynMultiBlockTrainingResult {
         cancellationCheck()
         require(createdAtMillis > 0L)
@@ -191,8 +237,13 @@ internal object KellvynMultiBlockTrainingPipeline {
         require(train.isNotEmpty() && validation.isNotEmpty() && test.isNotEmpty()) {
             "As três partições TRAIN, VALIDATION e TEST são obrigatórias."
         }
-
-        val tokenizer = KellvynBpeTokenizer.train(
+        val entries = manifestEntries(examples)
+        if (resumeFrom != null) {
+            require(canResume(resumeFrom, examples, config)) {
+                "O checkpoint KN-004 não pode ser retomado: corpus, tokenizer ou arquitetura divergente."
+            }
+        }
+        val tokenizer = resumeFrom?.tokenizer ?: KellvynBpeTokenizer.train(
             corpus = train.flatMap { listOf(it.prompt, it.completion) },
             maxMerges = config.maxMerges,
             cancellationCheck = cancellationCheck
@@ -215,11 +266,13 @@ internal object KellvynMultiBlockTrainingPipeline {
         val trainEncoded = encode(train)
         val validationEncoded = encode(validation)
         val testEncoded = encode(test)
+        val startingTrainingSteps = resumeFrom?.model?.trainingSteps ?: 0L
         val plannedSteps = trainEncoded.sumOf {
             it.completion.size.toLong() * config.epochsPerExample.toLong()
         }
-        require(plannedSteps in 1..config.maxTotalTrainingSteps) {
-            "O treinamento KN-004 excederia o orçamento total de passos."
+        require(plannedSteps > 0L &&
+            startingTrainingSteps + plannedSteps <= config.maxTotalTrainingSteps) {
+            "O treinamento KN-004 excederia o orçamento total de passos, incluindo o estado salvo."
         }
         require(trainEncoded.all {
             it.completion.size.toLong() * config.epochsPerExample.toLong() <= MAX_STEPS_PER_EXAMPLE
@@ -242,7 +295,10 @@ internal object KellvynMultiBlockTrainingPipeline {
                 estimatedWorkingSetBytes + " bytes excede o orçamento de " +
                 config.maxTrainingWorkingSetBytes + " bytes."
         }
-        val model = KellvynMultiBlockTransformer.create(modelConfig)
+        if (resumeFrom != null) {
+            require(resumeFrom.model.config == modelConfig && resumeFrom.model.hasTrainingState())
+        }
+        val model = resumeFrom?.model ?: KellvynMultiBlockTransformer.create(modelConfig)
 
         fun meanCompletionLoss(partition: List<EncodedExample>): Double {
             var weightedLoss = 0.0
@@ -334,22 +390,15 @@ internal object KellvynMultiBlockTrainingPipeline {
         check(optimizerStep == optimizerUpdates) {
             "Contagem de updates KN-004 divergiu: esperado=$optimizerUpdates, real=$optimizerStep."
         }
+        check(model.trainingSteps == startingTrainingSteps + optimizerUpdates) {
+            "Estado AdamW KN-004 divergente após treino/retomada: início=$startingTrainingSteps, "
+                + "updates=$optimizerUpdates, final=${model.trainingSteps}."
+        }
         cancellationCheck()
         val finalValidationLoss = meanCompletionLoss(validationEncoded)
         val heldOutTestLoss = meanCompletionLoss(testEncoded)
         cancellationCheck()
 
-        val entries = examples.map { example ->
-            KellvynTrainingManifestEntry(
-                id = example.id,
-                split = example.split,
-                permission = example.provenance.permission,
-                licenseId = example.provenance.licenseId,
-                sourceReference = example.provenance.sourceReference,
-                rightsEvidence = example.provenance.rightsEvidence,
-                contentSha256 = sha256(example.prompt + "\u0000" + example.completion)
-            )
-        }
         val manifest = KellvynMultiBlockTrainingManifest(
             createdAtMillis = createdAtMillis,
             entries = entries,
