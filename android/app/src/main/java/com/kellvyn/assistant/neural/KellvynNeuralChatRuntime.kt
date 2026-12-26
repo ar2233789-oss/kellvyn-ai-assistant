@@ -338,17 +338,18 @@ internal class KellvynNeuralChatRuntime(
     }
 
     /**
-     * Runs the held-out TEST set on this exact checkpoint. Only the manifest's TEST IDs and
-     * content hashes are accepted, preventing a caller from benchmarking training examples.
-     * A successful report unlocks controlled local inference for this checkpoint fingerprint.
+     * Selects a decoder using the manifest's complete VALIDATION partition, then evaluates
+     * the held-out TEST partition exactly once with that selected decoder. Both partitions are
+     * checked against their original IDs, content hashes and provenance before generation.
+     * A successful TEST report unlocks controlled local inference for this fingerprint.
      * Call from a worker thread; generation is CPU-bound.
      */
     fun runBehaviorBenchmark(
         examples: List<KellvynInstructionTrainingExample>,
-        validationExamples: List<KellvynInstructionTrainingExample> = emptyList(),
         maxNewTokens: Int = MAX_GENERATION_TOKENS,
         cancellationCheck: () -> Unit = {},
-        onGenerated: ((KellvynInstructionTrainingExample, String) -> Unit)? = null
+        onGenerated: ((KellvynInstructionTrainingExample, String) -> Unit)? = null,
+        validationExamples: List<KellvynInstructionTrainingExample> = emptyList()
     ): KellvynNeuralBehaviorBenchmark.Report {
         require(maxNewTokens in 1..MAX_GENERATION_TOKENS)
         val active = loadedModel ?: throw IllegalStateException(
@@ -512,7 +513,6 @@ internal class KellvynNeuralChatRuntime(
                 loadedModel = active.copy(decoderStrategy = selectedDecoder)
             }
             return report
-        }
         } finally {
             benchmarkThread.remove()
         }
