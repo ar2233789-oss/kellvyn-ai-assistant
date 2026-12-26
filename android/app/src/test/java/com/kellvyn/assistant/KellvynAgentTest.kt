@@ -102,11 +102,9 @@ class KellvynAgentTest {
 
         assertTrue(result is KellvynAgentResult.Completed)
         assertEquals(0, tool.executions)
-        assertTrue(model.historySeen.last().any {
-            it.any { message ->
-                message.content.contains("Selecione um projeto ativo") &&
-                    message.source == "tool:code_file_outline"
-            }
+        assertTrue(model.historySeen.last().any { message ->
+            message.content.contains("Selecione um projeto ativo") &&
+                message.source == "tool:code_file_outline"
         })
     }
 
