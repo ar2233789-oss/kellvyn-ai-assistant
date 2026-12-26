@@ -1,5 +1,6 @@
 package com.kellvyn.assistant.neural
 
+import com.kellvyn.assistant.KellvynProtocolBehaviorGate
 import java.util.Random
 
 /**
