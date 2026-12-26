@@ -39,6 +39,7 @@ import java.io.File
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
+import java.util.zip.GZIPInputStream
 import java.util.Locale
 
 /**
@@ -636,13 +637,23 @@ internal class KellvynRuntime(context: Context) {
     suspend fun trainOwnMultiBlockModelFromJsonl(
         input: InputStream,
         config: KellvynMultiBlockTrainingConfig = KellvynMultiBlockTrainingConfig(),
-        createdAtMillis: Long = System.currentTimeMillis()
+        createdAtMillis: Long = System.currentTimeMillis(),
+        maxExamples: Int = 3_000,
+        maxRetainedUtf8Bytes: Long = 3_000_000L,
+        minimumTrainExamples: Int = 100,
+        minimumValidationExamples: Int = 20,
+        minimumTestExamples: Int = KellvynNeuralBehaviorBenchmark.MINIMUM_EXAMPLES
     ): String {
         val selection = withContext(Dispatchers.IO) {
             val auditContext = currentCoroutineContext()
             KellvynJsonlCorpusReader.read(
                 input = input,
                 config = config,
+                maxExamples = maxExamples,
+                maxRetainedUtf8Bytes = maxRetainedUtf8Bytes,
+                minimumTrainExamples = minimumTrainExamples,
+                minimumValidationExamples = minimumValidationExamples,
+                minimumTestExamples = minimumTestExamples,
                 cancellationCheck = { auditContext.ensureActive() }
             )
         }
@@ -686,8 +697,20 @@ internal class KellvynRuntime(context: Context) {
         trainOwnMultiBlockModelFromUri(
             uri,
             jointProtocolTrainingConfig(),
-            listener
+            listener,
+            jointProtocolProfile = true
         )
+    }
+
+    /** Trains the same local Transformer from the deterministic corpus packed into the APK. */
+    fun trainOwnBundledJointProtocolModel(listener: TrainingListener) {
+        startLocalMultiBlockTraining(
+            config = jointProtocolTrainingConfig(),
+            jointProtocolProfile = true,
+            listener = listener
+        ) {
+            GZIPInputStream(appContext.assets.open(JOINT_CORPUS_ASSET))
+        }
     }
 
     private fun jointProtocolTrainingConfig() = KellvynMultiBlockTrainingConfig(
@@ -707,7 +730,24 @@ internal class KellvynRuntime(context: Context) {
     private fun trainOwnMultiBlockModelFromUri(
         uri: Uri,
         config: KellvynMultiBlockTrainingConfig,
-        listener: TrainingListener
+        listener: TrainingListener,
+        jointProtocolProfile: Boolean = false
+    ) {
+        startLocalMultiBlockTraining(
+            config = config,
+            jointProtocolProfile = jointProtocolProfile,
+            listener = listener
+        ) {
+            appContext.contentResolver.openInputStream(uri)
+                ?: throw IOException("Não foi possível abrir o corpus selecionado.")
+        }
+    }
+
+    private fun startLocalMultiBlockTraining(
+        config: KellvynMultiBlockTrainingConfig,
+        jointProtocolProfile: Boolean,
+        listener: TrainingListener,
+        openInput: () -> InputStream
     ) {
         if (activeTrainingJob?.isActive == true) {
             listener.onError("Já existe um treinamento KN-004 em andamento.")
@@ -719,12 +759,28 @@ internal class KellvynRuntime(context: Context) {
         }
         activeTrainingJob = chatScope.launch {
             try {
-                listener.onStatus("Abrindo e auditando o corpus JSONL local...")
-                val input = withContext(Dispatchers.IO) {
-                    appContext.contentResolver.openInputStream(uri)
-                } ?: throw IOException("Não foi possível abrir o corpus selecionado.")
+                listener.onStatus(
+                    if (jointProtocolProfile) {
+                        "Carregando o corpus conjunto KELLVYN/1 empacotado localmente..."
+                    } else {
+                        "Abrindo e auditando o corpus JSONL local..."
+                    }
+                )
+                val input = withContext(Dispatchers.IO) { openInput() }
                 val summary = try {
-                    trainOwnMultiBlockModelFromJsonl(input, config)
+                    if (jointProtocolProfile) {
+                        trainOwnMultiBlockModelFromJsonl(
+                            input = input,
+                            config = config,
+                            maxExamples = JOINT_CORPUS_MAX_EXAMPLES,
+                            maxRetainedUtf8Bytes = JOINT_CORPUS_MAX_RETAINED_BYTES,
+                            minimumTrainExamples = JOINT_CORPUS_MIN_TRAIN,
+                            minimumValidationExamples = JOINT_CORPUS_MIN_VALIDATION,
+                            minimumTestExamples = JOINT_CORPUS_MIN_TEST
+                        )
+                    } else {
+                        trainOwnMultiBlockModelFromJsonl(input, config)
+                    }
                 } finally {
                     withContext(NonCancellable + Dispatchers.IO) { input.close() }
                 }
@@ -739,7 +795,6 @@ internal class KellvynRuntime(context: Context) {
                 activeTrainingJob = null
             }
         }
-
     }
 
     /** Loads the independently versioned KN-004 tokenizer, model and provenance bundle. */
@@ -1510,6 +1565,12 @@ internal class KellvynRuntime(context: Context) {
 
     private companion object {
         const val MAX_IMPORTED_IMAGE_BYTES = 64L * 1024L * 1024L
+        const val JOINT_CORPUS_ASSET = "kn004/kn_joint_seed_v8.jsonl.gz"
+        const val JOINT_CORPUS_MAX_EXAMPLES = 3_000
+        const val JOINT_CORPUS_MAX_RETAINED_BYTES = 6_000_000L
+        const val JOINT_CORPUS_MIN_TRAIN = 1_800
+        const val JOINT_CORPUS_MIN_VALIDATION = 299
+        const val JOINT_CORPUS_MIN_TEST = 598
         const val KEY_APPROVED_FINGERPRINT = "kn004.behavior.fingerprint"
         const val KEY_PROTOCOL_APPROVED_FINGERPRINT = "kn004.protocol.behavior.fingerprint"
         const val KEY_APPROVED_TEST_COUNT = "kn004.behavior.test_count"
