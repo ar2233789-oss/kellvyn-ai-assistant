@@ -80,6 +80,8 @@ jobs:
             --tests "com.kellvyn.assistant.KellvynLocalTrainingRequestTest" \
             --tests "com.kellvyn.assistant.KellvynAgentTest" \
             --tests "com.kellvyn.assistant.KellvynSensitiveContentGuardTest" \
+            --tests "com.kellvyn.assistant.neural.KellvynMultiBlockTrainingPipelineTest" \
+            --tests "com.kellvyn.assistant.neural.KellvynJsonlCorpusReaderTest" \
             --no-daemon --stacktrace
 
       - name: Publish Kotlin diagnostic report
