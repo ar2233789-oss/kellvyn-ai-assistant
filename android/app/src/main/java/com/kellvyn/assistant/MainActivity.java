@@ -387,7 +387,13 @@ public class MainActivity extends Activity {
                 : (userText.isEmpty() ? "Anexo selecionado: " + fileName
                 : userText + "\n\nAnexo selecionado: " + fileName);
 
-        // Explicit owner command: train the one local KN-004 Transformer from the selected JSONL.
+        // Packaged synthetic corpus: explicit command trains the central model offline without an attachment.
+        if (fileName == null && brain.canStartBundledJointProtocolTraining(userText)) {
+            startLocalTraining(displayText, null, true, true);
+            return;
+        }
+
+        // Explicit owner command: train the one local KN-004 Transformer from a selected JSONL.
         // This path is independent of chat readiness and never falls through to ordinary reply.
         if (brain.canStartLocalTraining(userText, fileName)) {
             if (fileUri == null) {
@@ -395,7 +401,7 @@ public class MainActivity extends Activity {
                 return;
             }
             boolean jointProtocol = brain.canStartJointProtocolTraining(userText, fileName);
-            startLocalTraining(displayText, fileUri, jointProtocol);
+            startLocalTraining(displayText, fileUri, jointProtocol, false);
             return;
         }
 
@@ -415,7 +421,7 @@ public class MainActivity extends Activity {
         startBrainRequest(displayText, prompt, fileUri, fileName);
     }
 
-    private void startLocalTraining(String displayText, Uri corpusUri, boolean jointProtocol) {
+    private void startLocalTraining(String displayText, Uri corpusUri, boolean jointProtocol, boolean bundledCorpus) {
         if (waitingForReply) return;
         waitingForReply = true;
         if (messages.getChildCount() == 1 && messages.getChildAt(0).getTag() == null) messages.removeAllViews();
@@ -470,7 +476,9 @@ public class MainActivity extends Activity {
             }
         };
 
-        if (jointProtocol) {
+        if (bundledCorpus) {
+            brain.trainOwnBundledJointProtocolModel(listener);
+        } else if (jointProtocol) {
             brain.trainOwnJointProtocolModelFromUri(corpusUri, listener);
         } else {
             brain.trainOwnMultiBlockModelFromUri(corpusUri, listener);
