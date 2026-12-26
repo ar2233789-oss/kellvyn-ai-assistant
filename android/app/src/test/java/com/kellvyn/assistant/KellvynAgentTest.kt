@@ -175,6 +175,10 @@ class KellvynAgentTest {
                 "workspace_list_files",
                 mapOf("project_id" to "aurora")
             ),
+            KellvynModelDecision.CallTool(
+                "workspace_read_file",
+                mapOf("project_id" to "aurora", "path" to "src/Main.kt")
+            ),
             KellvynModelDecision.Final("O projeto Aurora contém src/Main.kt.")
         )
         val projectsTool = FakeTool(
@@ -197,19 +201,39 @@ class KellvynAgentTest {
             ),
             KellvynToolResult(true, "src/Main.kt")
         )
+        val readTool = FakeTool(
+            KellvynToolSpec(
+                name = "workspace_read_file",
+                description = "Lê um trecho de arquivo do projeto.",
+                requiredArguments = setOf("project_id", "path"),
+                risk = KellvynToolRisk.READ_ONLY
+            ),
+            KellvynToolResult(true, "ARQUIVO: src/Main.kt\nfun main() = Unit")
+        )
         val agent = KellvynAgent(
             inference = model,
-            tools = KellvynToolRegistry(listOf(projectsTool, filesTool)),
+            tools = KellvynToolRegistry(listOf(projectsTool, filesTool, readTool)),
             activeProjectId = null
         )
-        val result = agent.run("Liste os projetos, selecione Aurora e mostre seus arquivos.")
+        val result = agent.run(
+            "Liste os projetos, selecione Aurora, encontre src/Main.kt e leia esse arquivo."
+        )
 
         assertTrue(result is KellvynAgentResult.Completed)
         assertEquals(1, projectsTool.executions)
         assertEquals(1, filesTool.executions)
+        assertEquals(1, readTool.executions)
         assertEquals("aurora", filesTool.lastArguments?.get("project_id"))
+        assertEquals("aurora", readTool.lastArguments?.get("project_id"))
+        assertEquals("src/Main.kt", readTool.lastArguments?.get("path"))
         assertTrue(model.historySeen[1].any { message ->
             message.source == "tool:workspace_list_projects" && message.content.contains("aurora")
+        })
+        assertTrue(model.historySeen[2].any { message ->
+            message.source == "tool:workspace_list_files" && message.content.contains("src/Main.kt")
+        })
+        assertTrue(model.historySeen[3].any { message ->
+            message.source == "tool:workspace_read_file" && message.content.contains("fun main()")
         })
     }
 
