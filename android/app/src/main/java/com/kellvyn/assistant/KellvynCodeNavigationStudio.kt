@@ -167,10 +167,7 @@ internal class KellvynCodeNavigationStudio(
         path.endsWith(".kt", ignoreCase = true) || path.endsWith(".java", ignoreCase = true)
 
     private fun containsSensitiveMaterial(value: String): Boolean =
-        SECRET_ASSIGNMENT.containsMatchIn(value) ||
-            BEARER_TOKEN.containsMatchIn(value) ||
-            PRIVATE_KEY.containsMatchIn(value) ||
-            COMMON_TOKEN.containsMatchIn(value)
+        KellvynSensitiveContentGuard.containsSensitiveMaterial(value)
 
     private fun sha256(value: String): String =
         MessageDigest.getInstance("SHA-256")
@@ -184,17 +181,6 @@ internal class KellvynCodeNavigationStudio(
         private const val MAX_OUTPUT_CHARS = 8_000
         private const val MAX_INDEX_CACHE_BYTES = 4L * 1024L * 1024L
         private const val MEBIBYTE = 1024L * 1024L
-
-        private val SECRET_ASSIGNMENT = Regex(
-            """(?i)\b(?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|password|passwd|client[_ -]?secret)\b\s*[:=]\s*['"]?[A-Za-z0-9._~+/=-]{8,}"""
-        )
-        private val BEARER_TOKEN = Regex(
-            """(?i)\bauthorization\s*:\s*bearer\s+[A-Za-z0-9._~+/=-]{12,}"""
-        )
-        private val PRIVATE_KEY = Regex("""-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----""")
-        private val COMMON_TOKEN = Regex(
-            """\b(?:gh[pousr]_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{16,})\b"""
-        )
 
         private val TOOL_SPECS = listOf(
             KellvynToolSpec(

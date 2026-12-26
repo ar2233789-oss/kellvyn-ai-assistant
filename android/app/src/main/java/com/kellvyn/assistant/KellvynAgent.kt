@@ -1119,7 +1119,9 @@ internal class KellvynCentralExecutionEngine(
         val PROJECT_SCOPED_READ_ONLY_TOOLS = setOf(
             "code_find_symbols",
             "code_find_references",
-            "code_file_outline"
+            "code_file_outline",
+            "workspace_list_files",
+            "workspace_read_file"
         )
     }
 }
@@ -1407,6 +1409,8 @@ internal class KellvynToolRegistry(tools: List<KellvynAgentTool>) {
             "code_find_symbols",
             "code_find_references",
             "code_file_outline",
+            "workspace_list_files",
+            "workspace_read_file",
             "automation_queue_status",
             "automation_task_status"
         )

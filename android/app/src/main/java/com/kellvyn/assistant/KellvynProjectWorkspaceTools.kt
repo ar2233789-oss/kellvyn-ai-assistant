@@ -259,6 +259,9 @@ internal object KellvynProjectWorkspaceTools {
                     relativePath = arguments.getValue("path"),
                     maxChars = KellvynAgentLimits.MAX_FILE_READ_CHARS
                 )
+                if (KellvynSensitiveContentGuard.containsSensitiveMaterial(excerpt.content)) {
+                    return KellvynToolResult(false, "Leitura omitida: o trecho contém possível credencial ou segredo.")
+                }
                 val label = "ARQUIVO: ${excerpt.path}; bytes=${excerpt.sizeBytes}; truncado=${excerpt.truncated}\n"
                 return KellvynToolResult(
                     true,

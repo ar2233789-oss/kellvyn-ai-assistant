@@ -134,6 +134,8 @@ internal class KellvynMultiBlockInferenceEngine(
             "code_find_symbols",
             "code_find_references",
             "code_file_outline",
+            "workspace_list_files",
+            "workspace_read_file",
             "automation_queue_status",
             "automation_task_status"
         )
@@ -286,6 +288,8 @@ internal object KellvynMultiBlockDecisionDecoder {
         "code_find_symbols",
         "code_find_references",
         "code_file_outline",
+        "workspace_list_files",
+        "workspace_read_file",
         "automation_queue_status",
         "automation_task_status"
     )

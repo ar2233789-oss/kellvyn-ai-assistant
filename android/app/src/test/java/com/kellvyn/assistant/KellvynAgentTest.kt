@@ -34,7 +34,7 @@ class KellvynAgentTest {
     fun projectScopedProtocolToolUsesTheExplicitActiveProjectInsteadOfTheTrainingPlaceholder() = runBlocking {
         val model = FakeEngine(
             KellvynModelDecision.CallTool(
-                "code_file_outline",
+                "workspace_read_file",
                 mapOf(
                     "project_id" to "kn004-protocolo",
                     "path" to "src/Main.kt"
@@ -43,7 +43,7 @@ class KellvynAgentTest {
             KellvynModelDecision.Final("Encontrei o arquivo no projeto ativo.")
         )
         val spec = KellvynToolSpec(
-            name = "code_file_outline",
+            name = "workspace_read_file",
             description = "Lê a estrutura de um arquivo Kotlin/Java.",
             requiredArguments = setOf("project_id", "path"),
             argumentSchemas = listOf(
