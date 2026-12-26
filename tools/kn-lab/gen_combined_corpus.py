@@ -46,7 +46,7 @@ def build() -> list[dict[str, str]]:
 def main() -> None:
     destination = Path(
         sys.argv[1] if len(sys.argv) > 1
-        else "tools/kn-lab/kn_joint_seed_v1.jsonl"
+        else "tools/kn-lab/kn_joint_seed_v2.jsonl"
     )
     destination.parent.mkdir(parents=True, exist_ok=True)
     rows = build()

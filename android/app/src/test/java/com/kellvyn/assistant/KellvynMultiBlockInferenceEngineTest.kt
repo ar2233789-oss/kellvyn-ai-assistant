@@ -6,6 +6,7 @@ import com.kellvyn.assistant.neural.KellvynSamplingConfig
 import com.kellvyn.assistant.neural.KellvynTokenSampler
 import java.util.Random
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -248,7 +249,7 @@ class KellvynMultiBlockInferenceEngineTest {
         val model = KellvynMultiBlockTransformer.create(
             KellvynMultiBlockTransformer.Config(
                 vocabularySize = tokenizer.vocabularySize,
-                contextLength = 512,
+                contextLength = 1_024,
                 embeddingSize = 8,
                 headCount = 1,
                 feedForwardSize = 12,
@@ -263,7 +264,11 @@ class KellvynMultiBlockInferenceEngineTest {
                         role = KellvynMessageRole.TOOL,
                         trust = KellvynTrustLevel.UNTRUSTED,
                         source = "tool:$index",
-                        content = "observação $index"
+                        content = if (index == 7) {
+                            "observação 7"
+                        } else {
+                            "observação $index " + "z".repeat(480)
+                        }
                     )
                 )
             }
@@ -281,7 +286,7 @@ class KellvynMultiBlockInferenceEngineTest {
         assertTrue(prompt.contains("pedido atual indispensável"))
         assertTrue(prompt.contains("TOOL name=code_find_symbols"))
         assertTrue(prompt.contains("observação 7"))
-        assertFalse(prompt.contains("observação 0"))
+        assertFalse(prompt.contains("observação 4"))
     }
 
 
