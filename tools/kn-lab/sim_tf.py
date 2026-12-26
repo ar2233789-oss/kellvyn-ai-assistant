@@ -6,7 +6,7 @@ Verificação matemática:  python3 sim_tf.py --check
   - gradiente analítico x diferenças finitas
   - perda de uma passada == média das perdas por token do treino atual (devem ser iguais)
 Treino:                  python3 sim_tf.py --epochs 50 --merges 192
-Scheduled sampling:      rampa após 25% das épocas, máximo 15% de prefixos gerados pelo modelo.
+Scheduled sampling:      padrão 15%; experimento configurável com --ss-max e --ss-start.
 """
 import math, time, sys, argparse
 import numpy as np
@@ -98,6 +98,10 @@ def tf_check():
     assert scheduled_sampling_probability(0, 40) == 0.0
     assert scheduled_sampling_probability(9, 40) == 0.0
     assert scheduled_sampling_probability(39, 40) == np.float32(0.15)
+    early_ramp = scheduled_sampling_probability(4, 40, start_fraction=0.1, maximum=0.45)
+    middle_ramp = scheduled_sampling_probability(20, 40, start_fraction=0.1, maximum=0.45)
+    assert 0.0 < early_ramp < middle_ramp < 0.45
+    assert scheduled_sampling_probability(39, 40, start_fraction=0.1, maximum=0.45) == np.float32(0.45)
     kotlin_initialization_check()
     shuffled = list(range(10))
     JavaRandom(11).shuffle(shuffled)
