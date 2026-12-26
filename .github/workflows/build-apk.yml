@@ -12,6 +12,7 @@ on:
       - '.github/workflows/build-apk.yml'
       - '.github/interface-lock.sha'
       - 'scripts/check-interface-lock.sh'
+      - 'tools/kn-lab/**'
   push:
     branches: [main]
     paths:
@@ -19,6 +20,7 @@ on:
       - '.github/workflows/build-apk.yml'
       - '.github/interface-lock.sha'
       - 'scripts/check-interface-lock.sh'
+      - 'tools/kn-lab/**'
 
 permissions:
   contents: write
@@ -58,6 +60,20 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+
+      - name: Generate and package the offline KN-004 joint corpus
+        shell: bash
+        run: |
+          set -euo pipefail
+          CORPUS="$GITHUB_WORKSPACE/tools/kn-lab/kn_joint_seed_v8.jsonl"
+          JOINT_ASSET="$GITHUB_WORKSPACE/android/app/src/main/assets/kn004/kn_joint_seed_v8.jsonl.gz"
+          python3 tools/kn-lab/gen_combined_corpus.py "$CORPUS"
+          mkdir -p "$(dirname "$JOINT_ASSET")"
+          gzip -9 -c "$CORPUS" > "$JOINT_ASSET"
+          gzip -t "$JOINT_ASSET"
+          test -s "$JOINT_ASSET"
+          sha256sum "$CORPUS" "$JOINT_ASSET"
+          echo "Corpus sintético offline incluído na APK: $(stat -c '%s' "$JOINT_ASSET") bytes comprimidos"
 
       - name: Generate and verify approved local intent-head asset
         shell: bash
