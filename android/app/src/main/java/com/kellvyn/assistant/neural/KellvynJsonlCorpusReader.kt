@@ -132,9 +132,9 @@ internal object KellvynJsonlCorpusReader {
         minimumTestExamples: Int = KellvynNeuralBehaviorBenchmark.MINIMUM_EXAMPLES,
         cancellationCheck: () -> Unit = {}
     ): Selection {
-        require(maxExamples in 3..2_000)
+        require(maxExamples in 3..3_000)
         require(maxExamples >= minimumTrainExamples + minimumValidationExamples + minimumTestExamples)
-        require(maxRetainedUtf8Bytes in 1L..500_000L)
+        require(maxRetainedUtf8Bytes in 1L..1_500_000L)
         require(maxSourceUtf8Bytes in 1L..(2L * 1024L * 1024L * 1024L))
         require(maxLines > 0L)
         require(minimumTrainExamples > 0 && minimumValidationExamples > 0 && minimumTestExamples > 0)
