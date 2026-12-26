@@ -24,7 +24,7 @@ def build() -> list[dict[str, str]]:
             question, list(gen_protocol_corpus.TOOLS.keys())
         )
         row["completion"] = gen_protocol_corpus.final_wire(row["completion"].strip())
-        row["sourceReference"] = "tools/kn-lab/gen_combined_corpus.py v2"
+        row["sourceReference"] = "tools/kn-lab/gen_combined_corpus.py v3"
     protocol = gen_protocol_corpus.build()
     rows = direct + protocol
     ids = [row["id"] for row in rows]
