@@ -121,11 +121,16 @@ class KellvynMultiBlockTrainingPipelineTest {
                 "valid=${selection.report.selectedValidation}, " +
                 "test=${selection.report.selectedTest}, " +
                 "budget=${selection.report.trainingTargetTokenUpperBound}/" +
-                "${config.maxTotalTrainingSteps / config.epochsPerExample}, " +
+                "${(config.maxTotalTrainingSteps / config.epochsPerExample) * config.batchSize}, " +
                 "reasons=${selection.report.reasons}",
-            selection.examples.size in 1_700..2_000
+            selection.examples.size == 2_400
         )
         assertTrue(selection.report.selectedTrain >= 1_000)
+        assertTrue(
+            "O orçamento de atualizações em mini-lote foi excedido.",
+            selection.report.trainingTargetTokenUpperBound <=
+                (config.maxTotalTrainingSteps / config.epochsPerExample) * config.batchSize
+        )
         assertEquals(240, selection.report.selectedValidation)
         assertTrue(selection.report.selectedTest in 400..480)
         fun intentOf(id: String): String {
