@@ -1186,11 +1186,14 @@ internal class KellvynMultiBlockTransformer private constructor(
                 }
                 outputTokens.addAll(source.outputTokens)
                 contextTokens.addAll(source.contextTokens)
+                // Cached KV vectors are immutable after insertion. Copy only each
+                // layer's bounded list so sibling beams share prefix vectors safely,
+                // while appending/eviction remains isolated per generation branch.
                 source.keyCaches.forEachIndexed { layer, entries ->
-                    entries.forEach { keyCaches[layer] += it.copyOf() }
+                    entries.forEach { keyCaches[layer] += it }
                 }
                 source.valueCaches.forEachIndexed { layer, entries ->
-                    entries.forEach { valueCaches[layer] += it.copyOf() }
+                    entries.forEach { valueCaches[layer] += it }
                 }
                 nextAbsolutePosition = source.nextAbsolutePosition
                 latestProbabilities = source.latestProbabilities?.copyOf()
