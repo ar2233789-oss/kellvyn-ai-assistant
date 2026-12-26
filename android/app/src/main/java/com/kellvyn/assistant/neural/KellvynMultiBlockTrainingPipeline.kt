@@ -208,7 +208,8 @@ internal object KellvynMultiBlockTrainingPipeline {
         createdAtMillis: Long = System.currentTimeMillis(),
         cancellationCheck: () -> Unit = {},
         resumeFrom: KellvynRestoredMultiBlockBundle? = null,
-        checkpointCallback: ((KellvynMultiBlockTrainingResult) -> Unit)? = null
+        checkpointCallback: ((KellvynMultiBlockTrainingResult) -> Unit)? = null,
+        epochProgressCallback: ((completedEpochs: Int, totalEpochs: Int, trainingSteps: Long, samplingProbability: Float) -> Unit)? = null
     ): KellvynMultiBlockTrainingResult {
         cancellationCheck()
         require(createdAtMillis > 0L)
@@ -469,6 +470,14 @@ internal object KellvynMultiBlockTrainingPipeline {
                     )
                 )
             }
+
+            cancellationCheck()
+            epochProgressCallback?.invoke(
+                epochIndex + 1,
+                config.epochsPerExample,
+                model.trainingSteps,
+                scheduledSamplingProbability
+            )
         }
         check(optimizerStep == optimizerUpdates) {
             "Contagem de updates KN-004 divergiu: esperado=$optimizerUpdates, real=$optimizerStep."
