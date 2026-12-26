@@ -20,7 +20,8 @@ internal class KellvynNeuralChatRuntime(
         val depth: Int? = null,
         val contextLength: Int? = null,
         val vocabularySize: Int? = null,
-        val modelFingerprint: String? = null
+        val modelFingerprint: String? = null,
+        val protocolCorpusPresent: Boolean = false
     )
 
     private data class LoadedModel(
@@ -97,7 +98,10 @@ internal class KellvynNeuralChatRuntime(
                 depth = restored.model.config.depth,
                 contextLength = restored.model.config.contextLength,
                 vocabularySize = restored.tokenizer.vocabularySize,
-                modelFingerprint = fingerprint
+                modelFingerprint = fingerprint,
+                protocolCorpusPresent = restored.manifest.entries.count {
+                    it.id.startsWith("kn004v4_protocol_")
+                } >= KellvynProtocolBehaviorGate.MINIMUM_EXAMPLES
             )
         } catch (error: Exception) {
             loadedModel = null
@@ -147,7 +151,10 @@ internal class KellvynNeuralChatRuntime(
                 depth = candidate.model.config.depth,
                 contextLength = candidate.model.config.contextLength,
                 vocabularySize = candidate.tokenizer.vocabularySize,
-                modelFingerprint = fingerprint
+                modelFingerprint = fingerprint,
+                protocolCorpusPresent = candidate.manifest.entries.count {
+                    it.id.startsWith("kn004v4_protocol_")
+                } >= KellvynProtocolBehaviorGate.MINIMUM_EXAMPLES
             )
         } catch (error: Exception) {
             loadedModel = null

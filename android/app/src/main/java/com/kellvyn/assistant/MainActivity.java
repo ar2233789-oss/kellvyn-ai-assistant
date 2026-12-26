@@ -396,12 +396,14 @@ public class MainActivity extends Activity {
         }
 
         if (!brain.hasModel()) {
+            if (brain.canStartLocalTraining(prompt, fileName)) {
+                startBrainRequest(displayText, prompt, fileUri, fileName);
+                return;
+            }
             new AlertDialog.Builder(this)
-                    .setTitle("Preparar o cérebro local")
-                    .setMessage("Para ativar respostas reais no aparelho, é necessário baixar o modelo Gemma local (aproximadamente 2,01 GB). O download usa a conexão atual do celular e pode ser retomado se for interrompido. Depois de instalado, as respostas são processadas no aparelho, sem enviar suas mensagens a um serviço de IA na nuvem. Libere pelo menos 2,2 GB de espaço livre. Deseja baixar o modelo e enviar esta mensagem?")
-                    .setNegativeButton("Agora não", null)
-                    .setPositiveButton("Baixar e enviar", (dialog, which) ->
-                            startBrainRequest(displayText, prompt, fileUri, fileName))
+                    .setTitle("KN-004 ainda não está pronto")
+                    .setMessage("Não há um checkpoint KELLVYN/1 aprovado neste aparelho. Para preparar o cérebro local, anexe o corpus conjunto .jsonl e envie com o comando 'Treinar cérebro local KN-004 protocolo'. O treinamento, a validação e a gravação do checkpoint serão feitos no próprio aparelho. Nenhum modelo de terceiros será baixado.")
+                    .setPositiveButton("Entendi", null)
                     .show();
             return;
         }
@@ -831,7 +833,7 @@ public class MainActivity extends Activity {
         TextView instructions = text(
                 "Configure os tokens pelo chat principal. Telegram: /bot telegram token SEU_TOKEN. " +
                 "Discord: /bot discord token SEU_TOKEN (ative Message Content Intent no portal do Discord). " +
-                "O modelo local precisa estar baixado antes de ativar um bot. O WhatsApp exige uma integração pública de webhook e permanece indisponível neste APK.",
+                "O cérebro local KN-004 precisa estar treinado e aprovado antes de ativar um bot. O WhatsApp exige uma integração pública de webhook e permanece indisponível neste APK.",
                 12, uiMutedColor(), false);
         instructions.setLineSpacing(dp(3), 1f);
         layout.addView(instructions, new LinearLayout.LayoutParams(-1, -2));

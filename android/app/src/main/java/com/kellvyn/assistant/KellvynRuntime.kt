@@ -450,6 +450,24 @@ internal class KellvynRuntime(context: Context) {
                 append("O checkpoint Transformer anteriormente instalado foi preservado.")
             }
         }
+        if (protocolGate == null) {
+            withContext(Dispatchers.IO) {
+                neuralModelStore.saveMultiBlockTrainingCandidate(trained)
+            }
+            neuralChatRuntime.unload()
+            if (intentHeadReport.approved) {
+                refreshCentralKernel()
+                initializationJob?.join()
+            }
+            return trained.manifest to buildString {
+                appendLine(if (resumedFromCheckpoint) "TREINO CONTINUADO DO CHECKPOINT ADAMW" else "TREINO NOVO DO ZERO")
+                appendLine("CHECKPOINT TRANSFORMER NÃO INSTALADO")
+                appendLine("Este corpus não contém o conjunto de decisões KELLVYN/1. O Transformer atual exige exemplos de FINAL, CALL_TOOL e PLAN no TEST.")
+                appendLine(intentHeadReport.summary)
+                append("O candidato foi preservado; o checkpoint ativo não foi substituído.")
+            }
+        }
+
         if (protocolGate != null && !protocolGate.eligible) {
             withContext(Dispatchers.IO) {
                 neuralModelStore.saveMultiBlockTrainingCandidate(trained)
@@ -494,6 +512,7 @@ internal class KellvynRuntime(context: Context) {
         }
         readinessPreferences.edit()
             .putString(KEY_APPROVED_FINGERPRINT, behavior.modelFingerprint)
+            .putString(KEY_PROTOCOL_APPROVED_FINGERPRINT, behavior.modelFingerprint)
             .putInt(KEY_APPROVED_TEST_COUNT, behavior.sampleCount)
             .putFloat(KEY_APPROVED_EXACT_RATE, behavior.exactMatchRate.toFloat())
             .putFloat(KEY_APPROVED_TOKEN_F1, behavior.meanTokenF1.toFloat())
@@ -743,8 +762,17 @@ internal class KellvynRuntime(context: Context) {
         val quality = KellvynMultiBlockTrainingQualityGate.evaluate(bundle.manifest)
         val modelFingerprint = bundle.model.parameterFingerprint()
         val approvedFingerprint = readinessPreferences.getString(KEY_APPROVED_FINGERPRINT, null)
+        val protocolApprovedFingerprint = readinessPreferences.getString(
+            KEY_PROTOCOL_APPROVED_FINGERPRINT,
+            null
+        )
+        val hasProtocolCorpus = bundle.manifest.entries.count {
+            it.id.startsWith("kn004v4_protocol_")
+        } >= KellvynProtocolBehaviorGate.MINIMUM_EXAMPLES
         val transformerApproved = quality.eligibleForProtocolBenchmark &&
-            approvedFingerprint == modelFingerprint
+            approvedFingerprint == modelFingerprint &&
+            hasProtocolCorpus &&
+            protocolApprovedFingerprint == modelFingerprint
         val storedHead = withContext(Dispatchers.IO) {
             neuralModelStore.loadCharacterIntentHead()
         }
@@ -779,9 +807,12 @@ internal class KellvynRuntime(context: Context) {
         agentConfig: KellvynAgentConfig = KellvynAgentConfig()
     ): KellvynCognitiveKernel? {
         val inference = createOwnMultiBlockInferenceEngine(inferenceConfig) ?: return null
+        val resolvedProjectId = activeProjectId ?: withContext(Dispatchers.IO) {
+            projectWorkspace.listProjects().singleOrNull()?.id
+        }
         return createCentralCognition(
             inference = inference,
-            activeProjectId = activeProjectId,
+            activeProjectId = resolvedProjectId,
             config = agentConfig
         )
     }
@@ -1236,6 +1267,20 @@ internal class KellvynRuntime(context: Context) {
                     KEY_APPROVED_FINGERPRINT,
                     null
                 )
+                val protocolApprovedFingerprint = readinessPreferences.getString(
+                    KEY_PROTOCOL_APPROVED_FINGERPRINT,
+                    null
+                )
+                if (!status.protocolCorpusPresent ||
+                    protocolApprovedFingerprint.isNullOrBlank() ||
+                    protocolApprovedFingerprint != status.modelFingerprint
+                ) {
+                    neuralChatRuntime.unload()
+                    if (activateApprovedIntentOnlyKernel()) return@launch
+                    initializationDetail =
+                        "O checkpoint não possui aprovação KELLVYN/1 para FINAL, CALL_TOOL e PLAN. Treine o corpus conjunto e passe pelo gate específico de TEST."
+                    return@launch
+                }
                 if (approvedFingerprint.isNullOrBlank() ||
                     approvedFingerprint != status.modelFingerprint
                 ) {
@@ -1258,7 +1303,7 @@ internal class KellvynRuntime(context: Context) {
                     return@launch
                 }
                 centralKernel = kernel
-                initializationDetail = "KN-004 Q/A aprovado e carregado. Ferramentas e planos aguardam treinamento do protocolo."
+                initializationDetail = "KN-004 KELLVYN/1 aprovado e carregado: FINAL, CALL_TOOL e PLAN passaram pelos gates de TEST."
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -1464,6 +1509,7 @@ internal class KellvynRuntime(context: Context) {
     private companion object {
         const val MAX_IMPORTED_IMAGE_BYTES = 64L * 1024L * 1024L
         const val KEY_APPROVED_FINGERPRINT = "kn004.behavior.fingerprint"
+        const val KEY_PROTOCOL_APPROVED_FINGERPRINT = "kn004.protocol.behavior.fingerprint"
         const val KEY_APPROVED_TEST_COUNT = "kn004.behavior.test_count"
         const val KEY_APPROVED_EXACT_RATE = "kn004.behavior.exact_rate"
         const val KEY_APPROVED_TOKEN_F1 = "kn004.behavior.token_f1"
