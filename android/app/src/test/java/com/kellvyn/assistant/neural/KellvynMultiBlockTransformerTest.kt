@@ -45,6 +45,66 @@ class KellvynMultiBlockTransformerTest {
     }
 
     @Test
+    fun generationSessionForkPreservesKvProbabilitiesAndBranchIsolation() {
+        val tokenizer = smallTokenizer()
+        val model = KellvynMultiBlockTransformer.create(smallConfig(tokenizer, depth = 2))
+        val prefix = tokenizer.encode("Kellvyn Oi")
+        val original = model.newGenerationSession(prefix)
+        val fork = original.fork()
+
+        assertArrayEquals(
+            original.nextTokenProbabilities(),
+            fork.nextTokenProbabilities(),
+            0.0f
+        )
+        val originalToken = original.predictNext()
+        val forkToken = (originalToken + 1) % tokenizer.vocabularySize
+        original.appendToken(originalToken)
+        fork.appendToken(forkToken)
+
+        val originalReference = model.newGenerationSession(prefix + originalToken)
+        val forkReference = model.newGenerationSession(prefix + forkToken)
+        assertArrayEquals(
+            originalReference.nextTokenProbabilities(),
+            original.nextTokenProbabilities(),
+            0.00001f
+        )
+        assertArrayEquals(
+            forkReference.nextTokenProbabilities(),
+            fork.nextTokenProbabilities(),
+            0.00001f
+        )
+        assertFalse(original.contextTokenIds().contentEquals(fork.contextTokenIds()))
+    }
+
+    @Test
+    fun beamSearchIsDeterministicAndRespectsTheGenerationBound() {
+        val tokenizer = smallTokenizer()
+        val model = KellvynMultiBlockTransformer.create(smallConfig(tokenizer, depth = 2))
+        val prefix = tokenizer.encode("Kellvyn Oi")
+        val eos = requireNotNull(tokenizer.endOfSequenceTokenId)
+        val first = model.generateBeamSearch(
+            prefixTokenIds = prefix,
+            maxNewTokens = 12,
+            endTokenId = eos,
+            beamWidth = 3,
+            candidatesPerBeam = 5,
+            lengthPenalty = 0.6
+        )
+        val second = model.generateBeamSearch(
+            prefixTokenIds = prefix,
+            maxNewTokens = 12,
+            endTokenId = eos,
+            beamWidth = 3,
+            candidatesPerBeam = 5,
+            lengthPenalty = 0.6
+        )
+
+        assertArrayEquals(first, second)
+        assertTrue(first.size <= 12)
+    }
+
+    @Test
     fun rotaryAttentionIsInvariantToUniformAbsolutePositionShift() {
         val tokenizer = smallTokenizer()
         val model = KellvynMultiBlockTransformer.create(smallConfig(tokenizer, depth = 2))

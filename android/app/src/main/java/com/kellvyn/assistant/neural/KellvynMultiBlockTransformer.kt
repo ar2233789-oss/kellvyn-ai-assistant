@@ -13,6 +13,7 @@ import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.max
+import kotlin.math.pow
 import kotlin.math.sqrt
 
 /**
@@ -1013,6 +1014,137 @@ internal class KellvynMultiBlockTransformer private constructor(
         return session.outputTokenIds()
     }
 
+    /**
+     * Diagnostic beam decoder. It is deliberately separate from generate(): a candidate
+     * decoder must demonstrate better VALIDATION behavior before becoming the runtime default.
+     * EOS hypotheses are retained separately so a short finished path cannot evict every
+     * still-growing path from the active beam.
+     */
+    internal fun generateBeamSearch(
+        prefixTokenIds: IntArray,
+        maxNewTokens: Int,
+        endTokenId: Int? = null,
+        beamWidth: Int = 4,
+        candidatesPerBeam: Int = 8,
+        lengthPenalty: Double = 0.6
+    ): IntArray {
+        require(prefixTokenIds.isNotEmpty())
+        require(prefixTokenIds.all { it in 0 until config.vocabularySize })
+        require(prefixTokenIds.size <= config.contextLength)
+        require(maxNewTokens in 0..4096)
+        require(endTokenId == null || endTokenId in 0 until config.vocabularySize)
+        require(beamWidth in 1..16)
+        require(candidatesPerBeam in 1..64)
+        require(lengthPenalty.isFinite() && lengthPenalty in 0.0..2.0)
+        if (maxNewTokens == 0) return intArrayOf()
+
+        data class ActiveBeam(
+            val session: GenerationSession,
+            val generated: IntArray,
+            val logProbability: Double
+        )
+        data class Expansion(
+            val parent: GenerationSession,
+            val token: Int,
+            val generated: IntArray,
+            val logProbability: Double,
+            val finished: Boolean
+        )
+        data class FinishedBeam(
+            val generated: IntArray,
+            val logProbability: Double
+        )
+
+        fun normalizedScore(
+            generated: IntArray,
+            logProbability: Double,
+            finished: Boolean
+        ): Double {
+            val length = (generated.size + if (finished) 1 else 0).coerceAtLeast(1)
+            val penalty = ((5.0 + length.toDouble()) / 6.0).pow(lengthPenalty)
+            return logProbability / penalty
+        }
+
+        fun expansionComparator() =
+            compareByDescending<Expansion> {
+                normalizedScore(it.generated, it.logProbability, it.finished)
+            }.thenBy { it.generated.joinToString(",") }.thenBy { it.token }
+
+        fun finishedComparator() =
+            compareByDescending<FinishedBeam> {
+                normalizedScore(it.generated, it.logProbability, true)
+            }.thenBy { it.generated.joinToString(",") }
+
+        var active = listOf(
+            ActiveBeam(
+                session = newGenerationSession(prefixTokenIds),
+                generated = intArrayOf(),
+                logProbability = 0.0
+            )
+        )
+        val completed = mutableListOf<FinishedBeam>()
+
+        for (step in 0 until maxNewTokens) {
+            val expansions = ArrayList<Expansion>(active.size * (candidatesPerBeam + 1))
+            for (beam in active) {
+                val probabilities = beam.session.nextTokenProbabilities()
+                val candidates = probabilities.indices.sortedWith(
+                    compareByDescending<Int> { probabilities[it] }.thenBy { it }
+                ).take(candidatesPerBeam).toMutableList()
+                if (endTokenId != null && endTokenId !in candidates) {
+                    candidates += endTokenId
+                }
+                for (token in candidates) {
+                    val finished = endTokenId != null && token == endTokenId
+                    expansions += Expansion(
+                        parent = beam.session,
+                        token = token,
+                        generated = if (finished) beam.generated else beam.generated + token,
+                        logProbability = beam.logProbability +
+                            ln(max(probabilities[token].toDouble(), 1.0e-30)),
+                        finished = finished
+                    )
+                }
+            }
+
+            expansions.asSequence()
+                .filter { it.finished }
+                .map { FinishedBeam(it.generated, it.logProbability) }
+                .forEach(completed::add)
+            completed.sortWith(finishedComparator())
+            while (completed.size > beamWidth) completed.removeAt(completed.lastIndex)
+
+            active = expansions.asSequence()
+                .filterNot { it.finished }
+                .sortedWith(expansionComparator())
+                .take(beamWidth)
+                .map { candidate ->
+                    val fork = candidate.parent.fork()
+                    fork.appendToken(candidate.token)
+                    ActiveBeam(
+                        session = fork,
+                        generated = candidate.generated,
+                        logProbability = candidate.logProbability
+                    )
+                }
+                .toList()
+            if (active.isEmpty()) break
+        }
+
+        val unfinished = active.map {
+            FinishedBeam(it.generated, it.logProbability)
+        }
+        return (completed + unfinished)
+            .maxWithOrNull(
+                compareBy<FinishedBeam> {
+                    normalizedScore(it.generated, it.logProbability, it in completed)
+                }.thenBy { it.generated.joinToString(",") }
+            )
+            ?.generated
+            ?.copyOf()
+            ?: intArrayOf()
+    }
+
     fun newGenerationSession(prefixTokenIds: IntArray): GenerationSession =
         GenerationSession(prefixTokenIds.copyOf())
 
@@ -1021,7 +1153,10 @@ internal class KellvynMultiBlockTransformer private constructor(
      * RoPE positions remain absolute as the oldest entry is evicted from the sliding window.
      * Caches are transient and are never serialized into model checkpoints.
      */
-    internal inner class GenerationSession internal constructor(prefixTokenIds: IntArray) {
+    internal inner class GenerationSession internal constructor(
+        prefixTokenIds: IntArray,
+        private val copyFrom: GenerationSession? = null
+    ) {
         private val outputTokens = ArrayList<Int>(prefixTokenIds.size + 64)
         private val contextTokens = ArrayList<Int>(config.contextLength)
         private val keyCaches = List(config.depth) {
@@ -1034,15 +1169,39 @@ internal class KellvynMultiBlockTransformer private constructor(
         private var latestProbabilities: FloatArray? = null
 
         init {
-            require(prefixTokenIds.isNotEmpty()) { "O prefixo da sessão KV está vazio." }
-            require(prefixTokenIds.size <= config.contextLength) {
-                "O prefixo excede a janela de contexto KN-004."
+            val source = copyFrom
+            if (source == null) {
+                require(prefixTokenIds.isNotEmpty()) { "O prefixo da sessão KV está vazio." }
+                require(prefixTokenIds.size <= config.contextLength) {
+                    "O prefixo excede a janela de contexto KN-004."
+                }
+                require(prefixTokenIds.all { it in 0 until config.vocabularySize }) {
+                    "O prefixo contém um token fora do vocabulário."
+                }
+                prefixTokenIds.forEach(::appendInternal)
+            } else {
+                require(prefixTokenIds.isEmpty()) {
+                    "Uma cópia de sessão KV não pode receber um segundo prefixo."
+                }
+                outputTokens.addAll(source.outputTokens)
+                contextTokens.addAll(source.contextTokens)
+                source.keyCaches.forEachIndexed { layer, entries ->
+                    entries.forEach { keyCaches[layer] += it.copyOf() }
+                }
+                source.valueCaches.forEachIndexed { layer, entries ->
+                    entries.forEach { valueCaches[layer] += it.copyOf() }
+                }
+                nextAbsolutePosition = source.nextAbsolutePosition
+                latestProbabilities = source.latestProbabilities?.copyOf()
+                require(keyCaches.all { it.size == contextTokens.size } &&
+                    valueCaches.all { it.size == contextTokens.size }) {
+                    "A sessão KV copiada não preservou os caches por bloco."
+                }
             }
-            require(prefixTokenIds.all { it in 0 until config.vocabularySize }) {
-                "O prefixo contém um token fora do vocabulário."
-            }
-            prefixTokenIds.forEach(::appendInternal)
         }
+
+        /** Independent continuation branch for bounded autoregressive candidate search. */
+        internal fun fork(): GenerationSession = GenerationSession(IntArray(0), this)
 
         fun appendToken(tokenId: Int) {
             require(tokenId in 0 until config.vocabularySize)

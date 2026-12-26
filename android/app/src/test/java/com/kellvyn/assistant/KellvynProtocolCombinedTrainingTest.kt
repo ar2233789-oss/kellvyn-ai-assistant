@@ -113,14 +113,61 @@ class KellvynProtocolCombinedTrainingTest {
             }
             return trained.tokenizer.decode(generated.toIntArray()).trim()
         }
+        fun beamCompletion(
+            example: com.kellvyn.assistant.neural.KellvynInstructionTrainingExample
+        ): String {
+            val prompt = trained.tokenizer.encode(example.prompt)
+            require(prompt.size <= trained.model.config.contextLength) {
+                "Prompt do benchmark de beam excedeu o contexto: ${example.id}"
+            }
+            val targetLength = trained.tokenizer.encode(example.completion).size
+            val maximumTokens = max(32, targetLength + 32).coerceAtMost(1_024)
+            val generated = trained.model.generateBeamSearch(
+                prefixTokenIds = prompt,
+                maxNewTokens = maximumTokens,
+                endTokenId = requireNotNull(trained.tokenizer.endOfSequenceTokenId),
+                beamWidth = 4,
+                candidatesPerBeam = 8,
+                lengthPenalty = 0.6
+            )
+            return trained.tokenizer.decode(generated).trim()
+        }
+
+        val modelFingerprint = trained.model.parameterFingerprint()
+        val validationProbe =
+            validation.filterNot { it.id.startsWith("kn004v4_protocol_") }
+                .sortedBy { it.id.hashCode() }
+                .take(40) +
+            validation.filter { it.id.startsWith("kn004v4_protocol_") }
+                .sortedBy { it.id.hashCode() }
+                .take(40)
+        val greedyValidation = KellvynNeuralBehaviorBenchmark.evaluate(
+            modelFingerprint = modelFingerprint,
+            examples = validationProbe,
+            minimumSamples = 20
+        ) { greedyCompletion(it) }
+        val beamValidation = KellvynNeuralBehaviorBenchmark.evaluate(
+            modelFingerprint = modelFingerprint,
+            examples = validationProbe,
+            minimumSamples = 20
+        ) { beamCompletion(it) }
+        val useBeamDecoder =
+            beamValidation.exactMatchRate > greedyValidation.exactMatchRate &&
+                beamValidation.meanTokenF1 >= greedyValidation.meanTokenF1
+        println(
+            "KN004_DECODER_VALIDATION " +
+                "samples=${validationProbe.size}; selected=${if (useBeamDecoder) "beam4-top8" else "greedy"}; " +
+                "greedyExact=${greedyValidation.exactMatchRate}; greedyF1=${greedyValidation.meanTokenF1}; " +
+                "beamExact=${beamValidation.exactMatchRate}; beamF1=${beamValidation.meanTokenF1}"
+        )
 
         val generatedById = linkedMapOf<String, String>()
-        val modelFingerprint = trained.model.parameterFingerprint()
         val behavior = KellvynNeuralBehaviorBenchmark.evaluate(
             modelFingerprint = modelFingerprint,
             examples = test
         ) { example ->
-            greedyCompletion(example).also { generatedById[example.id] = it }
+            (if (useBeamDecoder) beamCompletion(example) else greedyCompletion(example))
+                .also { generatedById[example.id] = it }
         }
         // Keep one generation pass and break down TEST metrics by task family. This shows
         // whether the common Transformer learns natural-language FINALs and protocol decisions
