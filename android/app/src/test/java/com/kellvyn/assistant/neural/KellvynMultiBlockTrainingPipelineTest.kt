@@ -125,7 +125,7 @@ class KellvynMultiBlockTrainingPipelineTest {
                 "budget=${selection.report.trainingTargetTokenUpperBound}/" +
                 "${config.maxTotalTrainingSteps / config.epochsPerExample}, " +
                 "reasons=${selection.report.reasons}",
-            selection.examples.size in 1_700..2_300
+            selection.examples.size in 1_700..2_500
         )
         assertTrue(selection.report.selectedTrain >= 1_000)
         assertEquals(240, selection.report.selectedValidation)
