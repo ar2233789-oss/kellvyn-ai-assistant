@@ -741,7 +741,7 @@ internal class KellvynMultiBlockTransformer private constructor(
                 val longSampleRandom = Random(samplingSeed + exampleIndex.toLong())
                 val sampledPrefix = if (scheduledSamplingProbability > 0.0f) {
                     ArrayList<Int>(promptTokenIds.size + completionTokenIds.size).apply {
-                        promptTokenIds.forEach(::add)
+                        promptTokenIds.forEach { add(it) }
                     }
                 } else {
                     null
