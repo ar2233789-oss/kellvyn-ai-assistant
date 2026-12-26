@@ -729,9 +729,14 @@ internal class KellvynMultiBlockTransformer private constructor(
         val sampledPreviousTokens = IntArray(previousTokenCount)
         for (index in 0 until previousTokenCount) {
             if (index and 7 == 0) cancellationCheck?.invoke()
-            val selectedToken = if (random.nextFloat() < replacementProbability) {
-                session.predictNext()
+            val modelToken = session.predictNext()
+            val selectedToken = if (
+                random.nextFloat() < replacementProbability &&
+                modelToken != completionTokenIds.last()
+            ) {
+                modelToken
             } else {
+                // EOS is the sequence terminator, never a valid intermediate prefix token.
                 completionTokenIds[index]
             }
             sampledPreviousTokens[index] = selectedToken
