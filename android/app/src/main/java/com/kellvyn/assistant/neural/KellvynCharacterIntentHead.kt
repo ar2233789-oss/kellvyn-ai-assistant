@@ -69,7 +69,7 @@ internal class KellvynCharacterIntentHead private constructor(
 
     internal data class Config(
         val minNgram: Int = 2,
-        val maxNgram: Int = 4,
+        val maxNgram: Int = 5,
         val regularizationC: Double = 0.1,
         val maximumSweeps: Int = 120,
         val stoppingTolerance: Double = 0.001,

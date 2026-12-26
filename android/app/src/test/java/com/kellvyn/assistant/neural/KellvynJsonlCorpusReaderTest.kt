@@ -33,10 +33,10 @@ class KellvynJsonlCorpusReaderTest {
         )
 
         assertTrue(first.report.readyForTraining)
-        assertEquals("sha256-kn004v4-intent-two-test-one-validation-seed64-nul-v6", first.report.splitPolicyVersion)
+        assertEquals("sha256-kn004v4-intent-all-heldout-variants-60-15-25-seed64-nul-v8", first.report.splitPolicyVersion)
         assertEquals(KellvynJsonlCorpusReader.FAMILY_SPLIT_SEED, first.report.samplingSeed)
         assertEquals(300, first.report.maximumSelectedExamples)
-        assertEquals(480_000L, first.report.maximumRetainedUtf8Bytes)
+        assertEquals(3_000_000L, first.report.maximumRetainedUtf8Bytes)
         assertEquals(512L * 1024L * 1024L, first.report.maximumSourceUtf8Bytes)
         assertEquals(10_000_000L, first.report.maximumSourceLines)
         assertEquals(100, first.report.minimumTrainExamples)
@@ -159,7 +159,7 @@ class KellvynJsonlCorpusReaderTest {
             result.report.readyForTraining
         )
         assertEquals(320L, result.report.validRecords)
-        assertEquals(208, result.report.selectedTrain)
+        assertEquals(192, result.report.selectedTrain)
         assertEquals(32, result.report.selectedValidation)
         assertEquals(64, result.report.selectedTest)
 

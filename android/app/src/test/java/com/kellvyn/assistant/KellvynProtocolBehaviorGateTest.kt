@@ -84,7 +84,7 @@ class KellvynProtocolBehaviorGateTest {
 
     @Test
     fun jointTestGateRejectsAValidButWrongReadOnlyTool() {
-        val id = "kn004v4_protocol_call_example_00_10_00_00"
+        val id = "kn004v4_protocol_call_case06_10_00_00"
         val expected = example(id)
         val wrongAllowedTool = listOf(
             "KELLVYN/1",

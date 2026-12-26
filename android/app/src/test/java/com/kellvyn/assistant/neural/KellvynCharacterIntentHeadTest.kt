@@ -37,7 +37,7 @@ class KellvynCharacterIntentHeadTest {
             examples = train,
             config = KellvynCharacterIntentHead.Config(
                 minNgram = 2,
-                maxNgram = 4,
+                maxNgram = 5,
                 regularizationC = 0.1,
                 maximumSweeps = 120,
                 stoppingTolerance = 0.001,
@@ -128,7 +128,7 @@ class KellvynCharacterIntentHeadTest {
         println(
             "KN004_INTENT_HEAD_METRICS " +
                 "train=${train.size}; validation=${validation.size}; test=${test.size}; " +
-                "classes=48; features=character-ngrams-2-4; " +
+                "classes=48; features=character-ngrams-2-5; " +
                 "validationExact=$validationAccuracy; " +
                 "validationCoverageAtMargin05=$validationCoverageAtMargin05; " +
                 "validationAcceptedAccuracyAtMargin05=$validationAcceptedAccuracyAtMargin05; " +
