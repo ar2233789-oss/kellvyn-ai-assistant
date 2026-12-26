@@ -54,17 +54,17 @@ class KellvynTrainingInputGuardTest {
         val ordinaryWire = listOf(
             "KELLVYN/1",
             "FINAL",
-            "TEXT\\t" + hex("Meu cérebro está sendo treinado do zero pelo núcleo local."),
+            "TEXT\t" + hex("Meu cérebro está sendo treinado do zero pelo núcleo local."),
             "END"
-        ).joinToString("\\n")
+        ).joinToString("\n")
         assertFalse(KellvynTrainingInputGuard.containsSensitiveMaterial(ordinaryWire))
 
         val sensitiveWire = listOf(
             "KELLVYN/1",
             "FINAL",
-            "TEXT\\t" + hex("Contato: pessoa@example.com"),
+            "TEXT\t" + hex("Contato: pessoa@example.com"),
             "END"
-        ).joinToString("\\n")
+        ).joinToString("\n")
         assertTrue(KellvynTrainingInputGuard.containsSensitiveMaterial(sensitiveWire))
     }
 

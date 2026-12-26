@@ -47,16 +47,16 @@ internal object KellvynTrainingInputGuard {
     }
 
     private fun decodeProtocolTextFields(text: String): String {
-        if (!text.startsWith("KELLVYN/1\\n")) return text
+        if (!text.startsWith("KELLVYN/1\n")) return text
         return text.lineSequence().map { line ->
-            line.split('\\t').mapIndexed { index, field ->
+            line.split('\t').mapIndexed { index, field ->
                 if (index == 0) {
                     field
                 } else {
                     decodeHexUtf8(field) ?: field
                 }
             }.joinToString(" ")
-        }.joinToString("\\n")
+        }.joinToString("\n")
     }
 
     private fun decodeHexUtf8(value: String): String? {
@@ -76,7 +76,7 @@ internal object KellvynTrainingInputGuard {
                 .toString()
         }.getOrNull() ?: return null
         return decoded.takeIf { value ->
-            value.none { it.isISOControl() && it !in '\\n' && it !in '\\r' && it != '\\t' }
+            value.none { it.isISOControl() && it !in '\n' && it !in '\r' && it != '\t' }
         }
     }
 
