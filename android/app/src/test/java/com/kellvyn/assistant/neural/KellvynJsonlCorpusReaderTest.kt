@@ -144,7 +144,7 @@ class KellvynJsonlCorpusReaderTest {
             ByteArrayInputStream(records.joinToString("\n", postfix = "\n")
                 .toByteArray(Charsets.UTF_8)),
             config = KellvynMultiBlockTrainingConfig(),
-            maxExamples = 160,
+            maxExamples = 320,
             minimumTrainExamples = 1,
             minimumValidationExamples = 1,
             minimumTestExamples = 1
@@ -159,9 +159,9 @@ class KellvynJsonlCorpusReaderTest {
             result.report.readyForTraining
         )
         assertEquals(320L, result.report.validRecords)
-        assertEquals(128, result.report.selectedTrain)
-        assertEquals(8, result.report.selectedValidation)
-        assertEquals(16, result.report.selectedTest)
+        assertEquals(208, result.report.selectedTrain)
+        assertEquals(32, result.report.selectedValidation)
+        assertEquals(64, result.report.selectedTest
 
         // The v4 family hash uses real NUL separators between seed, intent and index.
         // These fixed families detect accidental literal backslash-u hashing.
@@ -177,13 +177,13 @@ class KellvynJsonlCorpusReaderTest {
         assertEquals(8, byIntent.size)
         byIntent.values.forEach { examples ->
             assertTrue(examples.any { it.split == KellvynTrainingSplit.TRAIN })
-            assertEquals(1, examples.count { it.split == KellvynTrainingSplit.VALIDATION })
-            assertEquals(2, examples.count { it.split == KellvynTrainingSplit.TEST })
+            assertEquals(4, examples.count { it.split == KellvynTrainingSplit.VALIDATION })
+            assertEquals(8, examples.count { it.split == KellvynTrainingSplit.TEST })
         }
         val heldOutFamilies = result.examples
             .filter { it.split != KellvynTrainingSplit.TRAIN }
             .groupBy { it.id.substringBeforeLast('_') }
-        assertTrue(heldOutFamilies.values.all { it.size == 1 })
+        assertTrue(heldOutFamilies.values.all { it.size == 4 })
     }
 
     @Test
