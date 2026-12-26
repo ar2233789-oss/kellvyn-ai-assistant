@@ -139,7 +139,7 @@ internal data class KellvynRestoredMultiBlockBundle(
 internal object KellvynMultiBlockTrainingPipeline {
     private const val MAX_EXAMPLES = 3_000
     private const val MAX_EXAMPLE_BYTES = 65_536
-    private const val MAX_TOTAL_BYTES = 2_500_000L
+    private const val MAX_TOTAL_BYTES = 3_000_000L
     private const val MAX_STEPS_PER_EXAMPLE = 50_000L
     private const val MAX_TOKENIZED_EXAMPLE = 100_000L
 

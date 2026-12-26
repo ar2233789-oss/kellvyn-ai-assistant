@@ -13,6 +13,8 @@ internal object KellvynProtocolBehaviorGate {
     const val MINIMUM_EXAMPLES_PER_KIND = 6
     const val MINIMUM_PARSE_RATE = 0.90
     const val MINIMUM_VALID_DECISION_RATE = 0.90
+    const val MINIMUM_CALL_EXAMPLES_PER_TOOL = 2
+    const val MINIMUM_CALL_TOOL_ACCURACY = 0.75
 
     data class Report(
         val eligible: Boolean,
@@ -92,6 +94,8 @@ internal object KellvynProtocolBehaviorGate {
         val planner = KellvynTaskPlanner()
         var parsedCount = 0
         var validCount = 0
+        val expectedCallsPerTool = linkedMapOf<String, Int>()
+        val validCallsPerTool = linkedMapOf<String, Int>()
 
         for (example in examples) {
             val expectedKind = example.id.split('_').getOrNull(2)
@@ -111,6 +115,11 @@ internal object KellvynProtocolBehaviorGate {
             ) {
                 is KellvynDecisionProtocol.ParseResult.Accepted -> parsed.decision
                 is KellvynDecisionProtocol.ParseResult.Rejected -> null
+            }
+
+            if (expectedDecision is KellvynModelDecision.CallTool) {
+                expectedCallsPerTool[expectedDecision.name] =
+                    (expectedCallsPerTool[expectedDecision.name] ?: 0) + 1
             }
 
             val sameTarget = actualDecision != null &&
@@ -135,7 +144,13 @@ internal object KellvynProtocolBehaviorGate {
                 }
                 is KellvynModelDecision.Delegate, null -> false
             }
-            if (valid) validCount++
+            if (valid) {
+                validCount++
+                if (expectedDecision is KellvynModelDecision.CallTool) {
+                    validCallsPerTool[expectedDecision.name] =
+                        (validCallsPerTool[expectedDecision.name] ?: 0) + 1
+                }
+            }
         }
 
         val sampleCount = examples.size
@@ -150,6 +165,19 @@ internal object KellvynProtocolBehaviorGate {
         }
         if (kindCounts.keys.any { it !in expectedKinds }) {
             reasons += "O TEST KELLVYN/1 contém classe de decisão desconhecida."
+        }
+        val missingCallTools = allowedNames - expectedCallsPerTool.keys
+        if (missingCallTools.isNotEmpty()) {
+            reasons += "O TEST não contém exemplos CALL_TOOL para: ${missingCallTools.sorted().joinToString()}."
+        }
+        expectedCallsPerTool.forEach { (toolName, count) ->
+            val accuracy = (validCallsPerTool[toolName] ?: 0).toDouble() / count.toDouble()
+            if (count < MINIMUM_CALL_EXAMPLES_PER_TOOL) {
+                reasons += "A ferramenta $toolName possui menos de $MINIMUM_CALL_EXAMPLES_PER_TOOL casos CALL_TOOL no TEST."
+            }
+            if (accuracy < MINIMUM_CALL_TOOL_ACCURACY) {
+                reasons += "A ferramenta $toolName ficou abaixo de $MINIMUM_CALL_TOOL_ACCURACY de acerto no TEST."
+            }
         }
         val parseRate = if (sampleCount == 0) 0.0 else parsedCount.toDouble() / sampleCount
         if (sampleCount < MINIMUM_EXAMPLES) {

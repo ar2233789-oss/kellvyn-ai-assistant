@@ -12,10 +12,10 @@ import org.junit.Test
 class KellvynProtocolBehaviorGateTest {
     @Test
     fun jointTestGateRequiresValidFinalCallsAndReadOnlyPlans() {
-        val examples = List(20) { index ->
-            val kind = when (index % 3) {
-                0 -> "final"
-                1 -> "call"
+        val examples = List(26) { index ->
+            val kind = when {
+                index < 6 -> "final"
+                index < 20 -> "call"
                 else -> "plan"
             }
             example("kn004v4_protocol_${kind}_case${index.toString().padStart(2, '0')}_10_00_00")
@@ -24,7 +24,7 @@ class KellvynProtocolBehaviorGateTest {
             val kind = example.id.split('_')[2]
             example.id to when (kind) {
                 "final" -> finalWire("Resposta.")
-                "call" -> callWire()
+                "call" -> callWire(toolForCallExample(example.id))
                 else -> planWire()
             }
         }
@@ -36,9 +36,9 @@ class KellvynProtocolBehaviorGateTest {
         )
 
         assertTrue(report.eligible)
-        assertEquals(20, report.sampleCount)
-        assertEquals(20, report.parsedCount)
-        assertEquals(20, report.validDecisionCount)
+        assertEquals(26, report.sampleCount)
+        assertEquals(26, report.parsedCount)
+        assertEquals(26, report.validDecisionCount)
         assertEquals(1.0, report.parseRate, 0.0)
         assertEquals(1.0, report.validDecisionRate, 0.0)
     }
@@ -89,8 +89,8 @@ class KellvynProtocolBehaviorGateTest {
         val wrongAllowedTool = listOf(
             "KELLVYN/1",
             "CALL_TOOL",
-            "NAME\t${KellvynDecisionProtocol.encodeText("code_find_references")}",
-            "ARG\t${KellvynDecisionProtocol.encodeText("identifier")}\t${KellvynDecisionProtocol.encodeText("KellvynRuntime")}",
+            "NAME\t${KellvynDecisionProtocol.encodeText("code_file_outline")}",
+            "ARG\t${KellvynDecisionProtocol.encodeText("path")}\t${KellvynDecisionProtocol.encodeText("src/Main.kt")}",
             "ARG\t${KellvynDecisionProtocol.encodeText("project_id")}\t${KellvynDecisionProtocol.encodeText("kn004-protocolo")}",
             "END"
         ).joinToString("\n")
@@ -106,11 +106,26 @@ class KellvynProtocolBehaviorGateTest {
         assertEquals(0, report.validDecisionCount)
     }
 
+    private fun toolForCallExample(id: String): String {
+        val caseNumber = id.substringAfter("case").substringBefore("_").toInt()
+        val names = listOf(
+            "code_find_symbols",
+            "code_find_references",
+            "code_file_outline",
+            "workspace_list_files",
+            "workspace_read_file",
+            "automation_queue_status",
+            "automation_task_status"
+        )
+        val index = ((caseNumber - 6) % names.size + names.size) % names.size
+        return names[index]
+    }
+
     private fun example(id: String): KellvynInstructionTrainingExample {
         val kind = id.split('_').getOrNull(2)
         val expectedCompletion = when (kind) {
             "final" -> finalWire("Resposta.")
-            "call" -> callWire()
+            "call" -> callWire(toolForCallExample(id))
             "plan" -> planWire()
             else -> error("Tipo de protocolo inválido no fixture: $kind")
         }
@@ -135,14 +150,29 @@ class KellvynProtocolBehaviorGateTest {
         "END"
     ).joinToString("\n")
 
-    private fun callWire() = listOf(
-        "KELLVYN/1",
-        "CALL_TOOL",
-        "NAME\t${KellvynDecisionProtocol.encodeText("code_find_symbols")}",
-        "ARG\t${KellvynDecisionProtocol.encodeText("project_id")}\t${KellvynDecisionProtocol.encodeText("kn004-protocolo")}",
-        "ARG\t${KellvynDecisionProtocol.encodeText("query")}\t${KellvynDecisionProtocol.encodeText("KellvynRuntime")}",
-        "END"
-    ).joinToString("\n")
+    private fun callWire(name: String): String {
+        val arguments = when (name) {
+            "code_find_symbols" -> mapOf("project_id" to "kn004-protocolo", "query" to "KellvynRuntime")
+            "code_find_references" -> mapOf("project_id" to "kn004-protocolo", "identifier" to "process")
+            "code_file_outline" -> mapOf("project_id" to "kn004-protocolo", "path" to "src/Main.kt")
+            "workspace_list_files" -> mapOf("project_id" to "kn004-protocolo")
+            "workspace_read_file" -> mapOf("project_id" to "kn004-protocolo", "path" to "src/Main.kt")
+            "automation_queue_status" -> emptyMap()
+            "automation_task_status" -> mapOf("task_id" to "task-demo-001")
+            else -> error("Ferramenta não prevista: $name")
+        }
+        return buildList {
+            add("KELLVYN/1")
+            add("CALL_TOOL")
+            add("NAME\\t" + KellvynDecisionProtocol.encodeText(name))
+            arguments.toSortedMap().forEach { (key, value) ->
+                add("ARG\\t" + KellvynDecisionProtocol.encodeText(key) + "\\t" +
+                    KellvynDecisionProtocol.encodeText(value))
+            }
+            add("END")
+        }.joinToString("\\n")
+    }
+
 
     private fun planWire() = listOf(
         "KELLVYN/1",
@@ -162,6 +192,8 @@ class KellvynProtocolBehaviorGateTest {
             tool("code_find_symbols", setOf("project_id", "query")),
             tool("code_find_references", setOf("identifier", "project_id")),
             tool("code_file_outline", setOf("path", "project_id")),
+            tool("workspace_list_files", setOf("project_id")),
+            tool("workspace_read_file", setOf("path", "project_id")),
             tool("automation_queue_status", emptySet()),
             tool("automation_task_status", setOf("task_id"))
         )
