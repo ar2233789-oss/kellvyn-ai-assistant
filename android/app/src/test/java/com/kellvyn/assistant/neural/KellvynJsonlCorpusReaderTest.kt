@@ -600,8 +600,8 @@ class KellvynJsonlCorpusReaderTest {
     fun scansDecodedProtocolPayloadsAndStillRejectsEncodedSecrets() {
         val safeAnswer = "Registro a falha, preservo o estado anterior e só tento outra abordagem quando for segura."
         val safeWire = protocolFinal(safeAnswer)
-        assertTrue(
-            "The hex representation intentionally resembles a phone number.",
+        assertFalse(
+            "Uma resposta hexadecimal segura não pode ser confundida com telefone.",
             KellvynTrainingInputGuard.containsSensitiveMaterial(safeWire)
         )
         val safeResult = KellvynJsonlCorpusReader.read(
@@ -624,6 +624,17 @@ class KellvynJsonlCorpusReaderTest {
         )
         assertEquals(0L, secretResult.report.validRecords)
         assertEquals(1L, secretResult.report.sensitiveRecords)
+
+        val encodedPhone = protocolFinal("WhatsApp: 91 98765-4321")
+        val phoneResult = KellvynJsonlCorpusReader.read(
+            ByteArrayInputStream(jsonRecord(903, completion = encodedPhone).toByteArray(Charsets.UTF_8)),
+            maxExamples = 30,
+            minimumTrainExamples = 1,
+            minimumValidationExamples = 1,
+            minimumTestExamples = 1
+        )
+        assertEquals(0L, phoneResult.report.validRecords)
+        assertEquals(1L, phoneResult.report.sensitiveRecords)
     }
 
     private fun protocolFinal(text: String): String {
