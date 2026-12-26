@@ -292,8 +292,8 @@ internal class KellvynCharacterIntentHead private constructor(
     }
 
     companion object {
-        private const val MAX_TRAINING_EXAMPLES = 1_000
-        private const val MAX_FEATURES = 24_000
+        private const val MAX_TRAINING_EXAMPLES = 2_000
+        private const val MAX_FEATURES = 40_000
         private const val MAX_FEATURE_NAME_BYTES = 32
         private const val WORD_FEATURE_PREFIX = "\u0001w"
         private const val MAX_QUESTION_BYTES = 8_000
