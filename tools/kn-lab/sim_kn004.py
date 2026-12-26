@@ -292,7 +292,7 @@ def grad_check():
     return worst
 
 # ---------------- Dados, treino, portões ----------------
-def load(path, epochs=40, merges=192, max_examples=1_000, max_retained_utf8_bytes=480_000):
+def load(path, epochs=40, merges=192, max_examples=1_500, max_retained_utf8_bytes=480_000):
     """Mirror KellvynJsonlCorpusReader: ranked candidates, quotas and resource budgets."""
     if epochs < 1 or merges < 0 or max_examples < 3 or max_retained_utf8_bytes < 6:
         raise ValueError("epochs, merges, max_examples or byte budget are invalid")
@@ -310,12 +310,12 @@ def load(path, epochs=40, merges=192, max_examples=1_000, max_retained_utf8_byte
         ).hexdigest()
 
     ordered = sorted(rows, key=candidate_rank)
-    train_quota = max_examples * 80 // 100
-    validation_quota = max_examples * 10 // 100
+    train_quota = max_examples * 65 // 100
+    validation_quota = max_examples * 15 // 100
     test_quota = max_examples - train_quota - validation_quota
 
-    validation_bytes = max_retained_utf8_bytes // 6
-    test_bytes = max_retained_utf8_bytes // 6
+    validation_bytes = max_retained_utf8_bytes // 5
+    test_bytes = max_retained_utf8_bytes // 5
     train_bytes = max_retained_utf8_bytes - validation_bytes - test_bytes
     train_target_budget = 3_000_000 // epochs
     tokenizer_training_budget = (40_000_000 // merges) if merges > 0 else (1 << 62)
@@ -327,8 +327,8 @@ def load(path, epochs=40, merges=192, max_examples=1_000, max_retained_utf8_byte
 
     specs = {
         "TRAIN": (train_quota, train_bytes, train_target_budget, tokenizer_training_budget, False),
-        "VALIDATION": (validation_quota, validation_bytes, 1 << 62, 1 << 62, True),
-        "TEST": (test_quota, test_bytes, 1 << 62, 1 << 62, True),
+        "VALIDATION": (validation_quota, validation_bytes, 1 << 62, 1 << 62, False),
+        "TEST": (test_quota, test_bytes, 1 << 62, 1 << 62, False),
     }
     selected = {name: [] for name in specs}
     usage = {name: [0, 0, 0] for name in specs}
@@ -343,11 +343,10 @@ def load(path, epochs=40, merges=192, max_examples=1_000, max_retained_utf8_byte
 
         family = family_key(row["prompt"], row.get("id"))
         prompt_hash = norm(row["prompt"])
-        if unique_by_family:
-            if family in heldout_families[split]:
-                continue
-            if split == "TEST" and prompt_hash in heldout_test_prompts:
-                continue
+        if split == "TEST" and prompt_hash in heldout_test_prompts:
+            continue
+        if unique_by_family and family in heldout_families[split]:
+            continue
 
         prompt_bytes = len(row["prompt"].encode("utf-8"))
         completion_bytes = len(row["completion"].encode("utf-8"))
@@ -383,8 +382,8 @@ def load(path, epochs=40, merges=192, max_examples=1_000, max_retained_utf8_byte
         used[2] += tokenizer_bytes
         if unique_by_family:
             heldout_families[split].add(family)
-            if split == "TEST":
-                heldout_test_prompts.add(prompt_hash)
+        if split == "TEST":
+            heldout_test_prompts.add(prompt_hash)
 
     flattened = [row for name in specs for row in selected[name]]
     flattened.sort(key=candidate_rank)
