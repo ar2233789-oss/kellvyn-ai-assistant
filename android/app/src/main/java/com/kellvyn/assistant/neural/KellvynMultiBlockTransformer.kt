@@ -499,6 +499,28 @@ internal class KellvynMultiBlockTransformer private constructor(
     internal fun hasTrainingState(): Boolean =
         firstMoment != null && secondMoment != null
 
+    /**
+     * Produces an immutable training snapshot for periodic checkpoint callbacks.
+     * The live model continues training independently; weights and both AdamW moments
+     * are copied together with their counters so the manifest and checkpoint stay atomic.
+     */
+    internal fun deepCopyForTrainingCheckpoint(): KellvynMultiBlockTransformer {
+        val first = requireNotNull(firstMoment) {
+            "Não é possível criar snapshot sem o primeiro momento AdamW."
+        }
+        val second = requireNotNull(secondMoment) {
+            "Não é possível criar snapshot sem o segundo momento AdamW."
+        }
+        return KellvynMultiBlockTransformer(
+            config = config,
+            parameters = copyParameters(parameters),
+            firstMoment = copyParameters(first),
+            secondMoment = copyParameters(second),
+            trainingSteps = trainingSteps,
+            optimizerSteps = optimizerSteps
+        )
+    }
+
     fun evaluateNextTokenProbabilities(contextTokenIds: IntArray): FloatArray {
         validateContext(contextTokenIds)
         return forward(contextTokenIds, firstAbsolutePosition = 0).probabilities.copyOf()

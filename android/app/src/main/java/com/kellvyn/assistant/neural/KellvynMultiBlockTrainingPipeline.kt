@@ -153,12 +153,24 @@ internal object KellvynMultiBlockTrainingPipeline {
         config: KellvynMultiBlockTrainingConfig
     ): Boolean {
         if (!existing.model.hasTrainingState()) return false
-        if (examples.size !in 3..MAX_EXAMPLES || existing.manifest.maxMerges != config.maxMerges) {
+        if (examples.size !in 3..MAX_EXAMPLES ||
+            existing.tokenizer.mergeCount > config.maxMerges
+        ) {
             return false
         }
-        // maxMerges is an upper bound. BPE may learn fewer merges on a small corpus;
-        // the actual mergeCount must not exceed that bound, but need not equal it.
-        if (existing.tokenizer.mergeCount > config.maxMerges) return false
+        if (existing.manifest.maxMerges != existing.tokenizer.mergeCount) return false
+        val previousConfig = existing.manifest
+        if (previousConfig.epochsPerExample != config.epochsPerExample ||
+            previousConfig.learningRate != config.learningRate ||
+            previousConfig.weightDecay != config.weightDecay ||
+            previousConfig.batchSize != config.batchSize ||
+            previousConfig.shuffleSeed != config.shuffleSeed ||
+            previousConfig.learningRateSchedule != config.learningRateSchedule ||
+            previousConfig.scheduledSamplingStartEpochFraction != config.scheduledSamplingStartEpochFraction ||
+            previousConfig.scheduledSamplingMaxProbability != config.scheduledSamplingMaxProbability
+        ) {
+            return false
+        }
         val expectedModelConfig = KellvynMultiBlockTransformer.Config(
             vocabularySize = existing.tokenizer.vocabularySize,
             contextLength = config.contextLength,
@@ -447,7 +459,7 @@ internal object KellvynMultiBlockTrainingPipeline {
                 checkpointCallback(
                     KellvynMultiBlockTrainingResult(
                         tokenizer = tokenizer,
-                        model = model,
+                        model = model.deepCopyForTrainingCheckpoint(),
                         manifest = buildProgressManifest(
                             validationLoss = checkpointValidationLoss,
                             testLoss = initialHeldOutTestLoss,

@@ -214,7 +214,7 @@ class KellvynMultiBlockInferenceEngineTest {
         val model = KellvynMultiBlockTransformer.create(
             KellvynMultiBlockTransformer.Config(
                 vocabularySize = tokenizer.vocabularySize,
-                contextLength = 2_048,
+                contextLength = 1_024,
                 embeddingSize = 8,
                 headCount = 1,
                 feedForwardSize = 12,
@@ -252,7 +252,7 @@ class KellvynMultiBlockInferenceEngineTest {
         val model = KellvynMultiBlockTransformer.create(
             KellvynMultiBlockTransformer.Config(
                 vocabularySize = tokenizer.vocabularySize,
-                contextLength = 1_024,
+                contextLength = 2_048,
                 embeddingSize = 8,
                 headCount = 1,
                 feedForwardSize = 12,
