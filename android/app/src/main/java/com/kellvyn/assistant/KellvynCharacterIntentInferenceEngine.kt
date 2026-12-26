@@ -27,10 +27,8 @@ internal class KellvynCharacterIntentInferenceEngine(
             ?: throw IllegalStateException(
                 "O cabeçalho KN-004 se absteve: a solicitação não atingiu a confiança aprovada."
             )
-        val decision = KellvynMultiBlockDecisionDecoder.decode(prediction.answer)
-        require(decision is KellvynModelDecision.Final) {
-            "O cabeçalho de intenção KN-004 só pode emitir respostas finais."
-        }
-        return decision
+        // This restricted head learns direct answer classes, not KELLVYN/1 wire tokens.
+        // Its only permitted output is a final answer inside the central inference contract.
+        return KellvynModelDecision.Final(prediction.answer)
     }
 }

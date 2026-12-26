@@ -548,7 +548,7 @@ class KellvynMultiBlockTransformerTest {
     @Test
     fun scheduledSamplingIsDeterministicAndChangesTheTrainingPrefix() {
         val tokenizer = smallTokenizer()
-        val config = smallConfig(tokenizer, depth = 2)
+        val config = smallConfig(tokenizer, depth = 2).copy(contextLength = 64)
         val promptA = tokenizer.encode("Pergunta: responda B. Resposta:")
         val promptB = tokenizer.encode("Pergunta: diga a resposta. Resposta:")
         val completion = tokenizer.encode("A resposta é B!") +

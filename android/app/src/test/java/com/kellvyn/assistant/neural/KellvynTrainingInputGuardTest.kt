@@ -70,9 +70,9 @@ class KellvynTrainingInputGuardTest {
         val sensitivePhoneWire = listOf(
             "KELLVYN/1",
             "FINAL",
-            "TEXT\\t" + hex("WhatsApp: 91 98765-4321"),
+            "TEXT\t" + hex("WhatsApp: 91 98765-4321"),
             "END"
-        ).joinToString("\\n")
+        ).joinToString("\n")
         assertTrue(KellvynTrainingInputGuard.containsSensitiveMaterial(sensitivePhoneWire))
     }
 
