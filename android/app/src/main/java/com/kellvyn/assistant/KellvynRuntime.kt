@@ -332,7 +332,8 @@ internal class KellvynRuntime(context: Context) {
     private suspend fun trainOwnMultiBlockModelWithReport(
         examples: List<KellvynInstructionTrainingExample>,
         config: KellvynMultiBlockTrainingConfig,
-        createdAtMillis: Long
+        createdAtMillis: Long,
+        onProgress: ((String) -> Unit)? = null
     ): Pair<KellvynMultiBlockTrainingManifest, String> {
         val modelConfig = KellvynMultiBlockTransformer.Config(
             vocabularySize = 256 + config.maxMerges + 1,
@@ -375,6 +376,14 @@ internal class KellvynRuntime(context: Context) {
                         kotlinx.coroutines.runBlocking(Dispatchers.IO) {
                             neuralModelStore.saveMultiBlockTrainingCandidate(snapshot)
                         }
+                        val completed = snapshot.manifest.completedEpochs
+                        val percent = (completed * 100 / config.epochsPerExample).coerceIn(0, 100)
+                        onProgress?.invoke(
+                            "KN-004 treinando: época ${completed}/${config.epochsPerExample} " +
+                                "(${percent}%); updates=${snapshot.model.trainingSteps}; " +
+                                "loss VALIDATION=${"%.4f".format(Locale.US, snapshot.manifest.finalValidationLoss)}. " +
+                                "Checkpoint de recuperação salvo."
+                        )
                     }
                 )
                 candidate to (resumeCandidate != null)
@@ -409,6 +418,7 @@ internal class KellvynRuntime(context: Context) {
             }
         }
 
+        onProgress?.invoke("Treino de pesos concluído. Iniciando geração livre no TEST e validação KELLVYN/1...")
         val protocolTestExamples = examples.filter {
             it.split == com.kellvyn.assistant.neural.KellvynTrainingSplit.TEST &&
                 it.id.startsWith("kn004v4_protocol_")
@@ -426,6 +436,10 @@ internal class KellvynRuntime(context: Context) {
                 }
             )
         }
+        onProgress?.invoke(
+            "Geração livre concluída: exact=${"%.1f".format(Locale.US, behavior.exactMatchRate * 100.0)}%; " +
+                "F1=${"%.3f".format(Locale.US, behavior.meanTokenF1)}. Conferindo decisões KELLVYN/1..."
+        )
         val protocolGate = if (protocolTestExamples.isEmpty()) {
             null
         } else {
@@ -642,7 +656,8 @@ internal class KellvynRuntime(context: Context) {
         maxRetainedUtf8Bytes: Long = 3_000_000L,
         minimumTrainExamples: Int = 100,
         minimumValidationExamples: Int = 20,
-        minimumTestExamples: Int = KellvynNeuralBehaviorBenchmark.MINIMUM_EXAMPLES
+        minimumTestExamples: Int = KellvynNeuralBehaviorBenchmark.MINIMUM_EXAMPLES,
+        onProgress: ((String) -> Unit)? = null
     ): String {
         val selection = withContext(Dispatchers.IO) {
             val auditContext = currentCoroutineContext()
@@ -670,10 +685,15 @@ internal class KellvynRuntime(context: Context) {
         if (!audit.readyForTraining) {
             return auditSummary + "\nTREINAMENTO NÃO INICIADO: o corpus não passou pela auditoria."
         }
+        onProgress?.invoke(
+            "Corpus aceito: TRAIN=${audit.selectedTrain}, VALIDATION=${audit.selectedValidation}, " +
+                "TEST=${audit.selectedTest}; iniciando o Transformer central..."
+        )
         val (manifest, trainingSummary) = trainOwnMultiBlockModelWithReport(
             examples = selection.examples,
             config = config,
-            createdAtMillis = createdAtMillis
+            createdAtMillis = createdAtMillis,
+            onProgress = onProgress
         )
         return auditSummary + "\n" +
             "MANIFESTO: passos=${manifest.totalTrainingSteps}; contexto=${manifest.contextLength}; profundidade=${manifest.depth}; parâmetros aproximados conforme configuração.\n" +
@@ -776,10 +796,15 @@ internal class KellvynRuntime(context: Context) {
                             maxRetainedUtf8Bytes = JOINT_CORPUS_MAX_RETAINED_BYTES,
                             minimumTrainExamples = JOINT_CORPUS_MIN_TRAIN,
                             minimumValidationExamples = JOINT_CORPUS_MIN_VALIDATION,
-                            minimumTestExamples = JOINT_CORPUS_MIN_TEST
+                            minimumTestExamples = JOINT_CORPUS_MIN_TEST,
+                            onProgress = listener::onStatus
                         )
                     } else {
-                        trainOwnMultiBlockModelFromJsonl(input, config)
+                        trainOwnMultiBlockModelFromJsonl(
+                            input = input,
+                            config = config,
+                            onProgress = listener::onStatus
+                        )
                     }
                 } finally {
                     withContext(NonCancellable + Dispatchers.IO) { input.close() }
