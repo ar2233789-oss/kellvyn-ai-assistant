@@ -109,6 +109,65 @@ class KellvynAgentTest {
     }
 
     @Test
+    fun centralKernelCarriesWorkspaceObservationIntoTheNextToolDecision() = runBlocking {
+        val model = FakeEngine(
+            KellvynModelDecision.CallTool(
+                "workspace_list_files",
+                mapOf("project_id" to "kn004-protocolo")
+            ),
+            KellvynModelDecision.CallTool(
+                "workspace_read_file",
+                mapOf(
+                    "project_id" to "kn004-protocolo",
+                    "path" to "src/Main.kt"
+                )
+            ),
+            KellvynModelDecision.Final("O arquivo foi lido no projeto ativo.")
+        )
+        val listTool = FakeTool(
+            KellvynToolSpec(
+                name = "workspace_list_files",
+                description = "Lista caminhos de arquivos do workspace.",
+                requiredArguments = setOf("project_id"),
+                risk = KellvynToolRisk.READ_ONLY
+            ),
+            KellvynToolResult(true, "src/Main.kt")
+        )
+        val readTool = FakeTool(
+            KellvynToolSpec(
+                name = "workspace_read_file",
+                description = "Lê um trecho local limitado.",
+                requiredArguments = setOf("project_id", "path"),
+                risk = KellvynToolRisk.READ_ONLY
+            ),
+            KellvynToolResult(true, "ARQUIVO: src/Main.kt\nfun main() = Unit")
+        )
+        val agent = KellvynAgent(
+            inference = model,
+            tools = KellvynToolRegistry(listOf(listTool, readTool)),
+            activeProjectId = "aurora"
+        )
+
+        val result = agent.run("Liste os arquivos e leia src/Main.kt.")
+
+        assertTrue(result is KellvynAgentResult.Completed)
+        assertEquals(1, listTool.executions)
+        assertEquals(1, readTool.executions)
+        assertEquals("aurora", listTool.lastArguments?.get("project_id"))
+        assertEquals("aurora", readTool.lastArguments?.get("project_id"))
+        assertTrue(model.historySeen[1].any { message ->
+            message.role == KellvynMessageRole.TOOL &&
+                message.source == "tool:workspace_list_files" &&
+                message.content.contains("src/Main.kt")
+        })
+        assertTrue(model.historySeen[2].any { message ->
+            message.role == KellvynMessageRole.TOOL &&
+                message.source == "tool:workspace_read_file" &&
+                message.content.contains("fun main()")
+        })
+    }
+
+    @Test
     fun recordsAgentModelLifecycleAutomaticallyWithoutPersistingConversationContent() = runBlocking {
         val recorder = RecordingTraceRecorder()
         val clock = java.util.concurrent.atomic.AtomicLong(1_000L)
