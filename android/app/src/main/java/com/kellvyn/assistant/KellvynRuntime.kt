@@ -752,10 +752,10 @@ internal class KellvynRuntime(context: Context) {
     }
 
     private fun jointProtocolTrainingConfig() = KellvynMultiBlockTrainingConfig(
-        // Keep the on-device profile identical to the candidate evaluated by the
-        // joint held-out benchmark; the larger width stays within the 128 MiB
-        // training working-set budget on supported devices.
-        contextLength = 512,
+        // The 14-tool prompt inventory requires up to 996 BPE tokens. A 1,024-token
+        // context preserves the complete request and fits the measured 171 MiB training
+        // working set within this explicit 256 MiB device budget.
+        contextLength = 1_024,
         embeddingSize = 96,
         headCount = 4,
         feedForwardSize = 192,
@@ -766,7 +766,7 @@ internal class KellvynRuntime(context: Context) {
         learningRate = 0.003f,
         weightDecay = 0.01f,
         maxTotalTrainingSteps = 3_000_000L,
-        maxTrainingWorkingSetBytes = 128L * 1024L * 1024L,
+        maxTrainingWorkingSetBytes = 256L * 1024L * 1024L,
         scheduledSamplingStartEpochFraction = 0.10f,
         scheduledSamplingMaxProbability = 0.30f
     )
