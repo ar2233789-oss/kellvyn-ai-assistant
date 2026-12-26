@@ -51,3 +51,17 @@ Esta pasta contém experimentos reprodutíveis para preparar e avaliar o pipelin
 - O tokenizer KN-004 é byte-level BPE. Letras, espaços e fragmentos de byte repetem legitimamente em texto natural; uma penalidade cumulativa global altera o argmax e pode corromper a sequência mesmo quando a loss teacher-forced está baixa.
 - O default de `KellvynMultiBlockInferenceEngine.Config` e `KellvynSamplingConfig` passa a ser `repetitionPenalty = 0.0`. A penalidade permanece configurável para experiências posteriores e seus testes explícitos continuam ativos.
 - A validação comportamental integral permanece exigida em TEST. Não reduzir thresholds nem promover checkpoint com base apenas em loss.
+
+
+## Treinar o KN-004 conjunto no aparelho
+
+O workflow **KN-004 joint Q&A + KELLVYN protocol training diagnostic** publica o artefato
+`kn004-joint-corpus-v1`, contendo `kn_joint_seed_v1.jsonl` e seu SHA-256.
+
+1. Baixe o artefato `kn004-joint-corpus-v1` na execução mais recente concluída do workflow.
+2. Extraia `kn_joint_seed_v1.jsonl) no telefone.
+3. No chat da Kellvyn, anexe esse arquivo e envie: **Treinar cérebro local KN-004 protocolo**.
+4. O Android fará a auditoria JSONL, treinamento local, checkpoint candidato e os dois gates de TEST.
+5. O checkpoint só substitui o anterior se passar pelo gate geral de geração e pelo gate KELLVYN/1 (FINAL, CALL_TOOL e PLAN).
+
+O artefato contém apenas dados de treinamento originais. Ele não é um modelo pré-treinado e não executa inferência remota. Depois de importado, o treinamento e a inferência usam o próprio aparelho.
