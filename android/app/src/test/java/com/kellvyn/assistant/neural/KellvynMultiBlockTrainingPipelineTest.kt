@@ -154,6 +154,24 @@ class KellvynMultiBlockTrainingPipelineTest {
             testExamples.size.toDouble()
         val intentCoverage = intentAccepted.size.toDouble() / testExamples.size.toDouble()
 
+        // Diagnostic pass: distinguish KV-cache drift from exposure-bias / decoder failure.
+        // Every comparison uses the same TEST prompt and its own held-out reference completion.
+        fun argmax(probabilities: FloatArray): Int {
+            var best = 0
+            for (index in 1 until probabilities.size) {
+                if (probabilities[index] > probabilities[best]) best = index
+            }
+            return best
+        }
+        val eosTokenId = requireNotNull(trained.tokenizer.endOfSequenceTokenId)
+        var targetTokenCount = 0
+        var teacherForcedTop1 = 0
+        var teacherForcedFirstTokenTop1 = 0
+        var kvReferenceMismatches = 0
+        var maximumKvProbabilityDelta = 0.0
+        var greedyTop1 = 0
+        var greedyObservedTokenCount = 0
+        val firstDivergencePositions = mutableListOf<Int>()
         // This legacy seed benchmark must use the exact prefix it was trained on.
         // The KELLVYN/1 runtime prompt is evaluated separately by the joint-corpus gate.
         fun greedyCompletion(
@@ -175,24 +193,6 @@ class KellvynMultiBlockTrainingPipelineTest {
             }
             return trained.tokenizer.decode(generated.toIntArray()).trim()
         }
-        // Diagnostic pass: distinguish KV-cache drift from exposure-bias / decoder failure.
-        // Every comparison uses the same TEST prompt and its own held-out reference completion.
-        fun argmax(probabilities: FloatArray): Int {
-            var best = 0
-            for (index in 1 until probabilities.size) {
-                if (probabilities[index] > probabilities[best]) best = index
-            }
-            return best
-        }
-        val eosTokenId = requireNotNull(trained.tokenizer.endOfSequenceTokenId)
-        var targetTokenCount = 0
-        var teacherForcedTop1 = 0
-        var teacherForcedFirstTokenTop1 = 0
-        var kvReferenceMismatches = 0
-        var maximumKvProbabilityDelta = 0.0
-        var greedyTop1 = 0
-        var greedyObservedTokenCount = 0
-        val firstDivergencePositions = mutableListOf<Int>()
         for (example in testExamples) {
             val promptTokens = trained.tokenizer.encode(example.prompt)
             val targetTokens = trained.tokenizer.encode(example.completion) + intArrayOf(eosTokenId)
