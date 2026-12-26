@@ -66,6 +66,14 @@ class KellvynTrainingInputGuardTest {
             "END"
         ).joinToString("\n")
         assertTrue(KellvynTrainingInputGuard.containsSensitiveMaterial(sensitiveWire))
+
+        val sensitivePhoneWire = listOf(
+            "KELLVYN/1",
+            "FINAL",
+            "TEXT\\t" + hex("WhatsApp: 91 98765-4321"),
+            "END"
+        ).joinToString("\\n")
+        assertTrue(KellvynTrainingInputGuard.containsSensitiveMaterial(sensitivePhoneWire))
     }
 
     @Test
