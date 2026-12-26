@@ -6,10 +6,21 @@ Verificação matemática:  python3 sim_tf.py --check
   - gradiente analítico x diferenças finitas
   - perda de uma passada == média das perdas por token do treino atual (devem ser iguais)
 Treino:                  python3 sim_tf.py --epochs 50 --merges 192
+Scheduled sampling:      rampa após 25% das épocas, máximo 15% de prefixos gerados pelo modelo.
 """
 import math, time, sys, argparse
 import numpy as np
 from sim_kn004 import *
+
+def scheduled_sampling_probability(epoch, epochs, start_fraction=0.25, maximum=0.15):
+    if epochs < 1 or not 0.0 <= start_fraction < 1.0 or not 0.0 <= maximum <= 0.5:
+        raise ValueError("invalid scheduled-sampling schedule")
+    progress = 1.0 if epochs == 1 else epoch / float(epochs - 1)
+    if progress <= start_fraction:
+        return 0.0
+    ramp = min(1.0, max(0.0, (progress - start_fraction) / (1.0 - start_fraction)))
+    return float(np.float32(maximum * ramp))
+
 
 def scheduled_learning_rate(learning_rate, step, total_steps):
     warmup_steps = max(1, math.ceil(total_steps * 0.05))
@@ -23,10 +34,16 @@ def scheduled_learning_rate(learning_rate, step, total_steps):
 
 
 class KNTF(KN):
-    def loss_grad_tf(self, ids, n_prompt):
-        """ids = prompt+resposta+EOS. Prevê ids[t+1] a partir de ids[:t+1]; perda só na resposta."""
+    def loss_grad_tf(self, ids, n_prompt, input_ids=None):
+        """Targets remain ids[1:], while input_ids may contain sampled model prefixes."""
         P, d, H, hd = self.P, self.d, self.H, self.hd
-        x_in = ids[:-1]; targets = np.array(ids[1:]); T = len(x_in); pos = np.arange(T)
+        if input_ids is None:
+            x_in = np.asarray(ids[:-1], dtype=np.int64)
+        else:
+            if len(input_ids) != len(ids):
+                raise ValueError("scheduled-sampling input and gold target sequence differ in length")
+            x_in = np.asarray(input_ids[:-1], dtype=np.int64)
+        targets = np.array(ids[1:]); T = len(x_in); pos = np.arange(T)
         x = P["E"][x_in]; caches = []; mask_c = np.triu(np.ones((T, T), bool), 1)
         for l in range(self.L):
             h, c1 = self._ln(x, P[f"g1{l}"], P[f"b1{l}"])
@@ -73,6 +90,14 @@ def tf_check():
     m2 = KNTF(V=20, d=8, H=2, f=12, L=2, seed=3); per = []
     for i in range(npmt, len(ids)):
         l, _ = m2.loss_grad(ids[:i], ids[i]); per.append(l)
+    # Providing the gold sequence as inputs must preserve the original teacher-forced loss.
+    m3 = KNTF(V=20, d=8, H=2, f=12, L=2, seed=3)
+    plain_loss, _ = m3.loss_grad_tf(ids, npmt)
+    explicit_gold_loss, _ = m3.loss_grad_tf(ids, npmt, input_ids=list(ids))
+    assert abs(plain_loss - explicit_gold_loss) < 1e-12
+    assert scheduled_sampling_probability(0, 40) == 0.0
+    assert scheduled_sampling_probability(9, 40) == 0.0
+    assert scheduled_sampling_probability(39, 40) == np.float32(0.15)
     kotlin_initialization_check()
     shuffled = list(range(10))
     JavaRandom(11).shuffle(shuffled)
@@ -95,10 +120,29 @@ def fit(tr, d, f, L, merges, epochs, lr=0.003, batch=8, seed=11, ctx=256, log=No
     nb = math.ceil(len(X) / batch); total = nb * epochs; step = 0; t0 = time.time()
     for ep in range(epochs):
         order = list(range(len(X))); rng.shuffle(order); eloss = 0.0
+        sampling_probability = scheduled_sampling_probability(ep, epochs)
         for b in range(nb):
             idx = order[b * batch:(b + 1) * batch]; acc = None; bl = 0.0
+            sampling_seed = 7 ^ 11 ^ (ep * 1_000_003) ^ (b * 97_409) ^ step
+            sampling_rng = JavaRandom(sampling_seed)
             for i in idx:
-                p, c = X[i]; l, G = m.loss_grad_tf(p + c, len(p)); bl += l
+                p, c = X[i]
+                gold_ids = p + c
+                model_input_ids = None
+                if sampling_probability > 0.0 and len(c) > 1:
+                    sampled_prefix = []
+                    rolling_context = list(p)
+                    for gold_token in c[:-1]:
+                        selected_token = gold_token
+                        if sampling_rng.next(24) / float(1 << 24) < sampling_probability:
+                            context = np.asarray(rolling_context[-ctx:], dtype=np.int64)
+                            predicted_token = int(np.argmax(m.forward(context)))
+                            if predicted_token != tok.eos:
+                                selected_token = predicted_token
+                        sampled_prefix.append(selected_token)
+                        rolling_context.append(selected_token)
+                    model_input_ids = p + sampled_prefix + [c[-1]]
+                l, G = m.loss_grad_tf(gold_ids, len(p), input_ids=model_input_ids); bl += l
                 if acc is None: acc = G
                 else:
                     for k in acc: acc[k] += G[k]
@@ -106,7 +150,11 @@ def fit(tr, d, f, L, merges, epochs, lr=0.003, batch=8, seed=11, ctx=256, log=No
             lr_t = scheduled_learning_rate(lr, step, total)
             m.step(acc, lr=lr_t); step += 1; eloss += bl / len(idx)
         if log and ((ep + 1) % max(1, epochs // 6) == 0 or ep == epochs - 1):
-            print(f"  época {ep+1}/{epochs} perda treino={eloss/nb:.3f} | {time.time()-t0:.0f}s", flush=True)
+            print(
+                f"  época {ep+1}/{epochs} perda treino={eloss/nb:.3f} "
+                f"scheduled_sampling={sampling_probability:.3f} | {time.time()-t0:.0f}s",
+                flush=True
+            )
     return m, tok, initial_validation_loss
 
 def evaluate(m, tok, rows, ctx=256):
