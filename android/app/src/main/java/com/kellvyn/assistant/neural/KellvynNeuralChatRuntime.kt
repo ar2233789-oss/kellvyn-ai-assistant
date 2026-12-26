@@ -338,9 +338,10 @@ internal class KellvynNeuralChatRuntime(
     }
 
     /**
-     * Selects a decoder using the manifest's complete VALIDATION partition, then evaluates
-     * the held-out TEST partition exactly once with that selected decoder. Both partitions are
-     * checked against their original IDs, content hashes and provenance before generation.
+     * Selects a decoder using a deterministic, class-stratified VALIDATION sample (direct
+     * answers plus every protocol example), then evaluates held-out TEST exactly once with that
+     * decoder. Both partitions are checked against their original IDs, content hashes and
+     * provenance before generation.
      * A successful TEST report unlocks controlled local inference for this fingerprint.
      * Call from a worker thread; generation is CPU-bound.
      */
@@ -427,7 +428,7 @@ internal class KellvynNeuralChatRuntime(
             val protocol = validationExamples.filter { it.id.startsWith("kn004v4_protocol_") }
                 .sortedBy { it.id.hashCode() }
             val selected = if (direct.size >= 20 && protocol.size >= 20) {
-                direct.take(40) + protocol.take(40)
+                direct.take(40) + protocol.sortedBy { it.id.hashCode() }
             } else {
                 validationExamples.sortedBy { it.id.hashCode() }.take(80)
             }
