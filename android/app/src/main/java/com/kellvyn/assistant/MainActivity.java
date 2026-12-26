@@ -386,6 +386,19 @@ public class MainActivity extends Activity {
                 ? userText
                 : (userText.isEmpty() ? "Anexo selecionado: " + fileName
                 : userText + "\n\nAnexo selecionado: " + fileName);
+
+        // Explicit owner command: train the one local KN-004 Transformer from the selected JSONL.
+        // This path is independent of chat readiness and never falls through to ordinary reply.
+        if (brain.canStartLocalTraining(userText, fileName)) {
+            if (fileUri == null) {
+                toast("Selecione novamente o arquivo JSONL para iniciar o treino local.");
+                return;
+            }
+            boolean jointProtocol = brain.canStartJointProtocolTraining(userText, fileName);
+            startLocalTraining(displayText, fileUri, jointProtocol);
+            return;
+        }
+
         final String prompt;
         if (fileName == null) {
             prompt = promptWithProjectGuidelines(userText);
@@ -396,16 +409,72 @@ public class MainActivity extends Activity {
         }
 
         if (!brain.hasModel()) {
-            new AlertDialog.Builder(this)
-                    .setTitle("Preparar o cérebro local")
-                    .setMessage("Para ativar respostas reais no aparelho, é necessário baixar o modelo Gemma local (aproximadamente 2,01 GB). O download usa a conexão atual do celular e pode ser retomado se for interrompido. Depois de instalado, as respostas são processadas no aparelho, sem enviar suas mensagens a um serviço de IA na nuvem. Libere pelo menos 2,2 GB de espaço livre. Deseja baixar o modelo e enviar esta mensagem?")
-                    .setNegativeButton("Agora não", null)
-                    .setPositiveButton("Baixar e enviar", (dialog, which) ->
-                            startBrainRequest(displayText, prompt, fileUri, fileName))
-                    .show();
+            toast("O cérebro KN-004 ainda não possui um checkpoint aprovado. Treine o núcleo local com um corpus JSONL autorizado antes de usar o chat.");
             return;
         }
         startBrainRequest(displayText, prompt, fileUri, fileName);
+    }
+
+    private void startLocalTraining(String displayText, Uri corpusUri, boolean jointProtocol) {
+        if (waitingForReply) return;
+        waitingForReply = true;
+        if (messages.getChildCount() == 1 && messages.getChildAt(0).getTag() == null) messages.removeAllViews();
+        transcript.add("U|" + displayText);
+        addMessageView(true, displayText);
+        composer.setText("");
+        selectedAttachment = null;
+        selectedAttachmentUri = null;
+        saveTranscript();
+
+        activeReplyBubble = addMessageView(false, "Preparando o treinamento local KN-004…");
+        showThinkingIndicator();
+        engineLabel = "TREINANDO KN-004";
+        updateStatus();
+
+        LocalBrain.TrainingListener listener = new LocalBrain.TrainingListener() {
+            @Override public void onStatus(String message) {
+                runOnUiThread(() -> {
+                    if (activeReplyBubble != null) activeReplyBubble.setText(message);
+                    engineLabel = "TREINANDO KN-004";
+                    updateStatus();
+                    if (chatScroll != null) chatScroll.post(() -> chatScroll.fullScroll(View.FOCUS_DOWN));
+                });
+            }
+
+            @Override public void onComplete(String summary) {
+                runOnUiThread(() -> {
+                    hideThinkingIndicator();
+                    waitingForReply = false;
+                    if (activeReplyBubble != null) activeReplyBubble.setText(summary);
+                    transcript.add("S|" + summary);
+                    saveTranscript();
+                    engineLabel = summary.contains("KN-004 APROVADO E CONECTADO AO CHAT")
+                            ? "KN-004 PRONTO" : "TREINO KN-004 CONCLUÍDO";
+                    updateStatus();
+                    activeReplyBubble = null;
+                });
+            }
+
+            @Override public void onError(String message) {
+                runOnUiThread(() -> {
+                    hideThinkingIndicator();
+                    waitingForReply = false;
+                    String errorText = "Treinamento local KN-004 interrompido: " + message;
+                    if (activeReplyBubble != null) activeReplyBubble.setText(errorText);
+                    transcript.add("S|" + errorText);
+                    saveTranscript();
+                    engineLabel = "TREINO KN-004 COM ERRO";
+                    updateStatus();
+                    activeReplyBubble = null;
+                });
+            }
+        };
+
+        if (jointProtocol) {
+            brain.trainOwnJointProtocolModelFromUri(corpusUri, listener);
+        } else {
+            brain.trainOwnMultiBlockModelFromUri(corpusUri, listener);
+        }
     }
 
     private void startBrainRequest(String displayText, String prompt, Uri attachmentUri, String attachmentName) {
