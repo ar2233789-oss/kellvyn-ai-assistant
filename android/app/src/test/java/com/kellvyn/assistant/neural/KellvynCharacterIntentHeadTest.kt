@@ -290,6 +290,14 @@ class KellvynCharacterIntentHeadTest {
                 minNgram = 2, maxNgram = 5, regularizationC = 0.1,
                 maximumSweeps = 240, stoppingTolerance = 0.0001, seed = 7L
             )
+            "unigram-wide" -> KellvynCharacterIntentHead.Config(
+                minNgram = 1, maxNgram = 5, regularizationC = 0.1,
+                maximumSweeps = 120, stoppingTolerance = 0.001, seed = 7L
+            )
+            "unigram-long" -> KellvynCharacterIntentHead.Config(
+                minNgram = 1, maxNgram = 6, regularizationC = 0.1,
+                maximumSweeps = 120, stoppingTolerance = 0.001, seed = 7L
+            )
             "short-ngrams" -> KellvynCharacterIntentHead.Config(
                 minNgram = 2, maxNgram = 3, regularizationC = 0.1,
                 maximumSweeps = 120, stoppingTolerance = 0.001, seed = 7L
@@ -350,6 +358,35 @@ class KellvynCharacterIntentHeadTest {
         val restored = KellvynCharacterIntentHead.readCheckpoint(ByteArrayInputStream(bytes))
         assertEquals(lexical.fingerprint, restored.fingerprint)
         assertEquals(lexical.wordFeatureCount, restored.wordFeatureCount)
+    }
+
+    @Test
+    fun unigramAndSixgramFeaturesAreSupportedAndSurviveCheckpointRoundTrip() {
+        val provenance = KellvynTrainingProvenance(
+            permission = KellvynTrainingPermission.OWNER_CREATED,
+            licenseId = "owner-created",
+            sourceReference = "unit-test://kn004-intent-ngram-range",
+            rightsEvidence = "Amostras sintéticas criadas localmente para teste de n-gramas."
+        )
+        val train = listOf(
+            instruction("red-1", "Pergunta: qual é a cor do morango maduro? Resposta:", "Vermelho.", provenance),
+            instruction("red-2", "Pergunta: diga a cor de um tomate. Resposta:", "Vermelho.", provenance),
+            instruction("red-3", "Pergunta: escolha vermelho entre vermelho e azul. Resposta:", "Vermelho.", provenance),
+            instruction("blue-1", "Pergunta: qual é a cor do céu limpo? Resposta:", "Azul.", provenance),
+            instruction("blue-2", "Pergunta: diga a cor do oceano. Resposta:", "Azul.", provenance),
+            instruction("blue-3", "Pergunta: escolha azul entre azul e vermelho. Resposta:", "Azul.", provenance)
+        )
+        val candidate = KellvynCharacterIntentHead.train(
+            train,
+            KellvynCharacterIntentHead.Config(minNgram = 1, maxNgram = 6)
+        )
+        val bytes = ByteArrayOutputStream().use { output ->
+            candidate.writeCheckpoint(output)
+            output.toByteArray()
+        }
+        val restored = KellvynCharacterIntentHead.readCheckpoint(ByteArrayInputStream(bytes))
+        assertEquals(candidate.fingerprint, restored.fingerprint)
+        assertEquals(candidate.wordFeatureCount, restored.wordFeatureCount)
     }
 
     @Test

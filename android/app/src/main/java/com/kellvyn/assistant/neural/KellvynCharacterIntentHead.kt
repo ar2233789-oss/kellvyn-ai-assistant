@@ -77,8 +77,8 @@ internal class KellvynCharacterIntentHead private constructor(
         val wordFeatureWeight: Double = 1.0
     ) {
         init {
-            require(minNgram in 2..4)
-            require(maxNgram in minNgram..5)
+            require(minNgram in 1..5)
+            require(maxNgram in minNgram..6)
             require(regularizationC.isFinite() && regularizationC in 0.001..10.0)
             require(maximumSweeps in 1..500)
             require(stoppingTolerance.isFinite() && stoppingTolerance in 0.00001..0.1)
@@ -457,7 +457,7 @@ internal class KellvynCharacterIntentHead private constructor(
             require(data.readInt() == HEAD_VERSION) { "Versão do cabeçalho KN-004 não suportada." }
             val minNgram = data.readInt()
             val maxNgram = data.readInt()
-            require(minNgram in 2..4 && maxNgram in minNgram..5)
+            require(minNgram in 1..5 && maxNgram in minNgram..6)
             val storedFingerprint = readHeadString(data, 64)
             val trainingFingerprint = readHeadString(data, 64)
             require(storedFingerprint.matches(Regex("[a-f0-9]{64}")))
