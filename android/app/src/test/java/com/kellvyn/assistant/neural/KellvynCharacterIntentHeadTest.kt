@@ -229,6 +229,62 @@ class KellvynCharacterIntentHeadTest {
     }
 
     @Test
+    fun intentHeadHyperparameterCandidateIsRankedUsingValidationOnly() {
+        val profile = System.getenv("KN004_HEAD_SWEEP_PROFILE")?.trim()?.lowercase().orEmpty()
+        assumeTrue("Executado apenas na varredura paralela do cabeçalho.", profile.isNotBlank())
+        val corpusPath = System.getenv("KN004_CORPUS_PATH")
+        assumeTrue("Corpus integral ausente.", !corpusPath.isNullOrBlank())
+        val selection = FileInputStream(File(requireNotNull(corpusPath))).use {
+            KellvynJsonlCorpusReader.read(it)
+        }
+        val train = selection.examples.filter { it.split == KellvynTrainingSplit.TRAIN }
+        val validation = selection.examples.filter { it.split == KellvynTrainingSplit.VALIDATION }
+        assertEquals(800, train.size)
+        assertEquals(48, validation.size)
+
+        val config = when (profile) {
+            "baseline" -> KellvynCharacterIntentHead.Config(
+                minNgram = 2, maxNgram = 4, regularizationC = 0.1,
+                maximumSweeps = 120, stoppingTolerance = 0.001, seed = 7L
+            )
+            "wide-ngrams" -> KellvynCharacterIntentHead.Config(
+                minNgram = 2, maxNgram = 5, regularizationC = 0.1,
+                maximumSweeps = 120, stoppingTolerance = 0.001, seed = 7L
+            )
+            "short-ngrams" -> KellvynCharacterIntentHead.Config(
+                minNgram = 2, maxNgram = 3, regularizationC = 0.1,
+                maximumSweeps = 120, stoppingTolerance = 0.001, seed = 7L
+            )
+            "higher-c" -> KellvynCharacterIntentHead.Config(
+                minNgram = 2, maxNgram = 4, regularizationC = 0.2,
+                maximumSweeps = 120, stoppingTolerance = 0.001, seed = 7L
+            )
+            "lower-c" -> KellvynCharacterIntentHead.Config(
+                minNgram = 2, maxNgram = 4, regularizationC = 0.05,
+                maximumSweeps = 120, stoppingTolerance = 0.001, seed = 7L
+            )
+            else -> error("Perfil de cabeçalho desconhecido: $profile")
+        }
+        val head = KellvynCharacterIntentHead.train(train, config)
+        val calibration = head.calibrate(validation)
+        println(
+            "KN004_HEAD_VALIDATION_SWEEP profile=$profile; " +
+                "exact=${validation.count { example ->
+                    val question = example.prompt.removePrefix("Pergunta: ").removeSuffix(" Resposta:")
+                    KellvynCharacterIntentHead.answersMatch(
+                        head.predict(question).answer, example.completion
+                    )
+                }.toDouble() / validation.size}; " +
+                "accepted=${calibration.acceptedExamples}; " +
+                "coverage=${calibration.validationCoverage}; " +
+                "acceptedAccuracy=${calibration.validationAcceptedAccuracy}; " +
+                "margin=${calibration.minimumMargin}; fingerprint=${head.fingerprint}"
+        )
+        assertTrue("A margem calibrada deve ser finita.", calibration.minimumMargin.isFinite())
+        assertTrue("O cabeçalho precisa preservar a amostra mínima.", calibration.acceptedExamples >= 5)
+        assertTrue("A seleção deve atingir 90% nos aceitos.", calibration.validationAcceptedAccuracy >= 0.90)
+    }
+    @Test
     fun answerNormalizationPreservesWordsAndDistinguishesDifferentAnswers() {
         assertTrue(KellvynCharacterIntentHead.answersMatch("Olá, Kellvyn!", "Olá Kellvyn."))
         assertTrue(KellvynCharacterIntentHead.answersMatch("O número é 42.", "O número é 42"))
