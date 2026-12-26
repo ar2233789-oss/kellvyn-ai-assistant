@@ -24,7 +24,9 @@ internal data class KellvynMultiBlockTrainingConfig(
     val maxTrainingWorkingSetBytes: Long = 128L * 1024L * 1024L,
     val batchSize: Int = 8,
     val shuffleSeed: Long = 11L,
-    val learningRateSchedule: String = "WARMUP_COSINE"
+    val learningRateSchedule: String = "WARMUP_COSINE",
+    val scheduledSamplingStartEpochFraction: Float = 0.25f,
+    val scheduledSamplingMaxProbability: Float = 0.15f
 ) {
     init {
         require(contextLength in 1..2048)
@@ -42,6 +44,10 @@ internal data class KellvynMultiBlockTrainingConfig(
         require(maxTrainingWorkingSetBytes in 16L * 1024L * 1024L..1024L * 1024L * 1024L)
         require(batchSize in 1..64)
         require(learningRateSchedule in setOf("CONSTANT", "WARMUP_COSINE"))
+        require(scheduledSamplingStartEpochFraction.isFinite() &&
+            scheduledSamplingStartEpochFraction in 0.0f..0.9f)
+        require(scheduledSamplingMaxProbability.isFinite() &&
+            scheduledSamplingMaxProbability in 0.0f..0.5f)
     }
 
     companion object {
@@ -63,7 +69,8 @@ internal data class KellvynMultiBlockTrainingConfig(
                 learningRate = 0.003f,
                 weightDecay = 0.01f,
                 maxTotalTrainingSteps = 100_000L,
-                maxTrainingWorkingSetBytes = 128L * 1024L * 1024L
+                maxTrainingWorkingSetBytes = 128L * 1024L * 1024L,
+                scheduledSamplingMaxProbability = 0.0f
             )
     }
 }
@@ -88,7 +95,9 @@ internal data class KellvynMultiBlockTrainingManifest(
     val vocabularySize: Int,
     val batchSize: Int = 1,
     val shuffleSeed: Long = 0L,
-    val learningRateSchedule: String = "CONSTANT"
+    val learningRateSchedule: String = "CONSTANT",
+    val scheduledSamplingStartEpochFraction: Float = 1.0f,
+    val scheduledSamplingMaxProbability: Float = 0.0f
 ) {
     init {
         require(createdAtMillis > 0L)
@@ -101,6 +110,10 @@ internal data class KellvynMultiBlockTrainingManifest(
         require(vocabularySize >= 256)
         require(batchSize in 1..64)
         require(learningRateSchedule in setOf("CONSTANT", "WARMUP_COSINE"))
+        require(scheduledSamplingStartEpochFraction.isFinite() &&
+            scheduledSamplingStartEpochFraction in 0.0f..1.0f)
+        require(scheduledSamplingMaxProbability.isFinite() &&
+            scheduledSamplingMaxProbability in 0.0f..0.5f)
     }
 }
 
@@ -271,11 +284,15 @@ internal object KellvynMultiBlockTrainingPipeline {
         require(optimizerUpdates > 0L)
         var optimizerStep = 0L
 
-        for (order in epochOrders) {
+        for ((epochIndex, order) in epochOrders.withIndex()) {
             cancellationCheck()
-            for (indices in order.chunked(config.batchSize)) {
+            val scheduledSamplingProbability = scheduledSamplingProbability(config, epochIndex)
+            for ((batchIndex, indices) in order.chunked(config.batchSize).withIndex()) {
                 cancellationCheck()
                 val batch = indices.map(trainEncoded::get)
+                val samplingSeed = config.seed xor config.shuffleSeed xor
+                    (epochIndex.toLong() * 1_000_003L) xor
+                    (batchIndex.toLong() * 97_409L) xor optimizerStep
                 if (batch.all(::fitsOneSequence)) {
                     val learningRate = scheduledLearningRate(
                         config, optimizerStep, optimizerUpdates
@@ -284,13 +301,15 @@ internal object KellvynMultiBlockTrainingPipeline {
                         examples = batch.map { it.prompt to it.completion },
                         learningRate = learningRate,
                         weightDecay = config.weightDecay,
+                        scheduledSamplingProbability = scheduledSamplingProbability,
+                        samplingSeed = samplingSeed,
                         cancellationCheck = cancellationCheck
                     )
                     optimizerStep += 1L
                 } else {
                     // Preserve every long completion via the bounded rolling-context path.
                     // Samples that fit remain single-update teacher-forced examples.
-                    for (example in batch) {
+                    for ((exampleIndex, example) in batch.withIndex()) {
                         cancellationCheck()
                         val learningRate = scheduledLearningRate(
                             config, optimizerStep, optimizerUpdates
@@ -301,6 +320,8 @@ internal object KellvynMultiBlockTrainingPipeline {
                             completionTokenIds = example.completion,
                             learningRate = learningRate,
                             weightDecay = config.weightDecay,
+                            scheduledSamplingProbability = scheduledSamplingProbability,
+                            samplingSeed = samplingSeed + exampleIndex.toLong(),
                             cancellationCheck = cancellationCheck
                         )
                         optimizerStep += model.trainingSteps - stepsBefore
@@ -347,9 +368,28 @@ internal object KellvynMultiBlockTrainingPipeline {
             vocabularySize = tokenizer.vocabularySize,
             batchSize = config.batchSize,
             shuffleSeed = config.shuffleSeed,
-            learningRateSchedule = config.learningRateSchedule
+            learningRateSchedule = config.learningRateSchedule,
+            scheduledSamplingStartEpochFraction = config.scheduledSamplingStartEpochFraction,
+            scheduledSamplingMaxProbability = config.scheduledSamplingMaxProbability
         )
         return KellvynMultiBlockTrainingResult(tokenizer, model, manifest)
+    }
+
+    internal fun scheduledSamplingProbability(
+        config: KellvynMultiBlockTrainingConfig,
+        epochIndex: Int
+    ): Float {
+        require(epochIndex in 0 until config.epochsPerExample)
+        if (config.scheduledSamplingMaxProbability <= 0.0f) return 0.0f
+        val epochProgress = if (config.epochsPerExample == 1) {
+            1.0
+        } else {
+            epochIndex.toDouble() / (config.epochsPerExample - 1).toDouble()
+        }
+        val start = config.scheduledSamplingStartEpochFraction.toDouble()
+        if (epochProgress <= start) return 0.0f
+        val ramp = ((epochProgress - start) / (1.0 - start)).coerceIn(0.0, 1.0)
+        return (config.scheduledSamplingMaxProbability.toDouble() * ramp).toFloat()
     }
 
     internal fun scheduledLearningRate(
