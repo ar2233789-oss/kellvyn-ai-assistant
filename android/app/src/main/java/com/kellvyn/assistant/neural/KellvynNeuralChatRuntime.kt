@@ -236,7 +236,7 @@ internal class KellvynNeuralChatRuntime(
                 active.qualityGate.reasons.joinToString(" ")
         }
         check(
-            benchmarkThread.get() ||
+            benchmarkThread.get() == true ||
                 behaviorApprovedFingerprint == active.fingerprint
         ) {
             "O checkpoint KN-004 ainda precisa passar pelo benchmark comportamental TEST antes de responder."
@@ -391,6 +391,9 @@ internal class KellvynNeuralChatRuntime(
             }
         }
 
+        require(examples.map { it.id }.distinct().size == examples.size) {
+            "O benchmark TEST precisa conter cada ID exatamente uma vez."
+        }
         verifyPartition(examples, KellvynTrainingSplit.TEST)
         if (validationExamples.isNotEmpty()) {
             verifyPartition(validationExamples, KellvynTrainingSplit.VALIDATION)
