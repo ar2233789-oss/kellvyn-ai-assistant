@@ -10,12 +10,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class KellvynMultiBlockInferenceEngineTest {
-    @Test
-    fun naturalSeedCompletionBecomesOnlyAFinalAnswer() {
-        assertEquals(
-            KellvynModelDecision.Final("A resposta aprendida."),
-            KellvynMultiBlockDecisionDecoder.decode("  A resposta aprendida.  ")
-        )
+    @Test(expected = IllegalArgumentException::class)
+    fun freeFormTextIsNotAcceptedAsAProtocolDecision() {
+        KellvynMultiBlockDecisionDecoder.decode("A resposta aprendida.")
     }
 
     @Test
@@ -33,8 +30,27 @@ class KellvynMultiBlockInferenceEngineTest {
         )
     }
 
+    @Test
+    fun registeredReadOnlyToolCallIsDecoded() {
+        val wire = listOf(
+            "KELLVYN/1",
+            "CALL_TOOL",
+            "NAME\t${KellvynDecisionProtocol.encodeText("code_file_outline")}",
+            "ARG\t${KellvynDecisionProtocol.encodeText("path")}\t${KellvynDecisionProtocol.encodeText("src/Main.kt")}",
+            "ARG\t${KellvynDecisionProtocol.encodeText("project_id")}\t${KellvynDecisionProtocol.encodeText("kn004-protocolo")}",
+            "END"
+        ).joinToString("\n")
+        assertEquals(
+            KellvynModelDecision.CallTool(
+                "code_file_outline",
+                mapOf("path" to "src/Main.kt", "project_id" to "kn004-protocolo")
+            ),
+            KellvynMultiBlockDecisionDecoder.decode(wire)
+        )
+    }
+
     @Test(expected = IllegalArgumentException::class)
-    fun seedCheckpointCannotRequestToolsBeforeToolProtocolTraining() {
+    fun unknownToolRemainsBlocked() {
         val wire = listOf(
             "KELLVYN/1",
             "CALL_TOOL",
@@ -64,12 +80,18 @@ class KellvynMultiBlockInferenceEngineTest {
     }
 
     @Test
-    fun boundedGenerationCanReturnNaturalTextWithoutAnEosToken() {
-        val tokenizer = KellvynBpeTokenizer.train(listOf("resposta limitada"), maxMerges = 0)
+    fun boundedGenerationCanReturnProtocolFinalWithoutAnEosToken() {
+        val wire = listOf(
+            "KELLVYN/1",
+            "FINAL",
+            "TEXT\t${KellvynDecisionProtocol.encodeText("Resposta limitada.")}",
+            "END"
+        ).joinToString("\n")
+        val tokenizer = KellvynBpeTokenizer.train(listOf(wire), maxMerges = 0)
         val model = KellvynMultiBlockTransformer.create(
             KellvynMultiBlockTransformer.Config(
                 vocabularySize = tokenizer.vocabularySize,
-                contextLength = 32,
+                contextLength = 256,
                 embeddingSize = 8,
                 headCount = 1,
                 feedForwardSize = 12,
@@ -77,15 +99,15 @@ class KellvynMultiBlockInferenceEngineTest {
             )
         )
         val engine = KellvynMultiBlockInferenceEngine(model, tokenizer)
-        val generated = tokenizer.encode("resposta limitada").filter {
+        val generated = tokenizer.encode(wire).filter {
             it != tokenizer.endOfSequenceTokenId
         }
 
         assertEquals(
-            KellvynModelDecision.Final("resposta limitada"),
+            KellvynModelDecision.Final("Resposta limitada."),
             engine.decodeGeneratedTokens(generated)
         )
-        assertEquals(96, KellvynMultiBlockInferenceEngine.Config().maxGenerationTokens)
+        assertEquals(1_024, KellvynMultiBlockInferenceEngine.Config().maxGenerationTokens)
     }
 
     @Test
@@ -168,13 +190,24 @@ class KellvynMultiBlockInferenceEngineTest {
     }
 
     @Test
-    fun inferencePromptMatchesTheGeneratedSeedCorpusContract() {
-        val samplePrompt = "Pergunta: qual é o número 7? Resposta:"
+    fun inferencePromptMatchesTheGeneratedKellvynProtocolContract() {
+        val samplePrompt = listOf(
+            "KELLVYN_PROTOCOL_CONTEXT/1",
+            "POLICY: núcleo único; sem delegação; use somente ferramenta READ_ONLY listada; não invente evidência; escolha CALL_TOOL, PLAN ou FINAL.",
+            "USER: qual é o número 7?",
+            "AVAILABLE_TOOLS:",
+            "TOOL name=code_find_symbols risk=READ_ONLY args=project_id,query",
+            "TOOL name=code_find_references risk=READ_ONLY args=identifier,project_id",
+            "TOOL name=code_file_outline risk=READ_ONLY args=path,project_id",
+            "TOOL name=automation_queue_status risk=READ_ONLY args=none",
+            "TOOL name=automation_task_status risk=READ_ONLY args=task_id",
+            "DECISION:"
+        ).joinToString("\n")
         val tokenizer = KellvynBpeTokenizer.train(listOf(samplePrompt), maxMerges = 0)
         val model = KellvynMultiBlockTransformer.create(
             KellvynMultiBlockTransformer.Config(
                 vocabularySize = tokenizer.vocabularySize,
-                contextLength = 256,
+                contextLength = 512,
                 embeddingSize = 8,
                 headCount = 1,
                 feedForwardSize = 12,
@@ -196,8 +229,31 @@ class KellvynMultiBlockInferenceEngineTest {
                 content = "qual é o número 7?"
             )
         )
-
-        assertEquals(samplePrompt, engine.buildBoundedPrompt(history, emptyList()))
+        assertEquals(samplePrompt, engine.buildBoundedPrompt(history, protocolTools()))
         assertTrue(tokenizer.encode(samplePrompt).size < model.config.contextLength)
     }
+
+    private fun protocolTools(): List<KellvynToolSpec> = listOf(
+        KellvynToolSpec(
+            name = "code_find_symbols", description = "test",
+            requiredArguments = setOf("project_id", "query"), risk = KellvynToolRisk.READ_ONLY
+        ),
+        KellvynToolSpec(
+            name = "code_find_references", description = "test",
+            requiredArguments = setOf("project_id", "identifier"), risk = KellvynToolRisk.READ_ONLY
+        ),
+        KellvynToolSpec(
+            name = "code_file_outline", description = "test",
+            requiredArguments = setOf("project_id", "path"), risk = KellvynToolRisk.READ_ONLY
+        ),
+        KellvynToolSpec(
+            name = "automation_queue_status", description = "test",
+            risk = KellvynToolRisk.READ_ONLY
+        ),
+        KellvynToolSpec(
+            name = "automation_task_status", description = "test",
+            requiredArguments = setOf("task_id"), risk = KellvynToolRisk.READ_ONLY
+        )
+    )
+
 }

@@ -50,6 +50,10 @@ class ProtocolCorpusTest(unittest.TestCase):
             self.assertTrue(row["prompt"].startswith("KELLVYN_PROTOCOL_CONTEXT/1\n"))
             self.assertIn("POLICY:", row["prompt"])
             self.assertIn("DECISION:", row["prompt"])
+            self.assertEqual(
+                sum(line.startswith("TOOL name=") for line in row["prompt"].splitlines()),
+                5,
+            )
             self.assertEqual(row["permission"], "OWNER_CREATED")
             self.assertEqual(row["licenseId"], "owner-created")
         self.assertEqual(counts, {"FINAL": 160, "CALL_TOOL": 160, "PLAN": 160})

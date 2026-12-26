@@ -27,8 +27,9 @@ class KellvynProtocolCombinedTrainingTest {
         assumeTrue("Corpus conjunto ausente: $corpusFile", corpusFile.isFile)
 
         val config = KellvynMultiBlockTrainingConfig(
+            contextLength = 512,
             maxMerges = 48,
-            epochsPerExample = 10,
+            epochsPerExample = 6,
             batchSize = 8,
             learningRate = 0.003f,
             weightDecay = 0.01f,
@@ -41,7 +42,7 @@ class KellvynProtocolCombinedTrainingTest {
                 input = input,
                 config = config,
                 maxExamples = 3_000,
-                maxRetainedUtf8Bytes = 1_500_000L,
+                maxRetainedUtf8Bytes = 2_500_000L,
                 minimumTrainExamples = 1_800,
                 minimumValidationExamples = 288,
                 minimumTestExamples = 576
@@ -76,11 +77,18 @@ class KellvynProtocolCombinedTrainingTest {
             createdAtMillis = 1_800_000_930_001L
         )
         val numeric = KellvynMultiBlockTrainingQualityGate.evaluate(trained.manifest)
+        assertEquals(
+            0,
+            selection.examples.count {
+                trained.tokenizer.encode(it.prompt).size > trained.model.config.contextLength
+            }
+        )
 
         fun greedyCompletion(example: com.kellvyn.assistant.neural.KellvynInstructionTrainingExample): String {
             val prompt = trained.tokenizer.encode(example.prompt)
-                .takeLast(trained.model.config.contextLength)
-                .toIntArray()
+            require(prompt.size <= trained.model.config.contextLength) {
+                "Prompt do benchmark foi truncado pelo contexto: ${example.id}"
+            }
             val targetLength = trained.tokenizer.encode(example.completion).size
             val maximumTokens = max(32, targetLength + 32).coerceAtMost(1_024)
             val eos = requireNotNull(trained.tokenizer.endOfSequenceTokenId)
@@ -127,13 +135,16 @@ class KellvynProtocolCombinedTrainingTest {
                 is KellvynDecisionProtocol.ParseResult.Accepted -> {
                     parsedProtocol++
                     val expectedKind = example.id.split('_').getOrNull(2)
-                    val actualKind = parsed.decision::class.simpleName
-                    val matches = when (expectedKind) {
-                        "final" -> actualKind == "Final"
-                        "call" -> actualKind == "CallTool" &&
-                            (parsed.decision as KellvynModelDecision.CallTool).name in allowedTools
-                        "plan" -> actualKind == "Plan"
-                        else -> false
+                    val matches = when (val decision = parsed.decision) {
+                        is KellvynModelDecision.Final -> expectedKind == "final"
+                        is KellvynModelDecision.CallTool ->
+                            expectedKind == "call" && decision.name in allowedTools
+                        is KellvynModelDecision.Plan ->
+                            expectedKind == "plan" && decision.plan.steps.all { step ->
+                                step.risk == KellvynStepRisk.READ_ONLY &&
+                                    step.requiredTools.all { it in allowedTools }
+                            }
+                        is KellvynModelDecision.Delegate -> false
                     }
                     if (matches) correctProtocolType++
                 }

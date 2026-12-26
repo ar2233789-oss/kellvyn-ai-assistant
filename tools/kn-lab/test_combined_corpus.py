@@ -29,6 +29,10 @@ class CombinedCorpusTest(unittest.TestCase):
             self.assertTrue(row["prompt"].startswith("KELLVYN_PROTOCOL_CONTEXT/1\\n"))
             self.assertTrue(row["completion"].startswith("KELLVYN/1\\n"))
             self.assertTrue(row["completion"].endswith("\\nEND"))
+            self.assertEqual(
+                sum(line.startswith("TOOL name=") for line in row["prompt"].splitlines()),
+                5,
+            )
         direct_final = [row for row in direct if "\\nFINAL\\n" in row["completion"]]
         self.assertEqual(len(direct_final), 2_400)
 
