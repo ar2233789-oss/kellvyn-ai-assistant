@@ -35,14 +35,6 @@ internal class KellvynCentralExecutionEngine(
 ) {
     private val taskPlanner = KellvynTaskPlanner()
 
-    private companion object {
-        val PROJECT_SCOPED_READ_ONLY_TOOLS = setOf(
-            "code_find_symbols",
-            "code_find_references",
-            "code_file_outline"
-        )
-    }
-
     /** The central runtime has no specialist/orchestrator dependency, regardless of legacy flags. */
     internal val legacyOrchestrationEnabled: Boolean = false
 
@@ -1124,6 +1116,11 @@ internal class KellvynCentralExecutionEngine(
     private companion object {
         const val MAX_AUTOMATED_PLAN_STEPS = 32
         const val MEBIBYTE = 1024L * 1024L
+        val PROJECT_SCOPED_READ_ONLY_TOOLS = setOf(
+            "code_find_symbols",
+            "code_find_references",
+            "code_file_outline"
+        )
     }
 }
 
