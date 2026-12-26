@@ -91,6 +91,43 @@ class KellvynJsonlCorpusReaderTest {
     }
 
     @Test
+    fun batchAwareTargetBudgetKeepsTrainingCorpusWhenEpochCountIncreases() {
+        val records = (0 until 300).map { index ->
+            jsonRecord(
+                index = index,
+                completion = "Resposta " + "x".repeat(680) + " índice $index."
+            )
+        }
+        val config = KellvynMultiBlockTrainingConfig(
+            epochsPerExample = 24,
+            batchSize = 8,
+            maxTotalTrainingSteps = 3_000_000L
+        )
+        val result = KellvynJsonlCorpusReader.read(
+            ByteArrayInputStream(records.joinToString("\n", postfix = "\n")
+                .toByteArray(Charsets.UTF_8)),
+            config = config,
+            maxExamples = 400,
+            maxRetainedUtf8Bytes = 3_000_000L,
+            minimumTrainExamples = 200,
+            minimumValidationExamples = 20,
+            minimumTestExamples = 20
+        )
+
+        val unbatchedBudget =
+            config.maxTotalTrainingSteps / config.epochsPerExample.toLong()
+        val batchedBudget = unbatchedBudget * config.batchSize.toLong()
+        assertTrue(
+            "O pré-filtro descartou exemplos apesar do orçamento de mini-lotes: " +
+                result.report.reasons.joinToString(),
+            result.report.readyForTraining
+        )
+        assertTrue(result.report.selectedTrain >= 200)
+        assertTrue(result.report.trainingTargetTokenUpperBound > unbatchedBudget)
+        assertTrue(result.report.trainingTargetTokenUpperBound <= batchedBudget)
+    }
+
+    @Test
     fun keepsAllVariantsFromOnePhraseFamilyInsideOnePartition() {
         val records = (0 until 40).flatMap { familyIndex ->
             (0 until 3).map { variantIndex ->

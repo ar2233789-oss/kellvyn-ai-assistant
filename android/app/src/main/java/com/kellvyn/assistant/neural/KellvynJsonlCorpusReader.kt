@@ -149,7 +149,13 @@ internal object KellvynJsonlCorpusReader {
         val validationBytes = maxRetainedUtf8Bytes * 15L / 100L
         val testBytes = maxRetainedUtf8Bytes * 25L / 100L
         val trainBytes = maxRetainedUtf8Bytes - validationBytes - testBytes
-        val trainTargetBudget = config.maxTotalTrainingSteps / config.epochsPerExample.toLong()
+        // The preflight counter is a conservative upper bound of target bytes/tokens,
+        // while the training pipeline applies one AdamW update per mini-batch for examples
+        // that fit the context window. Account for batchSize here; the trainer still checks
+        // the exact number of optimizer updates before and during training.
+        val trainTargetBudget =
+            (config.maxTotalTrainingSteps / config.epochsPerExample.toLong()) *
+                config.batchSize.toLong()
         val tokenizerTrainingBudget = if (config.maxMerges == 0) {
             Long.MAX_VALUE
         } else {
