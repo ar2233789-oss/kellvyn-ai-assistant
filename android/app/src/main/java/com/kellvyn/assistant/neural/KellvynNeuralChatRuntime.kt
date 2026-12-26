@@ -381,7 +381,7 @@ internal class KellvynNeuralChatRuntime(
 
     private companion object {
         const val DEFAULT_MAX_NEW_TOKENS = 96
-        const val MAX_GENERATION_TOKENS = 512
+        const val MAX_GENERATION_TOKENS = 1_024
         const val MAX_PROMPT_CHARS = 16_000
         const val MAX_TOKENIZER_WORK_BYTES = 40_000_000L
     }

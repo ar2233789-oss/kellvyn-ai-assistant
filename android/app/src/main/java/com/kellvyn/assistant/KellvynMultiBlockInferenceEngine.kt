@@ -23,7 +23,7 @@ internal class KellvynMultiBlockInferenceEngine(
 ) : KellvynInferenceEngine {
 
     data class Config(
-        val maxGenerationTokens: Int = 512,
+        val maxGenerationTokens: Int = 1_024,
         val temperature: Float = 0.1f,
         val repetitionPenalty: Float = 0.0f,
         val maxPromptChars: Int = 12_000,
@@ -32,7 +32,7 @@ internal class KellvynMultiBlockInferenceEngine(
         val maxMessageChars: Int = 2_000
     ) {
         init {
-            require(maxGenerationTokens in 1..512)
+            require(maxGenerationTokens in 1..1_024)
             require(temperature.isFinite() && temperature in 0.05f..2.0f)
             require(repetitionPenalty.isFinite() && repetitionPenalty in 0.0f..2.0f)
             require(maxPromptChars in 256..40_000)
@@ -79,7 +79,10 @@ internal class KellvynMultiBlockInferenceEngine(
         val boundedPrompt = buildBoundedPrompt(history, availableTools)
         val encodedPrompt = tokenizer.encode(boundedPrompt)
         require(encodedPrompt.isNotEmpty()) { "O prompt KN-004 não produziu tokens." }
-        val prefix = encodedPrompt.takeLast(model.config.contextLength).toIntArray()
+        require(encodedPrompt.size <= model.config.contextLength) {
+            "O prompt KN-004 excede o contexto treinado; a solicitação não será truncada."
+        }
+        val prefix = encodedPrompt.toIntArray()
 
         val eos = requireNotNull(tokenizer.endOfSequenceTokenId) {
             "O tokenizer KN-004 não possui token EOS dedicado."
