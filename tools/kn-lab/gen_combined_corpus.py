@@ -24,7 +24,7 @@ def build() -> list[dict[str, str]]:
             question, list(gen_protocol_corpus.TOOLS.keys())
         )
         row["completion"] = gen_protocol_corpus.final_wire(row["completion"].strip())
-        row["sourceReference"] = "tools/kn-lab/gen_combined_corpus.py v3"
+        row["sourceReference"] = "tools/kn-lab/gen_combined_corpus.py v4"
     protocol = gen_protocol_corpus.build()
     rows = direct + protocol
     ids = [row["id"] for row in rows]
@@ -46,7 +46,7 @@ def build() -> list[dict[str, str]]:
 def main() -> None:
     destination = Path(
         sys.argv[1] if len(sys.argv) > 1
-        else "tools/kn-lab/kn_joint_seed_v2.jsonl"
+        else "tools/kn-lab/kn_joint_seed_v3.jsonl"
     )
     destination.parent.mkdir(parents=True, exist_ok=True)
     rows = build()
