@@ -781,12 +781,10 @@ internal class KellvynRuntime(context: Context) {
         }
         if (!transformerApproved && matchingHead == null) return null
         if (transformerApproved && contextLength < 128) return null
+        // KN-004 generation uses a sliding KV window, so a structured PLAN may
+        // be longer than the prompt context. Keep the output ceiling independent of context size.
         val safeDefault = KellvynMultiBlockInferenceEngine.Config(
-            maxGenerationTokens = minOf(
-                256,
-                maxOf(64, contextLength / 8),
-                contextLength - 1
-            )
+            maxGenerationTokens = minOf(1_024, maxOf(256, contextLength * 2))
         )
         return KellvynMultiBlockInferenceEngine(
             model = bundle.model,

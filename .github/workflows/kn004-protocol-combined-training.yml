@@ -57,7 +57,18 @@ jobs:
           python3 tools/kn-lab/gen_combined_corpus.py tools/kn-lab/kn_joint_seed_v1.jsonl
           sha256sum tools/kn-lab/kn_joint_seed_v1.jsonl
           python3 -m unittest discover -s tools/kn-lab -p 'test_*corpus.py' -v
+          sha256sum tools/kn-lab/kn_joint_seed_v1.jsonl > tools/kn-lab/kn_joint_seed_v1.sha256
           echo "KN004_JOINT_CORPUS_PATH=$GITHUB_WORKSPACE/tools/kn-lab/kn_joint_seed_v1.jsonl" >> "$GITHUB_ENV"
+
+      - name: Publish joint corpus for local on-device training
+        uses: actions/upload-artifact@v4
+        with:
+          name: kn004-joint-corpus-v1
+          path: |
+            tools/kn-lab/kn_joint_seed_v1.jsonl
+            tools/kn-lab/kn_joint_seed_v1.sha256
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Train, benchmark held-out TEST, and validate KELLVYN/1 decisions
         working-directory: android
