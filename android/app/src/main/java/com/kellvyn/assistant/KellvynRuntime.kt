@@ -752,10 +752,10 @@ internal class KellvynRuntime(context: Context) {
     }
 
     private fun jointProtocolTrainingConfig() = KellvynMultiBlockTrainingConfig(
-        // The 14-tool prompt inventory requires up to 996 BPE tokens. A 1,024-token
-        // context preserves the complete request and fits the measured 171 MiB training
-        // working set within this explicit 256 MiB device budget.
-        contextLength = 1_024,
+        // Prompts peak at 996 BPE tokens; context 1,280 keeps the complete request
+        // and makes the selected joint schedule fit within 2.10M optimizer updates.
+        // Its measured 232 MiB training working set fits the explicit 256 MiB device budget.
+        contextLength = 1_280,
         embeddingSize = 96,
         headCount = 4,
         feedForwardSize = 192,

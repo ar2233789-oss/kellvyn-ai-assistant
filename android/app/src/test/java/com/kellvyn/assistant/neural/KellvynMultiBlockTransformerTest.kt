@@ -11,17 +11,17 @@ import java.io.ByteArrayOutputStream
 
 class KellvynMultiBlockTransformerTest {
     @Test
-    fun jointProtocolContext1024FitsExplicit256MiBTrainingBudget() {
+    fun jointProtocolContext1280FitsExplicit256MiBTrainingBudget() {
         val config = KellvynMultiBlockTransformer.Config(
             vocabularySize = 305,
-            contextLength = 1_024,
+            contextLength = 1_280,
             embeddingSize = 96,
             headCount = 4,
             feedForwardSize = 192,
             depth = 4
         )
 
-        assertEquals(179_498_708L, config.estimatedTrainingWorkingSetBytes())
+        assertEquals(243_199_700L, config.estimatedTrainingWorkingSetBytes())
         assertTrue(
             config.estimatedTrainingWorkingSetBytes() <= 256L * 1024L * 1024L
         )

@@ -30,7 +30,7 @@ class KellvynProtocolCombinedTrainingTest {
         // example presentations (1,800 TRAIN x 6). Match the proven seed-run update budget
         // while using the wider profile that led VALIDATION in the capacity sweep.
         val config = KellvynMultiBlockTrainingConfig(
-            contextLength = 1_024,
+            contextLength = 1_280,
             embeddingSize = 96,
             headCount = 4,
             feedForwardSize = 192,
