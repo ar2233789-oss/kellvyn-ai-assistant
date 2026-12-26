@@ -7,8 +7,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: kn004-autoregressive-${{ github.sha }}
-  cancel-in-progress: false
+  group: kn004-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
