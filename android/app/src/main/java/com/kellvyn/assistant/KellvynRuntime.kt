@@ -1297,6 +1297,15 @@ internal class KellvynRuntime(context: Context) {
     /** A tela só é liberada quando os gates aprovam exatamente este fingerprint. */
     fun isReady(): Boolean = centralKernel != null
 
+    /** True only when the APK contains the checksummed-in-build offline joint training corpus. */
+    fun hasBundledJointTrainingCorpus(): Boolean = try {
+        appContext.assets.open(JOINT_CORPUS_ASSET).use { input ->
+            input.read() == 0x1f && input.read() == 0x8b
+        }
+    } catch (_: Exception) {
+        false
+    }
+
     /** Indica quando o runtime já mantém turnos estruturados desta conversa. */
     fun hasActiveConversation(): Boolean = conversationContext.hasConversation()
 
@@ -1412,10 +1421,18 @@ internal class KellvynRuntime(context: Context) {
             return
         }
         if (KellvynLocalTrainingRequest.isExplicit(prompt)) {
-            if (attachmentUri == null || !KellvynLocalTrainingRequest.isJsonlFile(attachmentName)) {
+            val jointProtocol = KellvynLocalTrainingRequest.isJointProtocolExplicit(prompt)
+            val useBundledCorpus = jointProtocol && attachmentUri == null &&
+                hasBundledJointTrainingCorpus()
+            val useSelectedJsonl = attachmentUri != null &&
+                KellvynLocalTrainingRequest.isJsonlFile(attachmentName)
+            if (!useBundledCorpus && !useSelectedJsonl) {
                 listener.onError(
-                    "Para treinar o KN-004, anexe um arquivo .jsonl em + → Imagem ou arquivo " +
-                        "e envie novamente com o comando 'Treinar cérebro local'."
+                    if (jointProtocol) {
+                        "O corpus conjunto KELLVYN/1 não está disponível nesta APK. Reinstale a versão que contém o corpus offline ou anexe um arquivo .jsonl."
+                    } else {
+                        "Para treinar o perfil padrão do KN-004, anexe um arquivo .jsonl em + → Imagem ou arquivo."
+                    }
                 )
                 return
             }
@@ -1425,7 +1442,7 @@ internal class KellvynRuntime(context: Context) {
                 override fun onComplete(summary: String) =
                     listener.onComplete(
                         summary,
-                        if (KellvynLocalTrainingRequest.isJointProtocolExplicit(prompt)) {
+                        if (jointProtocol) {
                             "KN-004 • treino conjunto KELLVYN/1"
                         } else {
                             "KN-004 • treinamento local"
@@ -1434,10 +1451,14 @@ internal class KellvynRuntime(context: Context) {
 
                 override fun onError(message: String) = listener.onError(message)
             }
-            if (KellvynLocalTrainingRequest.isJointProtocolExplicit(prompt)) {
-                trainOwnJointProtocolModelFromUri(attachmentUri, trainingListener)
+            if (jointProtocol) {
+                if (useBundledCorpus) {
+                    trainOwnBundledJointProtocolModel(trainingListener)
+                } else {
+                    trainOwnJointProtocolModelFromUri(requireNotNull(attachmentUri), trainingListener)
+                }
             } else {
-                trainOwnMultiBlockModelFromUri(attachmentUri, trainingListener)
+                trainOwnMultiBlockModelFromUri(requireNotNull(attachmentUri), trainingListener)
             }
             return
         }
