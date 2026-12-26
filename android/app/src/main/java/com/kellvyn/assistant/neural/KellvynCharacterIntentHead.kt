@@ -367,6 +367,15 @@ internal class KellvynCharacterIntentHead private constructor(
                         (1.0 + documentCount.toDouble())
                 ) + 1.0).toFloat()
             }
+            // Apply lexical weighting during TRAIN, before vectorization and fitting.
+            // Character n-gram IDF remains unchanged; adjusted IDF is persisted and fingerprinted.
+            if (config.wordFeatureWeight != 1.0) {
+                vocabulary.forEachIndexed { index, feature ->
+                    if (feature.startsWith(WORD_FEATURE_PREFIX)) {
+                        idf[index] = (idf[index].toDouble() * config.wordFeatureWeight).toFloat()
+                    }
+                }
+            }
 
             val vectors = preparedCounts.map { counts ->
                 vectorize(counts, featureIndices, idf)
@@ -473,16 +482,6 @@ internal class KellvynCharacterIntentHead private constructor(
             require(idf.all { it.isFinite() && it > 0.0f })
             val classCount = data.readInt()
             require(classCount in 2..256)
-            // Scale only lexical features; character n-grams retain their original IDF.
-        // The adjusted IDF is serialized inside the same checkpoint, so inference is identical.
-        if (config.wordFeatureWeight != 1.0) {
-            vocabulary.forEachIndexed { index, feature ->
-                if (feature.startsWith(WORD_FEATURE_PREFIX)) {
-                    idf[index] = (idf[index].toDouble() * config.wordFeatureWeight).toFloat()
-                }
-            }
-        }
-
         val classes = List(classCount) {
                 AnswerClass(
                     normalized = readHeadString(data, 8_000),

@@ -460,8 +460,7 @@ internal object KellvynMultiBlockTrainingPipeline {
             "Contagem de updates KN-004 divergiu: esperado=$optimizerUpdates, real=$optimizerStep."
         }
         check(model.trainingSteps == startingTrainingSteps + remainingUpdates) {
-            "Estado AdamW KN-004 divergente após treino/retomada: início=$startingTrainingSteps, "
-                + "updates=$remainingUpdates, final=${model.trainingSteps}."
+            "Estado AdamW KN-004 divergente após treino/retomada: início=$startingTrainingSteps, updates=$remainingUpdates, final=${model.trainingSteps}."
         }
         cancellationCheck()
         val finalValidationLoss = meanCompletionLoss(validationEncoded)

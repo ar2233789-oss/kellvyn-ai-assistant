@@ -82,7 +82,7 @@ internal class KellvynMultiBlockInferenceEngine(
         require(encodedPrompt.size <= model.config.contextLength) {
             "O prompt KN-004 excede o contexto treinado; a solicitação não será truncada."
         }
-        val prefix = encodedPrompt.toIntArray()
+        val prefix = encodedPrompt.copyOf()
 
         val eos = requireNotNull(tokenizer.endOfSequenceTokenId) {
             "O tokenizer KN-004 não possui token EOS dedicado."
