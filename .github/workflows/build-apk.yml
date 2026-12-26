@@ -66,12 +66,11 @@ jobs:
         run: |
           set -euo pipefail
           CORPUS="$GITHUB_WORKSPACE/tools/kn-lab/kn_joint_seed_v8.jsonl"
-          JOINT_ASSET="$GITHUB_WORKSPACE/android/app/src/main/assets/kn004/kn_joint_seed_v8.jsonl.gz"
+          JOINT_ASSET="$GITHUB_WORKSPACE/android/app/src/main/assets/kn004/kn_joint_seed_v8.jsonl"
           python3 tools/kn-lab/gen_combined_corpus.py "$CORPUS"
           python3 -m unittest discover -s tools/kn-lab -p 'test_*corpus.py' -v
           mkdir -p "$(dirname "$JOINT_ASSET")"
-          gzip -9 -c "$CORPUS" > "$JOINT_ASSET"
-          gzip -t "$JOINT_ASSET"
+          cp "$CORPUS" "$JOINT_ASSET"
           test -s "$JOINT_ASSET"
           sha256sum "$CORPUS" "$JOINT_ASSET"
           echo "KN004_JOINT_CORPUS_SHA256=$(sha256sum "$CORPUS" | cut -d' ' -f1)" >> "$GITHUB_ENV"
@@ -113,9 +112,9 @@ jobs:
           echo "Merged Android asset files:"
           find android/app/build/intermediates/merged_assets -type f -print 2>/dev/null | sort | tail -80 || true
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.kellvyn.assistant'"
-          unzip -p "$APK" assets/kn004/kn_joint_seed_v8.jsonl.gz > "$RUNNER_TEMP/kn_joint_seed_v8.jsonl.gz"
-          gzip -t "$RUNNER_TEMP/kn_joint_seed_v8.jsonl.gz"
-          EMBEDDED_SHA="$(gzip -dc "$RUNNER_TEMP/kn_joint_seed_v8.jsonl.gz" | sha256sum | cut -d' ' -f1)"
+          unzip -p "$APK" assets/kn004/kn_joint_seed_v8.jsonl > "$RUNNER_TEMP/kn_joint_seed_v8.jsonl"
+          test -s "$RUNNER_TEMP/kn_joint_seed_v8.jsonl"
+          EMBEDDED_SHA="$(sha256sum "$RUNNER_TEMP/kn_joint_seed_v8.jsonl" | cut -d' ' -f1)"
           test "$EMBEDDED_SHA" = "$KN004_JOINT_CORPUS_SHA256"
           echo "Corpus empacotado verificado: $EMBEDDED_SHA"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$APK"
