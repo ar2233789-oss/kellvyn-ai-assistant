@@ -11,6 +11,8 @@ TOOLS = {
     "code_find_symbols": ("Busca definições Kotlin/Java por nome em um projeto privado, sem executar código.", ["project_id", "query"]),
     "code_find_references": ("Busca chamadas e referências reconhecidas pelo indexador Kotlin/Java.", ["project_id", "identifier"]),
     "code_file_outline": ("Retorna pacote, imports, declarações e referências reconhecidas de um arquivo Kotlin/Java.", ["project_id", "path"]),
+    "workspace_list_files": ("Lista caminhos relativos de arquivos do projeto local privado.", ["project_id"]),
+    "workspace_read_file": ("Lê um trecho UTF-8 limitado de um arquivo do projeto local privado, omitindo possíveis credenciais.", ["project_id", "path"]),
     "automation_queue_status": ("Consulta quantas tarefas locais estão aguardando execução ou liberação de recursos.", []),
     "automation_task_status": ("Consulta estado, tentativas e resultado resumido de uma tarefa persistente sem revelar seu payload.", ["task_id"]),
 }
@@ -47,8 +49,14 @@ CALL = [
     ("outline_kernel", "Mostre o contorno estrutural de KellvynCognitiveKernel.kt.", "code_file_outline", {"project_id":"kn004-protocolo","path":"android/app/src/main/java/com/kellvyn/assistant/KellvynCognitiveKernel.kt"}),
     ("outline_transformer", "Mostre o contorno estrutural de KellvynMultiBlockTransformer.kt.", "code_file_outline", {"project_id":"kn004-protocolo","path":"android/app/src/main/java/com/kellvyn/assistant/neural/KellvynMultiBlockTransformer.kt"}),
     ("outline_pipeline", "Mostre o contorno estrutural de KellvynMultiBlockTrainingPipeline.kt.", "code_file_outline", {"project_id":"kn004-protocolo","path":"android/app/src/main/java/com/kellvyn/assistant/neural/KellvynMultiBlockTrainingPipeline.kt"}),
+    ("workspace_files", "Liste os caminhos dos arquivos do projeto ativo.", "workspace_list_files", {"project_id":"kn004-protocolo"}),
+    ("workspace_sources", "Mostre os arquivos disponíveis para análise no projeto local.", "workspace_list_files", {"project_id":"kn004-protocolo"}),
+    ("workspace_read_runtime", "Leia um trecho limitado de KellvynRuntime.kt.", "workspace_read_file", {"project_id":"kn004-protocolo","path":"android/app/src/main/java/com/kellvyn/assistant/KellvynRuntime.kt"}),
+    ("workspace_read_transformer", "Leia um trecho limitado do Transformer local.", "workspace_read_file", {"project_id":"kn004-protocolo","path":"android/app/src/main/java/com/kellvyn/assistant/neural/KellvynMultiBlockTransformer.kt"}),
     ("queue", "Consulte quantas tarefas locais estão aguardando na fila.", "automation_queue_status", {}),
+    ("queue_detail", "Verifique a situação atual da fila local de execução.", "automation_queue_status", {}),
     ("task", "Consulte o estado resumido de task-demo-001.", "automation_task_status", {"task_id":"task-demo-001"}),
+    ("task_detail", "Consulte o resultado resumido de task-demo-002.", "automation_task_status", {"task_id":"task-demo-002"}),
 ]
 PLAN = [
     ("runtime", "Planeje a inspeção de KellvynRuntime e a confirmação das referências de treinamento.", "code_find_symbols", "code_find_references", "KellvynRuntime", "trainOwnMultiBlockModel"),
@@ -173,7 +181,7 @@ def build() -> list[dict[str, str]]:
     cases.extend(("final_" + ident, request, available, final_wire(answer)) for ident, request, answer in FINAL)
     cases.extend(("call_" + ident, request, available, call_wire(tool, args)) for ident, request, tool, args in CALL)
     cases.extend(("plan_" + ident, goal, available, plan_wire(ident, goal, one, two, q1, q2)) for ident, goal, one, two, q1, q2 in PLAN)
-    if len(cases) != 48:
+    if len(cases) != 54:
         raise RuntimeError("O corpus precisa ter exatamente 48 intenções.")
     rows, seen = [], set()
     call_arguments = {ident: args for ident, _, _, args in CALL}
@@ -206,7 +214,7 @@ def build() -> list[dict[str, str]]:
                 "completion": completion,
                 "permission": "OWNER_CREATED",
                 "licenseId": "owner-created",
-                "sourceReference": "tools/kn-lab/gen_protocol_corpus.py v3",
+                "sourceReference": "tools/kn-lab/gen_protocol_corpus.py v4",
                 "rightsEvidence": RIGHTS,
             })
             chosen += 1

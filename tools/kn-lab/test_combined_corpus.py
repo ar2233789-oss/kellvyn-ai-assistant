@@ -15,14 +15,14 @@ class CombinedCorpusTest(unittest.TestCase):
         first = gen_combined_corpus.build()
         second = gen_combined_corpus.build()
         self.assertEqual(first, second)
-        self.assertEqual(len(first), 2_880)
+        self.assertEqual(len(first), 2_940)
         self.assertEqual(len({row["id"] for row in first}), 2_880)
         self.assertTrue(all(set(row) == REQUIRED for row in first))
 
         direct = [row for row in first if not row["id"].startswith("kn004v4_protocol_")]
         protocol = [row for row in first if row["id"].startswith("kn004v4_protocol_")]
         self.assertEqual(len(direct), 2_400)
-        self.assertEqual(len(protocol), 480)
+        self.assertEqual(len(protocol), 540)
         self.assertEqual(protocol, sorted(protocol, key=lambda row: row["id"]))
         # All 2,880 examples teach the exact input/output envelope consumed by the central runtime.
         for row in first:
@@ -31,7 +31,7 @@ class CombinedCorpusTest(unittest.TestCase):
             self.assertTrue(row["completion"].endswith("\nEND"))
             self.assertEqual(
                 sum(line.startswith("TOOL name=") for line in row["prompt"].splitlines()),
-                5,
+                7,
             )
         direct_final = [row for row in direct if "\nFINAL\n" in row["completion"]]
         self.assertEqual(len(direct_final), 2_400)
