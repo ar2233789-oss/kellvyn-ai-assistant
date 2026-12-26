@@ -115,9 +115,12 @@ class KellvynProtocolCombinedTrainingTest {
             greedyCompletion(example).also { generatedById[example.id] = it }
         }
 
+        val protocolGeneratedById = protocolTest.associate { example ->
+            example.id to generatedById.getValue(example.id)
+        }
         val protocolGate = KellvynProtocolBehaviorGate.evaluate(
             examples = protocolTest,
-            generatedById = generatedById,
+            generatedById = protocolGeneratedById,
             tools = protocolRegistry(),
             nowMillis = 1_800_000_930_001L
         )
