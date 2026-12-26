@@ -71,7 +71,7 @@ internal class KellvynMultiBlockTransformer private constructor(
             val attentionCacheBytes =
                 depth.toLong() * headCount.toLong() *
                     contextLength.toLong() * contextLength.toLong() * 4L
-            require(attentionCacheBytes <= 32L * 1024L * 1024L) {
+            require(attentionCacheBytes <= 64L * 1024L * 1024L) {
                 "A matriz de atenção KN-004 excede o orçamento de memória de sequência."
             }
         }
