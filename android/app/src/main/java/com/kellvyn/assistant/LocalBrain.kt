@@ -45,6 +45,20 @@ class LocalBrain(context: Context) : AutoCloseable {
         })
     }
 
+    /** Explicit KELLVYN/1 training uses the same single local Transformer and strict gates. */
+    fun canStartJointProtocolTraining(prompt: String, attachmentName: String?): Boolean =
+        !attachmentName.isNullOrBlank() &&
+            KellvynLocalTrainingRequest.isJointProtocolExplicit(prompt) &&
+            KellvynLocalTrainingRequest.isJsonlFile(attachmentName)
+
+    fun trainOwnJointProtocolModelFromUri(uri: Uri, listener: TrainingListener) {
+        runtime.trainOwnJointProtocolModelFromUri(uri, object : KellvynRuntime.TrainingListener {
+            override fun onStatus(message: String) = listener.onStatus(message)
+            override fun onComplete(summary: String) = listener.onComplete(summary)
+            override fun onError(message: String) = listener.onError(message)
+        })
+    }
+
     fun reply(
         prompt: String,
         attachmentUri: Uri?,
