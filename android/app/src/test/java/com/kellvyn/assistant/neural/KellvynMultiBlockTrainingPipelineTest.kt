@@ -75,7 +75,7 @@ class KellvynMultiBlockTrainingPipelineTest {
         }
         assertEquals(2_400L, selection.report.validRecords)
         assertTrue(
-            "A amostra precisa cobrir as 48 intenções e manter 288 casos TEST: " +
+            "A amostra precisa cobrir as 48 intenções e manter ao menos 400 casos TEST: " +
                 "selecionados=${selection.examples.size}, " +
                 "train=${selection.report.selectedTrain}, " +
                 "valid=${selection.report.selectedValidation}, " +
@@ -85,7 +85,7 @@ class KellvynMultiBlockTrainingPipelineTest {
                 "reasons=${selection.report.reasons}",
             selection.examples.size in 1_700..2_000
         )
-        assertTrue(selection.report.selectedTrain >= 700)
+        assertTrue(selection.report.selectedTrain >= 1_000)
         assertEquals(240, selection.report.selectedValidation)
         assertTrue(selection.report.selectedTest in 400..480)
         fun intentOf(id: String): String {

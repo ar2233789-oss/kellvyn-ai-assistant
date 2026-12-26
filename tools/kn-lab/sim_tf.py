@@ -132,14 +132,14 @@ def run_tf(path, d, f, L, merges, epochs, lr, batch, ctx=256, selection_only=Fal
                 raise AssertionError(
                     f"Kotlin selector parity: {name} represents {len(represented)} of 48 intents"
                 )
-        minimum_train = 700 if epochs == 40 else 100
+        minimum_train = 1_000 if epochs == 40 else 100
         if selection_only:
             valid_shape = minimum_train <= len(tr) <= 1_200 and len(va) == 240
             expected_shape = f"TRAIN {minimum_train}..1200, VALIDATION 240"
             observed_shape = f"{len(tr)}/{len(va)}"
         else:
-            valid_shape = minimum_train <= len(tr) <= 1_200 and len(va) == 240 and len(te) == 480
-            expected_shape = f"TRAIN {minimum_train}..1200, VALIDATION 240, TEST 480"
+            valid_shape = minimum_train <= len(tr) <= 1_200 and len(va) == 240 and 400 <= len(te) <= 480
+            expected_shape = f"TRAIN {minimum_train}..1200, VALIDATION 240, TEST 400..480"
             observed_shape = f"{len(tr)}/{len(va)}/{len(te)}"
         if not valid_shape:
             raise AssertionError(
