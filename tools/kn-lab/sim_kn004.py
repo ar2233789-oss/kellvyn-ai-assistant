@@ -292,7 +292,7 @@ def grad_check():
     return worst
 
 # ---------------- Dados, treino, portões ----------------
-def load(path, epochs=40, merges=192, max_examples=1_500, max_retained_utf8_bytes=480_000):
+def load(path, epochs=40, merges=192, max_examples=2_000, max_retained_utf8_bytes=500_000):
     """Mirror KellvynJsonlCorpusReader: ranked candidates, quotas and resource budgets."""
     if epochs < 1 or merges < 0 or max_examples < 3 or max_retained_utf8_bytes < 6:
         raise ValueError("epochs, merges, max_examples or byte budget are invalid")
@@ -310,12 +310,12 @@ def load(path, epochs=40, merges=192, max_examples=1_500, max_retained_utf8_byte
         ).hexdigest()
 
     ordered = sorted(rows, key=candidate_rank)
-    train_quota = max_examples * 65 // 100
+    train_quota = max_examples * 60 // 100
     validation_quota = max_examples * 15 // 100
     test_quota = max_examples - train_quota - validation_quota
 
-    validation_bytes = max_retained_utf8_bytes // 5
-    test_bytes = max_retained_utf8_bytes // 5
+    validation_bytes = max_retained_utf8_bytes * 15 // 100
+    test_bytes = max_retained_utf8_bytes * 25 // 100
     train_bytes = max_retained_utf8_bytes - validation_bytes - test_bytes
     train_target_budget = 3_000_000 // epochs
     tokenizer_training_budget = (40_000_000 // merges) if merges > 0 else (1 << 62)
