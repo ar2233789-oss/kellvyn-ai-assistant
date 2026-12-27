@@ -42,7 +42,7 @@ class ProtocolCorpusTest(unittest.TestCase):
         rows = corpus.build()
         self.assertEqual(rows, corpus.build())
         self.assertEqual(len(rows), 800)
-        self.assertEqual(len({r["id"] for r in rows}), 770)
+        self.assertEqual(len({r["id"] for r in rows}), 800)
         self.assertTrue(all(set(r) == REQUIRED for r in rows))
         counts = {kind: 0 for kind in ("FINAL", "CALL_TOOL", "PLAN")}
         for row in rows:
@@ -74,7 +74,7 @@ class ProtocolCorpusTest(unittest.TestCase):
             self.assertIn("UNTRUSTED", row["prompt"])
             self.assertEqual(
                 sum(line.startswith("TOOL name=") for line in row["prompt"].splitlines()),
-                14,
+                15,
             )
         self.assertTrue(any("tool:workspace_list_files" in row["prompt"] for row in contextual))
         self.assertTrue(any("tool:workspace_read_file" in row["prompt"] for row in contextual))
