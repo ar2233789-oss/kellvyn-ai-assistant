@@ -3,6 +3,7 @@ package com.kellvyn.assistant
 import android.content.Context
 import android.net.Uri
 import android.provider.MediaStore
+import android.util.Log
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kellvyn.assistant.workspace.LocalAndroidCompiler
@@ -67,6 +68,13 @@ class KellvynLocalAndroidCompilerInstrumentedTest {
         }
         check(diagnosticFile.length() == summary.toByteArray(Charsets.UTF_8).size.toLong())
         println("KN004_LOCAL_COMPILER_DIAGNOSTIC_FILE=" + diagnosticFile.absolutePath)
+        val diagnosticChunks = summary.chunked(2_500)
+        diagnosticChunks.forEachIndexed { index, chunk ->
+            Log.e(
+                "KN004_COMPILER_DIAG",
+                "CHUNK=" + index + "/" + diagnosticChunks.size + "\n" + chunk
+            )
+        }
         assertTrue(
             "Compiler did not report a verified APK. Full compiler diagnostics follow: " + summary,
             summary.contains("APK Android nativo compilado localmente, assinado e verificado.")
