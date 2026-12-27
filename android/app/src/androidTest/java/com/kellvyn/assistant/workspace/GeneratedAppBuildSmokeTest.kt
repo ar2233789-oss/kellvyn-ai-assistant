@@ -183,7 +183,7 @@ class GeneratedAppBuildSmokeTest {
     }
 
     private fun fileBlock(path: String, language: String, source: String): String {
-        val fence = String(charArrayOf(96, 96, 96))
+        val fence = "```"
         return "Arquivo: " + path + "\n" + fence + language + "\n" +
             source.trimIndent() + "\n" + fence
     }
