@@ -407,17 +407,30 @@ jobs:
           # Avoid triggering the stalled Pixel Launcher menu; launch the app directly.
           adb shell am force-stop com.google.android.apps.nexuslauncher || true
           adb install -r android/app/build/outputs/apk/debug/app-debug.apk
-          # Exercise the real offline vector studio on Android 15: create Full HD PNG + SVG,
-          # verify both content-addressed artifacts, and read the public Downloads copies.
+          # Preload the host-approved Android SDK platform into the emulator's private app toolchain.
+          test -s "$ANDROID_HOME/platforms/android-35/android.jar"
+          adb push "$ANDROID_HOME/platforms/android-35/android.jar" /data/local/tmp/kn004-android-35.jar >/dev/null
+          adb shell chmod 644 /data/local/tmp/kn004-android-35.jar
+          adb shell run-as com.kellvyn.assistant mkdir -p files/kellvyn_toolchain/android-35
+          adb shell run-as com.kellvyn.assistant cp /data/local/tmp/kn004-android-35.jar files/kellvyn_toolchain/android-35/android.jar
+          # Exercise both the Full HD vector studio and the on-device Java -> DEX -> signed APK builder.
+          # The second test proves the license gate first, then uses an isolated CI-only accepted fixture.
           (
             cd android
             gradle :app:connectedDebugAndroidTest \
-              -Pandroid.testInstrumentationRunnerArguments.class=com.kellvyn.assistant.KellvynVectorStudioInstrumentedTest \
+              -Pandroid.testInstrumentationRunnerArguments.class="com.kellvyn.assistant.KellvynVectorStudioInstrumentedTest,com.kellvyn.assistant.KellvynLocalAndroidCompilerInstrumentedTest" \
               --no-daemon --stacktrace
           )
           VECTOR_PNG="$(adb shell "ls -t /sdcard/Download/Kellvyn/Kellvyn-Art-*.png 2>/dev/null | head -n1" | tr -d '\r')"
           VECTOR_SVG="$(adb shell "ls -t /sdcard/Download/Kellvyn/Kellvyn-Art-*.svg 2>/dev/null | head -n1" | tr -d '\r')"
-          test -n "$VECTOR_PNG" && test -n "$VECTOR_SVG"
+          GENERATED_APK="$(adb shell "ls -t /sdcard/Download/Kellvyn/Kellvyn-*.apk 2>/dev/null | head -n1" | tr -d '\r')"
+          test -n "$VECTOR_PNG" && test -n "$VECTOR_SVG" && test -n "$GENERATED_APK"
+          adb pull "$GENERATED_APK" out/kn004-local-compiler-smoke.apk >/dev/null
+          adb install -r out/kn004-local-compiler-smoke.apk
+          adb shell am start -W -n com.example.app/.MainActivity
+          sleep 3
+          adb shell uiautomator dump /sdcard/kn004-compiler-window.xml >/dev/null
+          adb shell cat /sdcard/kn004-compiler-window.xml | grep -q "KN-004 APK instalado com sucesso"
           adb pull "$VECTOR_PNG" out/vector-rendered-fullhd.png >/dev/null
           adb pull "$VECTOR_SVG" out/vector-rendered-editable.svg >/dev/null
           python3 - <<'PY'
