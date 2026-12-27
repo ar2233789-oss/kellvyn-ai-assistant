@@ -230,6 +230,9 @@ internal class KellvynMultiBlockInferenceEngine(
                 val arguments = (tool.requiredArguments + tool.optionalArguments).sorted()
                 lines += "TOOL name=" + tool.name + " risk=" + tool.risk.name + " args=" +
                     arguments.joinToString(",").ifBlank { "none" }
+                if (tool.name == "vector_render_artwork") {
+                    lines += "TOOL_GUIDE name=vector_render_artwork: Gere design_json JSON com width e height entre 16 e 2048 (máximo 4.194.304 pixels), background em #RRGGBB ou #AARRGGBB e shapes com 1 a 64 formas. Tipos: rect usa x,y,width,height e radius opcional; circle usa cx,cy,radius; line usa x1,y1,x2,y2,stroke; polygon usa points como pares [x,y]; text usa x,y,text,font_size. Formas aceitam fill/stroke/stroke_width conforme o tipo. Mantenha design_json abaixo de 2200 caracteres. Resultado: SVG vetorial editável + PNG, publicados em Downloads/Kellvyn. Este motor é renderização vetorial determinística, não difusão/fotorrealismo."
+                }
             }
             lines += "DECISION:"
             return lines.joinToString("\n")
