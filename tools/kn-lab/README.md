@@ -36,10 +36,10 @@ Esta pasta contém experimentos reprodutíveis para preparar e avaliar o pipelin
 
 ## Corpus experimental de protocolo KELLVYN/1
 
-- A versão v9 do gerador produz 770 exemplos sintéticos em 77 intenções: 180 saídas `FINAL`, 420 `CALL_TOOL` e 170 `PLAN`.
-- O inventário contém 14 ferramentas locais `READ_ONLY`: oito de navegação do workspace/estado da automação e seis de consulta a recursos do aparelho, memória não sensível, armazenamento/metadados de artefatos e inventário de capacidades.
+- A versão v10 do gerador produz 800 exemplos sintéticos em 80 intenções: 180 saídas `FINAL`, 450 `CALL_TOOL` e 170 `PLAN`.
+- O inventário contém 14 ferramentas `READ_ONLY` e uma ferramenta `ARTIFACT_CREATE` estritamente limitada: `vector_render_artwork`. Ela aceita um desenho JSON estruturado, gera SVG editável e PNG offline até 2048×2048 e publica os dois arquivos em `Downloads/Kellvyn` após verificar os artefatos.
 - `memory_search` recebe somente escopos autorizados da conversa e filtra entradas sensíveis; consultas de artefatos expõem apenas metadados/checksum, nunca binários no contexto do modelo.
-- Nenhuma ferramenta de escrita, exclusão, agendamento, execução de comandos ou delegação entra na allowlist neural.
+- Não existe ferramenta genérica de escrita, exclusão de arquivos, execução de comandos, controle do aparelho ou delegação. A única criação autorizada é a geração append-only de um artefato visual pelo renderizador vetorial; a ferramenta não altera arquivos do workspace.
 - Os planos usam etapas `READ_ONLY`, dependências explícitas, pré-condições e critérios verificáveis. Nenhum exemplo `DELEGATE` é gerado.
 - Os IDs mantêm famílias v4; as dez paráfrases de cada intenção são particionadas como duas famílias TEST, uma VALIDATION e sete TRAIN.
 - CI valida determinismo/JSONL/hex no Python e passa os exemplos pelo leitor JSONL, parser KELLVYN/1, schemas reais das ferramentas e planner Kotlin.
@@ -64,6 +64,6 @@ O workflow **KN-004 joint Q&A + KELLVYN protocol training diagnostic** publica o
 2. Extraia `kn_joint_seed_v9.jsonl` no telefone.
 3. No chat da Kellvyn, anexe esse arquivo e envie: **Treinar cérebro local KN-004 protocolo**.
 4. O Android fará a auditoria JSONL, treinamento local, checkpoint candidato e os dois gates de TEST.
-5. O protocolo disponibiliza 14 consultas locais somente de leitura. Escrita, exclusão, execução de comandos e delegação continuam fora da allowlist; o checkpoint só substitui o anterior se passar pelos gates geral e KELLVYN/1 (FINAL, CALL_TOOL e PLAN), incluindo cobertura individual das ferramentas.
+5. O protocolo disponibiliza 14 consultas locais somente de leitura e uma ferramenta limitada de criação de artefato visual. Escrita genérica, exclusão, execução de comandos e delegação continuam fora da allowlist; o checkpoint só substitui o anterior se passar pelos gates geral e KELLVYN/1 (FINAL, CALL_TOOL e PLAN), incluindo cobertura individual das ferramentas.
 
 O artefato contém apenas dados de treinamento originais. Ele não é um modelo pré-treinado e não executa inferência remota. Depois de importado, o treinamento e a inferência usam o próprio aparelho.
