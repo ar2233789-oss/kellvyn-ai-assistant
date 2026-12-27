@@ -59,6 +59,8 @@ internal enum class KellvynStudioPermission {
     MICROPHONE_CAPTURE,
     USER_MEDIA_READ,
     PRIVATE_ARTIFACT_WRITE,
+    /** Publishes newly created, user-requested outputs to the public Downloads collection. */
+    PUBLIC_DOWNLOAD_EXPORT,
     WORKFLOW_CONTROL
 }
 
