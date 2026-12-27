@@ -58,11 +58,14 @@ class KellvynLocalAndroidCompilerInstrumentedTest {
                 onProgress = {}
             )
         )
-        val diagnosticFile = File(context.filesDir, "kn004-compiler-smoke-diagnostic.txt")
+        val diagnosticDirectory = requireNotNull(context.getExternalFilesDir("diagnostics"))
+        check(diagnosticDirectory.mkdirs() || diagnosticDirectory.isDirectory)
+        val diagnosticFile = File(diagnosticDirectory, "kn004-compiler-smoke-diagnostic.txt")
         diagnosticFile.outputStream().use { output ->
             output.write(summary.toByteArray(Charsets.UTF_8))
             output.fd.sync()
         }
+        check(diagnosticFile.length() == summary.toByteArray(Charsets.UTF_8).size.toLong())
         println("KN004_LOCAL_COMPILER_DIAGNOSTIC_FILE=" + diagnosticFile.absolutePath)
         assertTrue(
             "Compiler did not report a verified APK. Full compiler diagnostics follow: " + summary,
