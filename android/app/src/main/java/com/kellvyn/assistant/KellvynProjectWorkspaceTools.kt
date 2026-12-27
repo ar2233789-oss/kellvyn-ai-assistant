@@ -385,13 +385,22 @@ internal object KellvynProjectWorkspaceTools {
                 KellvynToolRisk.READ_ONLY -> true
                 KellvynToolRisk.REVERSIBLE_WRITE -> approvals.authorizesWrite(arguments)
                 KellvynToolRisk.DESTRUCTIVE -> approvals.authorizesDelete(arguments)
-                KellvynToolRisk.ARTIFACT_CREATE ->
-                    spec.name == "vector_render_artwork" &&
-                        KellvynStudioCapability.VECTOR_GRAPHICS in spec.capabilities &&
-                        KellvynStudioCapability.ARTIFACT_STORAGE in spec.capabilities &&
-                        KellvynStudioCapability.DOWNLOAD_EXPORT in spec.capabilities &&
-                        arguments.keys == setOf("task_id", "design_json") &&
-                        arguments["task_id"]?.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,95}")) == true
+                KellvynToolRisk.ARTIFACT_CREATE -> {
+                    val requestsPublicExport = KellvynStudioCapability.DOWNLOAD_EXPORT in spec.capabilities
+                    val exportAllowed = !requestsPublicExport || (
+                        spec.name == "vector_render_artwork" &&
+                            KellvynStudioCapability.VECTOR_GRAPHICS in spec.capabilities
+                    )
+                    val vectorContractValid = spec.name != "vector_render_artwork" || (
+                        requestsPublicExport &&
+                            arguments.keys == setOf("task_id", "design_json")
+                    )
+                    KellvynStudioCapability.ARTIFACT_STORAGE in spec.capabilities &&
+                        exportAllowed && vectorContractValid &&
+                        arguments["task_id"]?.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,95}")) == true &&
+                        (arguments["artifact_id"] == null ||
+                            arguments["artifact_id"]?.matches(Regex("[a-f0-9]{64}")) == true)
+                }
                 KellvynToolRisk.APPEND_ONLY_TASK_CREATE ->
                     spec.name == "automation_schedule_resource_snapshot" &&
                         KellvynStudioCapability.WORKFLOW_AUTOMATION in spec.capabilities &&
