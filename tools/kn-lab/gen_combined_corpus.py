@@ -28,7 +28,7 @@ def build() -> list[dict[str, str]]:
     protocol = gen_protocol_corpus.build()
     rows = direct + protocol
     ids = [row["id"] for row in rows]
-    if len(rows) != 3_170 or len(set(ids)) != len(ids):
+    if len(rows) != 3_200 or len(set(ids)) != len(ids):
         raise RuntimeError(
             f"Combined corpus contract failed: rows={len(rows)} unique_ids={len(set(ids))}"
         )
