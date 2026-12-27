@@ -46,7 +46,8 @@ internal enum class KellvynStudioCapability {
     APP_CONTROL,
     SCREEN_CAPTURE,
     CODE_EXECUTION,
-    ARTIFACT_STORAGE
+    ARTIFACT_STORAGE,
+    DOWNLOAD_EXPORT
 }
 
 internal enum class KellvynStudioPermission {
@@ -110,6 +111,11 @@ internal data class KellvynStudioModuleManifest(
             }
         }
         if (requiresNetwork) require(KellvynStudioPermission.NETWORK_ACCESS in permissions)
+        if (KellvynStudioCapability.DOWNLOAD_EXPORT in capabilities) {
+            require(KellvynStudioPermission.PUBLIC_DOWNLOAD_EXPORT in permissions) {
+                "O módulo com DOWNLOAD_EXPORT precisa declarar PUBLIC_DOWNLOAD_EXPORT."
+            }
+        }
         if (workloadClass != KellvynWorkloadClass.HEAVY) {
             require(maxOf(estimatedLoadWorkingSetBytes, estimatedResidentBytes) <= 512L * MEBIBYTE) {
                 "Módulo não pesado declarou uma carga estimada acima de 512 MiB."
