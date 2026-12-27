@@ -510,7 +510,8 @@ internal class KellvynVectorStudio private constructor(
             capabilities = setOf(
                 KellvynStudioCapability.VECTOR_GRAPHICS,
                 KellvynStudioCapability.VISUAL_ANALYSIS,
-                KellvynStudioCapability.ARTIFACT_STORAGE
+                KellvynStudioCapability.ARTIFACT_STORAGE,
+                KellvynStudioCapability.DOWNLOAD_EXPORT
             ),
             argumentSchemas = listOf(
                 KellvynToolArgumentSchema(
