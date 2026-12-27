@@ -107,7 +107,7 @@ def tf_check():
     assert abs(scheduled_learning_rate(0.003, 99, 100) - 0.0003) < 1.0e-12
     return worst, abs(np.mean(per) - loss)
 
-def fit(tr, d, f, L, merges, epochs, lr=0.003, batch=8, seed=11, ctx=256, log=None, validation=None):
+def fit(tr, d, f, L, merges, epochs, lr=0.003, batch=8, seed=11, ctx=256, log=None, validation=None, sampling_start=0.25, sampling_max=0.15):
     """Treina com teacher forcing; devolve modelo, tokenizer e loss inicial de validação."""
     tok = BPE.train([r["prompt"] for r in tr] + [r["completion"] for r in tr], merges)
     m = KNTF(tok.vocab, d=d, H=4, f=f, L=L)
@@ -120,7 +120,7 @@ def fit(tr, d, f, L, merges, epochs, lr=0.003, batch=8, seed=11, ctx=256, log=No
     nb = math.ceil(len(X) / batch); total = nb * epochs; step = 0; t0 = time.time()
     for ep in range(epochs):
         order = list(range(len(X))); rng.shuffle(order); eloss = 0.0
-        sampling_probability = scheduled_sampling_probability(ep, epochs)
+        sampling_probability = scheduled_sampling_probability(ep, epochs, sampling_start, sampling_max)
         for b in range(nb):
             idx = order[b * batch:(b + 1) * batch]; acc = None; bl = 0.0
             sampling_seed = 7 ^ 11 ^ (ep * 1_000_003) ^ (b * 97_409) ^ step
@@ -163,10 +163,10 @@ def evaluate(m, tok, rows, ctx=256):
         out = decode_greedy(m, tok, tok.encode(r["prompt"]), ctx); em += int(norm(out) == norm(r["completion"])); f1s += f1(out, r["completion"])
     return em / len(rows), f1s / len(rows)
 
-def run_tf(path, d, f, L, merges, epochs, lr, batch, ctx=256, selection_only=False):
+def run_tf(path, d, f, L, merges, epochs, lr, batch, ctx=256, selection_only=False, sampling_start=0.25, sampling_max=0.15):
     rows = load(path, epochs=epochs, merges=merges)
     tr = [r for r in rows if r["split"] == "TRAIN"]; va = [r for r in rows if r["split"] == "VALIDATION"]; te = [r for r in rows if r["split"] == "TEST"]
-    print(f"TF d={d} f={f} L={L} merges={merges} epochs={epochs} batch={batch} lr={lr} | treino={len(tr)} val={len(va)} teste={len(te)}", flush=True)
+    print(f"TF d={d} f={f} L={L} merges={merges} epochs={epochs} batch={batch} lr={lr} sampling_start={sampling_start} sampling_max={sampling_max} | treino={len(tr)} val={len(va)} teste={len(te)}", flush=True)
     if any(row.get("id", "").startswith("kn004v4_") for row in rows):
         def intent_of(row):
             parts = row["id"].split("_")
@@ -195,7 +195,7 @@ def run_tf(path, d, f, L, merges, epochs, lr, batch, ctx=256, selection_only=Fal
                 f"{expected_shape}; got {observed_shape}"
             )
     t0 = time.time()
-    m, tok, v0 = fit(tr, d, f, L, merges, epochs, lr, batch, ctx=ctx, log=True, validation=va)
+    m, tok, v0 = fit(tr, d, f, L, merges, epochs, lr, batch, ctx=ctx, log=True, validation=va, sampling_start=sampling_start, sampling_max=sampling_max)
     Xva = examples_tokens(va, tok, ctx)
     v1 = mean_loss(m, Xva, ctx)
     base = math.log(tok.vocab)
@@ -226,8 +226,10 @@ if __name__ == "__main__":
     ap.add_argument("--merges", type=int, default=192); ap.add_argument("--epochs", type=int, default=50)
     ap.add_argument("--lr", type=float, default=0.003); ap.add_argument("--batch", type=int, default=8)
     ap.add_argument("--selection-only", action="store_true", help="select hyperparameters with VALIDATION only; do not evaluate TEST")
+    ap.add_argument("--sampling-start", type=float, default=0.25, help="fraction of epochs before scheduled sampling ramps")
+    ap.add_argument("--sampling-max", type=float, default=0.15, help="maximum scheduled-sampling replacement probability")
     ap.add_argument("--check", action="store_true")
     a = ap.parse_args()
     if a.check:
         w, diff = tf_check(); print(f"gradiente TF (pior erro relativo): {w:.2e} | |perda TF - média das perdas por token|: {diff:.2e}"); sys.exit()
-    run_tf(a.corpus, a.d, a.f, a.layers, a.merges, a.epochs, a.lr, a.batch, selection_only=a.selection_only)
+    run_tf(a.corpus, a.d, a.f, a.layers, a.merges, a.epochs, a.lr, a.batch, selection_only=a.selection_only, sampling_start=a.sampling_start, sampling_max=a.sampling_max)
