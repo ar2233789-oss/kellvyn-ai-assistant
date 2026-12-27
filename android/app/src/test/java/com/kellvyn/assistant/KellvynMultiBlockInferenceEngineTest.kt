@@ -236,11 +236,11 @@ class KellvynMultiBlockInferenceEngineTest {
             "TOOL name=vector_render_artwork risk=ARTIFACT_CREATE args=design_json,task_id",
             "DECISION:"
         ).joinToString("\n")
-        val tokenizer = KellvynBpeTokenizer.train(listOf(samplePrompt), maxMerges = 48)
+        val tokenizer = KellvynBpeTokenizer.train(listOf(samplePrompt), maxMerges = 512)
         val model = KellvynMultiBlockTransformer.create(
             KellvynMultiBlockTransformer.Config(
                 vocabularySize = tokenizer.vocabularySize,
-                contextLength = 1_024,
+                contextLength = 2_048,
                 embeddingSize = 8,
                 headCount = 1,
                 feedForwardSize = 12,
@@ -274,11 +274,11 @@ class KellvynMultiBlockInferenceEngineTest {
 
     @Test
     fun vectorArtworkRequestsReceiveTheDetailedStudioRenderContract() {
-        val tokenizer = KellvynBpeTokenizer.train(listOf("Crie uma imagem vetorial PNG"), maxMerges = 0)
+        val tokenizer = KellvynBpeTokenizer.train(listOf("Crie uma imagem vetorial PNG", "KELLVYN_PROTOCOL_CONTEXT/1", "POLICY: núcleo único sem delegação; CALL_TOOL consulta READ_ONLY ou cria artefatos pelo renderizador ARTIFACT_CREATE.", "STUDIO: O LABORATÓRIO INVISÍVEL É O ESTÚDIO INTERNO DO KN-004.", "TOOL_GUIDE name=vector_render_artwork: Gere design_json JSON com width e height, background e shapes para exportar SVG editável e PNG."), maxMerges = 512)
         val model = KellvynMultiBlockTransformer.create(
             KellvynMultiBlockTransformer.Config(
                 vocabularySize = tokenizer.vocabularySize,
-                contextLength = 4_096,
+                contextLength = 2_048,
                 embeddingSize = 8,
                 headCount = 1,
                 feedForwardSize = 12,
