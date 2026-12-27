@@ -29,7 +29,7 @@ class KellvynProtocolCorpusContractTest {
             )
         }
         val report = selection.report
-        assertEquals("Leitor recusou registros: " + report, 770L, report.validRecords)
+        assertEquals("Leitor recusou registros: " + report, 800L, report.validRecords)
         assertEquals(0L, report.malformedRecords)
         assertEquals(0L, report.sensitiveRecords)
         assertFalse(report.needsManualReview)
@@ -37,8 +37,14 @@ class KellvynProtocolCorpusContractTest {
         assertTrue(report.selectedValidation >= 20)
         assertTrue(report.selectedTest >= 20)
 
-        val registry = KellvynToolRegistry(readOnlyTools())
-        val risks = registry.names().associateWith { KellvynStepRisk.READ_ONLY }
+        val registry = KellvynToolRegistry(protocolTools())
+        val risks = registry.descriptions().associate { spec ->
+    spec.name to if (spec.risk == KellvynToolRisk.READ_ONLY) {
+        KellvynStepRisk.READ_ONLY
+    } else {
+        KellvynStepRisk.DESTRUCTIVE
+    }
+}
         val planner = KellvynTaskPlanner()
         // report.validRecords covers the complete JSONL (770 rows); selection.examples
         // is intentionally smaller because the reader applies the training/resource budget.
@@ -62,7 +68,12 @@ class KellvynProtocolCorpusContractTest {
                     assertTrue("Ferramenta fora da allowlist: " + decision.name, tool != null)
                     selectedCallTools += decision.name
                     assertEquals(null, registry.validate(requireNotNull(tool), decision.arguments))
-                    assertEquals(KellvynToolRisk.READ_ONLY, requireNotNull(tool).spec.risk)
+                    val expectedRisk = if (decision.name == "vector_render_artwork") {
+                        KellvynToolRisk.ARTIFACT_CREATE
+                    } else {
+                        KellvynToolRisk.READ_ONLY
+                    }
+                    assertEquals(expectedRisk, requireNotNull(tool).spec.risk)
                 }
                 is KellvynModelDecision.Plan -> {
                     counts["PLAN"] = counts.getValue("PLAN") + 1
@@ -77,13 +88,13 @@ class KellvynProtocolCorpusContractTest {
         assertTrue("A amostra selecionada precisa conter CALL_TOOL.", counts.getValue("CALL_TOOL") >= 8)
         assertTrue("A amostra selecionada precisa conter PLAN.", counts.getValue("PLAN") >= 8)
         assertEquals(
-            "A amostra selecionada precisa cobrir as 14 ferramentas.",
+            "A amostra selecionada precisa cobrir as 15 ferramentas.",
             registry.names().toSet(),
             selectedCallTools
         )
     }
 
-    private fun readOnlyTools(): List<KellvynAgentTool> {
+    private fun protocolTools(): List<KellvynAgentTool> {
         val project = KellvynToolArgumentSchema(
             "project_id", KellvynToolArgumentType.TEXT, maxLength = 61,
             pattern = "^[a-z0-9][a-z0-9-]{0,60}$"
@@ -189,6 +200,24 @@ class KellvynProtocolCorpusContractTest {
             KellvynToolSpec(
                 name = "studio_capability_inventory", description = "Lista capacidades registradas.",
                 risk = KellvynToolRisk.READ_ONLY
+            ),
+            KellvynToolSpec(
+                name = "vector_render_artwork", description = "Renderiza SVG e PNG vetorial offline.",
+                requiredArguments = setOf("task_id", "design_json"),
+                argumentSchemas = listOf(
+                    KellvynToolArgumentSchema(
+                        "task_id", KellvynToolArgumentType.TEXT, maxLength = 96,
+                        pattern = "^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$"
+                    ),
+                    KellvynToolArgumentSchema(
+                        "design_json", KellvynToolArgumentType.TEXT, maxLength = 4_000
+                    )
+                ),
+                risk = KellvynToolRisk.ARTIFACT_CREATE,
+                capabilities = setOf(
+                    KellvynStudioCapability.VECTOR_GRAPHICS,
+                    KellvynStudioCapability.ARTIFACT_STORAGE
+                )
             )
         )
         return specs.map { item ->
