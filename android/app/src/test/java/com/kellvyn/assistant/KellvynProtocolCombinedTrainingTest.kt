@@ -52,32 +52,32 @@ class KellvynProtocolCombinedTrainingTest {
                 maxExamples = 3_000,
                 maxRetainedUtf8Bytes = 6_000_000L,
                 minimumTrainExamples = 1_800,
-                minimumValidationExamples = 317,
-                minimumTestExamples = 634
+                minimumValidationExamples = 320,
+                minimumTestExamples = 640
             )
         }
-        assertEquals(3_170L, selection.report.validRecords)
+        assertEquals(3_200L, selection.report.validRecords)
         assertEquals(0L, selection.report.malformedRecords)
         assertEquals(0L, selection.report.sensitiveRecords)
         assertTrue("A seleção conjunta não cabe nos limites: ${selection.report.reasons}",
             selection.report.readyForTraining)
         assertEquals(1_800, selection.report.selectedTrain)
-        assertEquals(317, selection.report.selectedValidation)
-        assertEquals(634, selection.report.selectedTest)
+        assertEquals(320, selection.report.selectedValidation)
+        assertEquals(640, selection.report.selectedTest)
 
         val train = selection.examples.filter { it.split == KellvynTrainingSplit.TRAIN }
         val validation = selection.examples.filter { it.split == KellvynTrainingSplit.VALIDATION }
         val test = selection.examples.filter { it.split == KellvynTrainingSplit.TEST }
         assertEquals(1_800, train.size)
-        assertEquals(317, validation.size)
-        assertEquals(634, test.size)
+        assertEquals(320, validation.size)
+        assertEquals(640, test.size)
 
         val protocolTrain = train.count { it.id.startsWith("kn004v4_protocol_") }
         val protocolValidation = validation.count { it.id.startsWith("kn004v4_protocol_") }
         val protocolTest = test.filter { it.id.startsWith("kn004v4_protocol_") }
         assertTrue("Exemplos de protocolo insuficientes no TRAIN: $protocolTrain", protocolTrain >= 300)
-        assertEquals(77, protocolValidation)
-        assertEquals(154, protocolTest.size)
+        assertEquals(80, protocolValidation)
+        assertEquals(160, protocolTest.size)
 
         val trained = KellvynMultiBlockTrainingPipeline.train(
             examples = selection.examples,
@@ -284,19 +284,43 @@ class KellvynProtocolCombinedTrainingTest {
             protocolTool("artifact_store_status", emptySet()),
             protocolTool("artifact_list_task", setOf("task_id")),
             protocolTool("artifact_verify", setOf("artifact_id")),
-            protocolTool("studio_capability_inventory", emptySet())
+            protocolTool("studio_capability_inventory", emptySet()),
+            protocolTool(
+                name = "vector_render_artwork",
+                requiredArguments = setOf("task_id", "design_json"),
+                risk = KellvynToolRisk.ARTIFACT_CREATE,
+                capabilities = setOf(
+                    KellvynStudioCapability.VECTOR_GRAPHICS,
+                    KellvynStudioCapability.ARTIFACT_STORAGE,
+                    KellvynStudioCapability.DOWNLOAD_EXPORT
+                ),
+                argumentSchemas = listOf(
+                    KellvynToolArgumentSchema(
+                        "task_id", KellvynToolArgumentType.TEXT, maxLength = 96,
+                        pattern = "^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$"
+                    ),
+                    KellvynToolArgumentSchema(
+                        "design_json", KellvynToolArgumentType.TEXT, maxLength = 4_000
+                    )
+                )
+            )
         )
     )
 
     private fun protocolTool(
         name: String,
-        requiredArguments: Set<String>
+        requiredArguments: Set<String>,
+        risk: KellvynToolRisk = KellvynToolRisk.READ_ONLY,
+        capabilities: Set<KellvynStudioCapability> = emptySet(),
+        argumentSchemas: List<KellvynToolArgumentSchema> = emptyList()
     ) = object : KellvynAgentTool {
         override val spec = KellvynToolSpec(
             name = name,
-            description = "Ferramenta somente leitura do diagnóstico: $name",
+            description = "Ferramenta protocolada inerte do diagnóstico: $name",
             requiredArguments = requiredArguments,
-            risk = KellvynToolRisk.READ_ONLY
+            risk = risk,
+            capabilities = capabilities,
+            argumentSchemas = argumentSchemas
         )
 
         override suspend fun execute(arguments: Map<String, String>) =
