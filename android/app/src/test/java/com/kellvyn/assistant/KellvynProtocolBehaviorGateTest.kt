@@ -227,7 +227,8 @@ class KellvynProtocolBehaviorGateTest {
                 risk = KellvynToolRisk.ARTIFACT_CREATE,
                 capabilities = setOf(
                     KellvynStudioCapability.VECTOR_GRAPHICS,
-                    KellvynStudioCapability.ARTIFACT_STORAGE
+                    KellvynStudioCapability.ARTIFACT_STORAGE,
+                    KellvynStudioCapability.DOWNLOAD_EXPORT
                 ),
                 argumentSchemas = listOf(
                     KellvynToolArgumentSchema(
