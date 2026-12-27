@@ -422,9 +422,21 @@ jobs:
               com.kellvyn.assistant.KellvynLocalAndroidCompilerInstrumentedTest \
               com.kellvyn.assistant.KellvynAgentToolAvailabilityInstrumentedTest; do
               echo "Running Android instrumented contract: $TEST_CLASS"
-              gradle :app:connectedDebugAndroidTest \
+              if gradle :app:connectedDebugAndroidTest \
                 -Pandroid.testInstrumentationRunnerArguments.class="$TEST_CLASS" \
-                --no-daemon --stacktrace
+                --no-daemon --stacktrace; then
+                :
+              else
+                TEST_EXIT=$?
+                if [ "$TEST_CLASS" = "com.kellvyn.assistant.KellvynLocalAndroidCompilerInstrumentedTest" ]; then
+                  adb shell run-as com.kellvyn.assistant cat files/kn004-compiler-smoke-diagnostic.txt \
+                    > ../out/kn004-local-compiler-diagnostic.txt 2>/dev/null || true
+                  echo "===== FULL ON-DEVICE ECJ COMPILER DIAGNOSTIC ====="
+                  cat ../out/kn004-local-compiler-diagnostic.txt 2>/dev/null || true
+                  echo "===== END ECJ COMPILER DIAGNOSTIC ====="
+                fi
+                exit "$TEST_EXIT"
+              fi
             done
           )
           VECTOR_PNG="$(adb shell "ls -t /sdcard/Download/Kellvyn/Kellvyn-Art-*.png 2>/dev/null | head -n1" | tr -d '\r')"
