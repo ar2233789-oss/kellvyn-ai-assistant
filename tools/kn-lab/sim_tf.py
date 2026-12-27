@@ -98,6 +98,9 @@ def tf_check():
     assert scheduled_sampling_probability(0, 40) == 0.0
     assert scheduled_sampling_probability(9, 40) == 0.0
     assert scheduled_sampling_probability(39, 40) == np.float32(0.15)
+    assert scheduled_sampling_probability(0, 40, 0.10, 0.30) == 0.0
+    assert scheduled_sampling_probability(39, 40, 0.10, 0.30) == np.float32(0.30)
+    assert scheduled_sampling_probability(39, 40, 0.15, 0.50) == np.float32(0.50)
     kotlin_initialization_check()
     shuffled = list(range(10))
     JavaRandom(11).shuffle(shuffled)
