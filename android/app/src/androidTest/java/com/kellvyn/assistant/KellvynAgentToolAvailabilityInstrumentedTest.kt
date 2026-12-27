@@ -44,6 +44,59 @@ class KellvynAgentToolAvailabilityInstrumentedTest {
     }
 
     @Test
+    fun centralBrainCanDispatchVisualCallAndReceiveTheVerifiedArtifactResult() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val runtime = KellvynRuntime(context)
+        try {
+            val registry = runtime.createProjectWorkspaceToolRegistry()
+            val design = """{"width":256,"height":256,"background":"#07130F","shapes":[{"type":"circle","cx":128,"cy":128,"radius":72,"fill":"#20CD8F"},{"type":"text","x":104,"y":146,"text":"KN","font_size":32,"fill":"#07130F"}]}"""
+            var inferenceCalls = 0
+            var observedArtifact = false
+            val inference = object : KellvynInferenceEngine {
+                override suspend fun next(
+                    history: List<KellvynAgentMessage>,
+                    availableTools: List<KellvynToolSpec>
+                ): KellvynModelDecision {
+                    inferenceCalls++
+                    if (inferenceCalls == 1) {
+                        assertTrue(
+                            "O pedido visual precisa expor o renderizador ao cérebro central.",
+                            availableTools.any { it.name == "vector_render_artwork" }
+                        )
+                        return KellvynModelDecision.CallTool(
+                            "vector_render_artwork",
+                            mapOf("task_id" to "central-vector-smoke", "design_json" to design)
+                        )
+                    }
+                    val result = history.lastOrNull {
+                        it.role == KellvynMessageRole.TOOL && it.source == "tool:vector_render_artwork"
+                    }
+                    observedArtifact = result?.content?.contains("png_download=Downloads/Kellvyn/") == true &&
+                        result.content.contains("svg_download=Downloads/Kellvyn/")
+                    return KellvynModelDecision.Final("Arte vetorial criada e recebida do Laboratório Invisível.")
+                }
+            }
+            val engine = KellvynCentralExecutionEngine(
+                inference = inference,
+                tools = registry,
+                authorization = KellvynProjectWorkspaceTools.authorization(KellvynProjectWriteApprovalGate())
+            )
+            val result = engine.run("Crie um logotipo PNG de alta definição para meu aplicativo.")
+            assertTrue("A execução central não concluiu: $result", result is KellvynAgentResult.Completed)
+            val completed = result as KellvynAgentResult.Completed
+            assertEquals(1, completed.toolCalls)
+            assertEquals(2, inferenceCalls)
+            assertTrue("O cérebro não recebeu o resultado verificável do renderizador.", observedArtifact)
+            assertEquals(
+                "Arte vetorial criada e recebida do Laboratório Invisível.",
+                completed.answer
+            )
+        } finally {
+            runtime.close()
+        }
+    }
+
+    @Test
     fun eachSpecialistReceivesOnlyTheReadOnlyToolsBackedByRegisteredModules() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val runtime = KellvynRuntime(context)
