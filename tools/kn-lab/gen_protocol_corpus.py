@@ -286,7 +286,10 @@ def main() -> None:
     encoded = payload.encode("utf-8")
     destination.write_bytes(encoded)
     counts = {kind: sum(row["id"].startswith("kn004v4_protocol_" + kind + "_") for row in rows) for kind in ("final", "call", "plan")}
-    print(f"{len(rows)} exemplos, {len(cases)} intenções, {counts}, {len(encoded)} bytes, sha256={hashlib.sha256(encoded).hexdigest()} -> {destination}")
+    if len(rows) % 10 != 0:
+        raise RuntimeError("O corpus protocolar precisa manter dez variantes por intenção.")
+    intent_count = len(rows) // 10
+    print(f"{len(rows)} exemplos, {intent_count} intenções, {counts}, {len(encoded)} bytes, sha256={hashlib.sha256(encoded).hexdigest()} -> {destination}")
 
 if __name__ == "__main__":
     main()
