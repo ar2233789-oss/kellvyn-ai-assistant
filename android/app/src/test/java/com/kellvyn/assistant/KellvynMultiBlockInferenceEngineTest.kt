@@ -68,6 +68,26 @@ class KellvynMultiBlockInferenceEngineTest {
         )
     }
 
+    @Test
+    fun boundedVectorArtifactToolCallPassesDecoderAllowlist() {
+        val design = """{"width":128,"height":128,"background":"#07130F","shapes":[{"type":"circle","cx":64,"cy":64,"radius":32,"fill":"#20CD8F"}]}"""
+        val wire = listOf(
+            "KELLVYN/1",
+            "CALL_TOOL",
+            "NAME\t${KellvynDecisionProtocol.encodeText("vector_render_artwork")}",
+            "ARG\t${KellvynDecisionProtocol.encodeText("task_id")}\t${KellvynDecisionProtocol.encodeText("kn-art-test")}",
+            "ARG\t${KellvynDecisionProtocol.encodeText("design_json")}\t${KellvynDecisionProtocol.encodeText(design)}",
+            "END"
+        ).joinToString("\n")
+        assertEquals(
+            KellvynModelDecision.CallTool(
+                "vector_render_artwork",
+                mapOf("task_id" to "kn-art-test", "design_json" to design)
+            ),
+            KellvynMultiBlockDecisionDecoder.decode(wire)
+        )
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun unknownToolRemainsBlocked() {
         val wire = listOf(
