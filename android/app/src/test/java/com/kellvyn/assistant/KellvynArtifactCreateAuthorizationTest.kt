@@ -49,7 +49,8 @@ class KellvynArtifactCreateAuthorizationTest {
             risk = KellvynToolRisk.ARTIFACT_CREATE,
             capabilities = setOf(
                 KellvynStudioCapability.VECTOR_GRAPHICS,
-                KellvynStudioCapability.ARTIFACT_STORAGE
+                KellvynStudioCapability.ARTIFACT_STORAGE,
+                KellvynStudioCapability.DOWNLOAD_EXPORT
             )
         )
         assertTrue(
@@ -60,6 +61,11 @@ class KellvynArtifactCreateAuthorizationTest {
             )
         )
         assertFalse(auth.authorize(validSpec, mapOf("artifact_id" to "a".repeat(64)), "Redimensionar"))
+        val unrelatedPublicExporter = validSpec.copy(
+            name = "unrelated_exporter",
+            capabilities = validSpec.capabilities + KellvynStudioCapability.DOWNLOAD_EXPORT
+        )
+        assertFalse(auth.authorize(unrelatedPublicExporter, validArguments, "Exportar"))
     }
 
     @Test
