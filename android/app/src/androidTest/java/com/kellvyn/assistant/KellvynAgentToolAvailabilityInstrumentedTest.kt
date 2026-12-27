@@ -52,8 +52,12 @@ class KellvynAgentToolAvailabilityInstrumentedTest {
             val registeredSpecs = registry.descriptions()
             val protocolSpecs = registry.descriptionsForKn004Protocol()
             assertEquals(15, protocolSpecs.size)
+            assertEquals(14, protocolSpecs.count { it.risk == KellvynToolRisk.READ_ONLY })
+            assertEquals(15, protocolSpecs.size)
             assertEquals("vector_render_artwork", protocolSpecs.last().name)
             assertEquals(KellvynToolRisk.ARTIFACT_CREATE, protocolSpecs.last().risk)
+            assertTrue(protocolSpecs.none { it.name.contains("specialist", ignoreCase = true) })
+            assertTrue(protocolSpecs.none { it.name.contains("delegate", ignoreCase = true) })
             assertTrue(KellvynStudioCapability.DOWNLOAD_EXPORT in protocolSpecs.last().capabilities)
             assertTrue(protocolSpecs.none { KellvynStudioCapability.IMAGE_GENERATION in it.capabilities })
 
