@@ -1457,6 +1457,7 @@ internal class KellvynToolRegistry(tools: List<KellvynAgentTool>) {
                 require(
                     KellvynStudioCapability.VECTOR_GRAPHICS in spec.capabilities &&
                         KellvynStudioCapability.ARTIFACT_STORAGE in spec.capabilities &&
+                        KellvynStudioCapability.DOWNLOAD_EXPORT in spec.capabilities &&
                         spec.requiredArguments == setOf("task_id", "design_json") &&
                         spec.optionalArguments.isEmpty()
                 ) {
