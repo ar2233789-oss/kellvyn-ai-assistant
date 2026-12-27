@@ -61,6 +61,22 @@ class KellvynAgentToolAvailabilityInstrumentedTest {
             assertTrue(KellvynStudioCapability.DOWNLOAD_EXPORT in protocolSpecs.last().capabilities)
             assertTrue(protocolSpecs.none { KellvynStudioCapability.IMAGE_GENERATION in it.capabilities })
 
+            val visualRequestTools = registry.descriptionsForPrompt(
+                history = listOf(
+                    KellvynAgentMessage(
+                        role = KellvynMessageRole.USER,
+                        trust = KellvynTrustLevel.USER_PROVIDED,
+                        source = "user",
+                        content = "Crie um logotipo PNG de alta definição para meu aplicativo."
+                    )
+                ),
+                maxTools = 6
+            )
+            assertTrue(
+                "O cérebro não recebeu o renderizador quando o usuário pediu um logotipo PNG.",
+                visualRequestTools.any { it.name == "vector_render_artwork" }
+            )
+
             val artifactToolNames = registeredSpecs
                 .filter { KellvynStudioCapability.ARTIFACT_STORAGE in it.capabilities }
                 .map { it.name }
