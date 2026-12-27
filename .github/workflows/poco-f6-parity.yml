@@ -411,8 +411,7 @@ jobs:
           test -s "$ANDROID_HOME/platforms/android-35/android.jar"
           adb push "$ANDROID_HOME/platforms/android-35/android.jar" /data/local/tmp/kn004-android-35.jar >/dev/null
           adb shell chmod 644 /data/local/tmp/kn004-android-35.jar
-          adb shell run-as com.kellvyn.assistant mkdir -p files/kellvyn_toolchain/android-35
-          adb shell run-as com.kellvyn.assistant cp /data/local/tmp/kn004-android-35.jar files/kellvyn_toolchain/android-35/android.jar
+          # The instrumented test copies this world-readable CI fixture into context.filesDir.
           # Exercise both the Full HD vector studio and the on-device Java -> DEX -> signed APK builder.
           # The second test proves the license gate first, then uses an isolated CI-only accepted fixture.
           (
