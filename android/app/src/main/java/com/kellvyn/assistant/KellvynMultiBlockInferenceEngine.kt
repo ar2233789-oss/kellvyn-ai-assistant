@@ -321,10 +321,11 @@ internal class KellvynMultiBlockInferenceEngine(
 
 /**
  * Strict KELLVYN/1 decoder. Free-form output and DELEGATE are rejected.
- * Tool calls and plans are limited to the fixed READ_ONLY allowlist before kernel execution.
+ * CALL_TOOL admits the fixed READ_ONLY inventory plus one bounded vector-artifact creator.
+ * PLAN remains strictly READ_ONLY and can never schedule artifact creation.
  */
 internal object KellvynMultiBlockDecisionDecoder {
-    private val allowedTools = setOf(
+    private val allowedReadOnlyTools = setOf(
         "code_find_symbols",
         "code_find_references",
         "code_file_outline",
@@ -340,6 +341,7 @@ internal object KellvynMultiBlockDecisionDecoder {
         "artifact_verify",
         "studio_capability_inventory"
     )
+    private val allowedCallTools = allowedReadOnlyTools + "vector_render_artwork"
 
     fun decode(output: String): KellvynModelDecision {
         val normalized = output.trim()
@@ -355,12 +357,12 @@ internal object KellvynMultiBlockDecisionDecoder {
         }
         when (decision) {
             is KellvynModelDecision.Final -> Unit
-            is KellvynModelDecision.CallTool -> require(decision.name in allowedTools) {
+            is KellvynModelDecision.CallTool -> require(decision.name in allowedCallTools) {
                 "A chamada neural solicitou ferramenta fora da allowlist READ_ONLY."
             }
             is KellvynModelDecision.Plan -> require(decision.plan.steps.all { step ->
                 step.risk == KellvynStepRisk.READ_ONLY &&
-                    step.requiredTools.all { it in allowedTools }
+                    step.requiredTools.all { it in allowedReadOnlyTools }
             }) {
                 "O plano neural contém ferramenta ou risco fora da allowlist READ_ONLY."
             }
