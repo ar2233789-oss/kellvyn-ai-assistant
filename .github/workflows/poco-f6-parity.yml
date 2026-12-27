@@ -438,6 +438,13 @@ jobs:
           sleep 3
           adb shell uiautomator dump /sdcard/kn004-compiler-window.xml >/dev/null
           adb shell cat /sdcard/kn004-compiler-window.xml | grep -q "KN-004 APK instalado com sucesso"
+          adb pull /sdcard/kn004-compiler-window.xml out/kn004-compiler-window.xml >/dev/null
+          APP_BUTTON="$(python3 -c 'import sys,xml.etree.ElementTree as E; r=E.parse(sys.argv[1]).getroot(); n=next(n for n in r.iter("node") if n.attrib.get("text")=="Testar aplicativo" and n.attrib.get("clickable")=="true"); b=list(map(int,n.attrib["bounds"].replace("][",",").strip("[]").split(","))); print((b[0]+b[2])//2,(b[1]+b[3])//2)' out/kn004-compiler-window.xml)"
+          read -r APP_BUTTON_X APP_BUTTON_Y <<< "$APP_BUTTON"
+          adb shell input tap "$APP_BUTTON_X" "$APP_BUTTON_Y"
+          sleep 1
+          adb shell uiautomator dump /sdcard/kn004-compiler-window-after-tap.xml >/dev/null
+          adb shell cat /sdcard/kn004-compiler-window-after-tap.xml | grep -q "KN-004 APK funcional"
           adb pull "$VECTOR_PNG" out/vector-rendered-fullhd.png >/dev/null
           adb pull "$VECTOR_SVG" out/vector-rendered-editable.svg >/dev/null
           python3 - <<'PY'
