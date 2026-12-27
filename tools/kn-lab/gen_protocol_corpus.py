@@ -225,7 +225,7 @@ def build() -> list[dict[str, str]]:
     cases.extend(("call_" + ident, request, available, call_wire(tool, args)) for ident, request, tool, args in CALL)
     cases.extend(("plan_" + ident, goal, available, plan_wire(ident, goal, one, two, q1, q2)) for ident, goal, one, two, q1, q2 in PLAN)
     if len(cases) != 80:
-        raise RuntimeError("O corpus precisa ter exatamente 77 intenções.")
+        raise RuntimeError("O corpus precisa ter exatamente 80 intenções.")
     rows, seen = [], set()
     call_arguments = {ident: args for ident, _, _, args in CALL}
     for intent, request, tool_names, completion in cases:
@@ -270,7 +270,7 @@ def build() -> list[dict[str, str]]:
                 "completion": completion,
                 "permission": "OWNER_CREATED",
                 "licenseId": "owner-created",
-                "sourceReference": "tools/kn-lab/gen_protocol_corpus.py v9",
+                "sourceReference": "tools/kn-lab/gen_protocol_corpus.py v10",
                 "rightsEvidence": RIGHTS,
             })
             chosen += 1
