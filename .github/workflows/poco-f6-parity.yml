@@ -417,9 +417,16 @@ jobs:
           # The second test proves the license gate first, then uses an isolated CI-only accepted fixture.
           (
             cd android
-            gradle :app:connectedDebugAndroidTest \
-              -Pandroid.testInstrumentationRunnerArguments.class="com.kellvyn.assistant.KellvynVectorStudioInstrumentedTest,com.kellvyn.assistant.KellvynLocalAndroidCompilerInstrumentedTest,com.kellvyn.assistant.KellvynAgentToolAvailabilityInstrumentedTest" \
-              --no-daemon --stacktrace
+            # AndroidJUnitRunner accepts one class selector per invocation, not a comma-separated list.
+            for TEST_CLASS in \
+              com.kellvyn.assistant.KellvynVectorStudioInstrumentedTest \
+              com.kellvyn.assistant.KellvynLocalAndroidCompilerInstrumentedTest \
+              com.kellvyn.assistant.KellvynAgentToolAvailabilityInstrumentedTest; do
+              echo "Running Android instrumented contract: $TEST_CLASS"
+              gradle :app:connectedDebugAndroidTest \
+                -Pandroid.testInstrumentationRunnerArguments.class="$TEST_CLASS" \
+                --no-daemon --stacktrace
+            done
           )
           VECTOR_PNG="$(adb shell "ls -t /sdcard/Download/Kellvyn/Kellvyn-Art-*.png 2>/dev/null | head -n1" | tr -d '\r')"
           VECTOR_SVG="$(adb shell "ls -t /sdcard/Download/Kellvyn/Kellvyn-Art-*.svg 2>/dev/null | head -n1" | tr -d '\r')"
