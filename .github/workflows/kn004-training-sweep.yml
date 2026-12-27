@@ -51,6 +51,42 @@ jobs:
             epochs: 40
             lr: 0.0015
             batch: 8
+          - name: scheduled-sampling-30
+            d: 64
+            f: 128
+            layers: 4
+            epochs: 40
+            lr: 0.003
+            batch: 8
+            sampling_start: 0.10
+            sampling_max: 0.30
+          - name: scheduled-sampling-45
+            d: 64
+            f: 128
+            layers: 4
+            epochs: 40
+            lr: 0.003
+            batch: 8
+            sampling_start: 0.10
+            sampling_max: 0.45
+          - name: scheduled-sampling-35-early
+            d: 64
+            f: 128
+            layers: 4
+            epochs: 40
+            lr: 0.003
+            batch: 8
+            sampling_start: 0.0
+            sampling_max: 0.35
+          - name: scheduled-sampling-50
+            d: 64
+            f: 128
+            layers: 4
+            epochs: 40
+            lr: 0.003
+            batch: 8
+            sampling_start: 0.15
+            sampling_max: 0.50
     steps:
       - uses: actions/checkout@v4
 
@@ -76,6 +112,8 @@ jobs:
             --lr "${{ matrix.lr }}" \
             --batch "${{ matrix.batch }}" \
             --merges 192 \
+            --sampling-start "${{ matrix.sampling_start || 0.25 }}" \
+            --sampling-max "${{ matrix.sampling_max || 0.15 }}" \
             --selection-only | tee "kn004-${{ matrix.name }}.log"
 
       - name: Publish exploratory metrics
