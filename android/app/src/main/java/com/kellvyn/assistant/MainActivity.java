@@ -462,12 +462,7 @@ public class MainActivity extends Activity {
                     int savedFiles = saveGeneratedProjectFiles(displayText, text);
                     if (savedFiles > 0) {
                         finalAnswer += "\n\nArquivos do projeto salvos no Editor: " + savedFiles +
-                                " arquivo(s). Abra Editor → Arquivos salvos para revisar.";
-                        if (!finalAnswer.contains("APK Android nativo compilado localmente") &&
-                                !finalAnswer.contains("A compilação local falhou") &&
-                                !finalAnswer.contains("Não compilei o APK")) {
-                            finalAnswer += " Nenhum APK foi compilado nesta execução.";
-                        }
+                                " arquivo(s). Abra Editor → Arquivos salvos para revisar. Nenhum APK foi compilado nesta execução.";
                     }
                     if (activeReplyBubble != null) activeReplyBubble.setText(finalAnswer);
                     transcript.add("S|" + finalAnswer);
