@@ -178,7 +178,12 @@ def make_prompt(
             "TOOL name=" + name + " risk=" + ("ARTIFACT_CREATE" if name in ARTIFACT_CREATE_TOOLS else "READ_ONLY") + " args=" +
             (",".join(sorted(args)) if args else "none")
         )
-        if name == "vector_render_artwork":
+        visual_terms = (
+            "imagem", "image", "arte", "artwork", "ilustra", "logo", "logotipo",
+            "desenho", "poster", "pôster", "banner", "icone", "ícone", "capa",
+            "vetorial", "vector", "svg", "png", "render"
+        )
+        if name == "vector_render_artwork" and any(term in question.casefold() for term in visual_terms):
             lines.append("TOOL_GUIDE name=vector_render_artwork: Gere design_json JSON com width e height entre 16 e 2048 (máximo 4.194.304 pixels), background em #RRGGBB ou #AARRGGBB e shapes com 1 a 64 formas. Tipos: rect usa x,y,width,height e radius opcional; circle usa cx,cy,radius; line usa x1,y1,x2,y2,stroke; polygon usa points como pares [x,y]; text usa x,y,text,font_size. Formas aceitam fill/stroke/stroke_width conforme o tipo. Mantenha design_json abaixo de 2200 caracteres. Resultado: SVG vetorial editável + PNG, publicados em Downloads/Kellvyn. Este motor é renderização vetorial determinística, não difusão/fotorrealismo.")
     if not tool_names:
         lines.append("none")
