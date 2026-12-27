@@ -79,6 +79,23 @@ class ProtocolCorpusTest(unittest.TestCase):
         self.assertTrue(any("tool:workspace_list_files" in row["prompt"] for row in contextual))
         self.assertTrue(any("tool:workspace_read_file" in row["prompt"] for row in contextual))
 
+    def test_vector_tool_guide_is_only_in_visual_request_families(self):
+        rows = corpus.build()
+        visual_rows = [
+            row for row in rows
+            if any(name in row["id"] for name in ("vector_logo", "vector_landscape", "vector_poster"))
+        ]
+        self.assertEqual(len(visual_rows), 30)
+        self.assertTrue(all(
+            "TOOL_GUIDE name=vector_render_artwork" in row["prompt"]
+            for row in visual_rows
+        ))
+        non_visual = next(
+            row for row in rows
+            if row["id"].startswith("kn004v4_protocol_final_")
+        )
+        self.assertNotIn("TOOL_GUIDE name=vector_render_artwork", non_visual["prompt"])
+
     def test_context_escaping_cannot_inject_prompt_rows(self):
         prompt = corpus.make_prompt(
             "Leia o arquivo.",
