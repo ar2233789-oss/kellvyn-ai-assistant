@@ -134,7 +134,7 @@ internal object KellvynJsonlCorpusReader {
     ): Selection {
         require(maxExamples in 3..3_000)
         require(maxExamples >= minimumTrainExamples + minimumValidationExamples + minimumTestExamples)
-        require(maxRetainedUtf8Bytes in 1L..6_000_000L)
+        require(maxRetainedUtf8Bytes in 1L..10_000_000L)
         require(maxSourceUtf8Bytes in 1L..(2L * 1024L * 1024L * 1024L))
         require(maxLines > 0L)
         require(minimumTrainExamples > 0 && minimumValidationExamples > 0 && minimumTestExamples > 0)
@@ -782,7 +782,7 @@ internal object KellvynJsonlCorpusReader {
     private const val MAX_EXAMPLE_BYTES = 65_536
     private const val BASE_VOCABULARY_SIZE = 256
     private const val MAX_STEPS_PER_EXAMPLE = 50_000L
-    private const val MAX_TOKENIZER_TRAINING_WORK = 160_000_000L
+    private const val MAX_TOKENIZER_TRAINING_WORK = 256_000_000L
     private val REQUIRED_FIELDS = setOf(
         "id", "prompt", "completion", "permission",
         "licenseId", "sourceReference", "rightsEvidence"
