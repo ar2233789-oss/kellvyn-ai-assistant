@@ -26,6 +26,7 @@ import com.kellvyn.assistant.neural.KellvynNeuralBehaviorBenchmark
 import com.kellvyn.assistant.neural.KellvynMultiBlockTransformer
 import com.kellvyn.assistant.neural.KellvynRestoredMultiBlockBundle
 import com.kellvyn.assistant.workspace.ProjectWorkspaceStore
+import com.kellvyn.assistant.workspace.LocalProjectBuilder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
@@ -69,6 +70,7 @@ internal class KellvynRuntime(context: Context) {
     private val localMemory = KellvynMemory(memoryRepository)
     private val conversationContext = KellvynConversationContext()
     private val projectWorkspace = ProjectWorkspaceStore(appContext)
+    private val localProjectBuilder = LocalProjectBuilder(appContext)
     private val projectWriteApprovalGate = KellvynProjectWriteApprovalGate()
     private val projectContextRetriever = KellvynProjectContextRetriever(projectWorkspace)
     private val resourceRuntime = KellvynResourceRuntime.get(appContext)
@@ -1529,6 +1531,21 @@ internal class KellvynRuntime(context: Context) {
         }
         activeReplyJob = chatScope.launch {
             try {
+                // A license reply resumes the exact pending APK build without requiring a
+                // second model inference or bypassing the owner's explicit SDK acceptance.
+                val resumedBuild = localProjectBuilder.handleSdkLicenseAcceptance(
+                    prompt = prompt,
+                    onBeforeBuild = {
+                        listener.onStatus("KN-004: iniciando a compilação Android local...")
+                    },
+                    onProgress = { status -> listener.onStatus(status) }
+                )
+                if (resumedBuild != null) {
+                    conversationContext.appendTurn(prompt, resumedBuild)
+                    listener.onComplete(resumedBuild, "KN-004 • compilador Android local")
+                    return@launch
+                }
+
                 if (centralKernel == null) {
                     listener.onStatus("Preparando o cérebro local KN-004...")
                     initializeCentralKernel()
@@ -1544,7 +1561,9 @@ internal class KellvynRuntime(context: Context) {
                     return@launch
                 }
                 listener.onStatus("KN-004: gerando uma resposta local...")
-                var effectivePrompt = prompt
+                // For explicit Android/APK requests, include the real compiler contract
+                // in the central brain's prompt before asking it to generate source files.
+                var effectivePrompt = localProjectBuilder.addCompilerContract(prompt)
                 if (attachmentUri != null) {
                     val taskId = "chat-${System.currentTimeMillis()}"
                     val artifact = withContext(Dispatchers.IO) {
@@ -1564,8 +1583,21 @@ internal class KellvynRuntime(context: Context) {
                     kernel.process(effectivePrompt, previousTurns)
                 }) {
                     is KellvynAgentResult.Completed -> {
-                        conversationContext.appendTurn(effectivePrompt, result.answer)
-                        listener.onComplete(result.answer, "KN-004 local")
+                        val buildAnswer = localProjectBuilder.compileGeneratedProject(
+                            prompt = prompt,
+                            response = result.answer,
+                            onBeforeBuild = {
+                                listener.onStatus("KN-004: preparando o compilador Android local...")
+                            },
+                            onProgress = { status -> listener.onStatus(status) }
+                        )
+                        val answer = buildAnswer ?: result.answer
+                        conversationContext.appendTurn(effectivePrompt, answer)
+                        listener.onComplete(
+                            answer,
+                            if (buildAnswer == null) "KN-004 local"
+                            else "KN-004 • compilador Android local"
+                        )
                     }
                     is KellvynAgentResult.Planned -> {
                         val planNotice = "Plano registrado e salvo com ${result.state.plan.steps.size} etapas. " +
