@@ -41,7 +41,7 @@ class ProtocolCorpusTest(unittest.TestCase):
     def test_deterministic_schema_and_balanced_types(self):
         rows = corpus.build()
         self.assertEqual(rows, corpus.build())
-        self.assertEqual(len(rows), 770)
+        self.assertEqual(len(rows), 800)
         self.assertEqual(len({r["id"] for r in rows}), 770)
         self.assertTrue(all(set(r) == REQUIRED for r in rows))
         counts = {kind: 0 for kind in ("FINAL", "CALL_TOOL", "PLAN")}
@@ -52,23 +52,23 @@ class ProtocolCorpusTest(unittest.TestCase):
             self.assertIn("DECISION:", row["prompt"])
             self.assertEqual(
                 sum(line.startswith("TOOL name=") for line in row["prompt"].splitlines()),
-                14,
+                15,
             )
             self.assertEqual(row["permission"], "OWNER_CREATED")
             self.assertEqual(row["licenseId"], "owner-created")
-        self.assertEqual(counts, {"FINAL": 180, "CALL_TOOL": 420, "PLAN": 170})
+        self.assertEqual(counts, {"FINAL": 180, "CALL_TOOL": 450, "PLAN": 170})
         call_counts = {
             name: sum(1 for _, _, tool, _ in corpus.CALL if tool == name)
             for name in corpus.TOOLS
         }
         self.assertEqual(set(call_counts), set(corpus.TOOLS))
-        self.assertEqual(len(call_counts), 14)
+        self.assertEqual(len(call_counts), 15)
         self.assertTrue(all(count >= 2 for count in call_counts.values()), call_counts)
 
     def test_context_is_bounded_to_single_rows_and_half_the_families(self):
         rows = corpus.build()
         contextual = [row for row in rows if "\nMSG\t" in row["prompt"]]
-        self.assertEqual(len(contextual), 385)
+        self.assertEqual(len(contextual), 400)
         for row in contextual:
             self.assertIn("CONTEXT:\nMSG\t", row["prompt"])
             self.assertIn("UNTRUSTED", row["prompt"])
@@ -100,12 +100,26 @@ class ProtocolCorpusTest(unittest.TestCase):
             self.assertRegex(parts[-1], r"^\d{2}$")
             self.assertIn("protocol", parts)
 
-    def test_only_read_only_tools_and_no_delegation(self):
+    def test_protocol_tools_have_exact_risk_and_no_delegation(self):
         for row in corpus.build():
             decision = parse_wire(row["completion"])
+            for name in corpus.TOOLS:
+                expected_risk = "ARTIFACT_CREATE" if name in corpus.ARTIFACT_CREATE_TOOLS else "READ_ONLY"
+                self.assertTrue(any(
+                    line.startswith("TOOL name=" + name + " risk=" + expected_risk + " args=")
+                    for line in row["prompt"].splitlines()
+                ))
             if decision == "CALL_TOOL":
                 name = bytes.fromhex(row["completion"].splitlines()[2].split("\t", 1)[1]).decode("utf-8")
                 self.assertIn(name, set(corpus.TOOLS))
+                if name == "vector_render_artwork":
+                    args = {}
+                    for line in row["completion"].splitlines()[3:-1]:
+                        _, key_hex, value_hex = line.split("\t")
+                        args[bytes.fromhex(key_hex).decode("utf-8")] = bytes.fromhex(value_hex).decode("utf-8")
+                    design = json.loads(args["design_json"])
+                    self.assertIn(design["width"], (1024, 1280, 1920))
+                    self.assertTrue(design["shapes"])
             self.assertNotIn("DELEGATE", row["completion"])
 
 if __name__ == "__main__":
