@@ -407,6 +407,31 @@ jobs:
           # Avoid triggering the stalled Pixel Launcher menu; launch the app directly.
           adb shell am force-stop com.google.android.apps.nexuslauncher || true
           adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+          # Exercise the real offline vector studio on Android 15: create Full HD PNG + SVG,
+          # verify both content-addressed artifacts, and read the public Downloads copies.
+          (
+            cd android
+            gradle :app:connectedDebugAndroidTest \
+              -Pandroid.testInstrumentationRunnerArguments.class=com.kellvyn.assistant.KellvynVectorStudioInstrumentedTest \
+              --no-daemon --stacktrace
+          )
+          VECTOR_PNG="$(adb shell "ls -t /sdcard/Download/Kellvyn/Kellvyn-Art-*.png 2>/dev/null | head -n1" | tr -d '\r')"
+          VECTOR_SVG="$(adb shell "ls -t /sdcard/Download/Kellvyn/Kellvyn-Art-*.svg 2>/dev/null | head -n1" | tr -d '\r')"
+          test -n "$VECTOR_PNG" && test -n "$VECTOR_SVG"
+          adb pull "$VECTOR_PNG" out/vector-rendered-fullhd.png >/dev/null
+          adb pull "$VECTOR_SVG" out/vector-rendered-editable.svg >/dev/null
+          python3 - <<'PY'
+          import struct
+          path = "out/vector-rendered-fullhd.png"
+          with open(path, "rb") as image:
+              header = image.read(24)
+          assert header[:8] == b"\x89PNG\r\n\x1a\n", "Vector export is not a PNG."
+          width, height = struct.unpack(">II", header[16:24])
+          assert (width, height) == (1920, 1080), f"Unexpected image size: {width}x{height}"
+          print(f"PASS: Full HD vector PNG exported from Android emulator at {width}x{height}.")
+          PY
+          test -s out/vector-rendered-editable.svg
+          grep -q "<svg" out/vector-rendered-editable.svg
           adb shell am start -W -n com.kellvyn.assistant/.MainActivity
           sleep 8
           if adb logcat -d -b crash | grep -B 3 -A 12 "Process: com.kellvyn.assistant" > out/native-crashes.txt; then
