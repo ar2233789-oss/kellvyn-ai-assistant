@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.MediaStore
+import java.io.File
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
@@ -117,7 +118,7 @@ class KellvynVectorStudioInstrumentedTest {
         val cursor = context.contentResolver.query(
             MediaStore.Downloads.EXTERNAL_CONTENT_URI,
             projection,
-            "\${MediaStore.MediaColumns.DISPLAY_NAME} = ?",
+            MediaStore.MediaColumns.DISPLAY_NAME + " = ?",
             arrayOf(displayName),
             null
         )
