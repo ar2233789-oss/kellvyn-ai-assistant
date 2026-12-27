@@ -12,10 +12,10 @@ import org.junit.Test
 class KellvynProtocolBehaviorGateTest {
     @Test
     fun jointTestGateRequiresValidFinalCallsAndReadOnlyPlans() {
-        val examples = List(42) { index ->
+        val examples = List(45) { index ->
             val kind = when {
                 index < 6 -> "final"
-                index < 34 -> "call"
+                index < 36 -> "call"
                 else -> "plan"
             }
             example("kn004v4_protocol_${kind}_case${index.toString().padStart(2, '0')}_10_00_00")
@@ -36,9 +36,9 @@ class KellvynProtocolBehaviorGateTest {
         )
 
         assertTrue(report.eligible)
-        assertEquals(42, report.sampleCount)
-        assertEquals(42, report.parsedCount)
-        assertEquals(42, report.validDecisionCount)
+        assertEquals(45, report.sampleCount)
+        assertEquals(45, report.parsedCount)
+        assertEquals(45, report.validDecisionCount)
         assertEquals(1.0, report.parseRate, 0.0)
         assertEquals(1.0, report.validDecisionRate, 0.0)
     }
@@ -122,7 +122,8 @@ class KellvynProtocolBehaviorGateTest {
             "artifact_store_status",
             "artifact_list_task",
             "artifact_verify",
-            "studio_capability_inventory"
+            "studio_capability_inventory",
+            "vector_render_artwork"
         )
         val index = ((caseNumber - 6) % names.size + names.size) % names.size
         return names[index]
@@ -173,6 +174,10 @@ class KellvynProtocolBehaviorGateTest {
             "artifact_list_task" -> mapOf("task_id" to "task-demo-001")
             "artifact_verify" -> mapOf("artifact_id" to "a".repeat(64))
             "studio_capability_inventory" -> emptyMap()
+            "vector_render_artwork" -> mapOf(
+                "task_id" to "kn-art-test",
+                "design_json" to "{\"width\":128,\"height\":128,\"background\":\"#07130F\",\"shapes\":[{\"type\":\"circle\",\"cx\":64,\"cy\":64,\"radius\":32,\"fill\":\"#20CD8F\"}]}"
+            )
             else -> error("Ferramenta não prevista: $name")
         }
         return buildList {
@@ -215,16 +220,46 @@ class KellvynProtocolBehaviorGateTest {
             tool("artifact_store_status", emptySet()),
             tool("artifact_list_task", setOf("task_id")),
             tool("artifact_verify", setOf("artifact_id")),
-            tool("studio_capability_inventory", emptySet())
+            tool("studio_capability_inventory", emptySet()),
+            tool(
+                "vector_render_artwork",
+                setOf("task_id", "design_json"),
+                risk = KellvynToolRisk.ARTIFACT_CREATE,
+                capabilities = setOf(
+                    KellvynStudioCapability.VECTOR_GRAPHICS,
+                    KellvynStudioCapability.ARTIFACT_STORAGE
+                ),
+                argumentSchemas = listOf(
+                    KellvynToolArgumentSchema(
+                        "task_id",
+                        KellvynToolArgumentType.TEXT,
+                        maxLength = 96,
+                        pattern = "^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$"
+                    ),
+                    KellvynToolArgumentSchema(
+                        "design_json",
+                        KellvynToolArgumentType.TEXT,
+                        maxLength = 4_000
+                    )
+                )
+            )
         )
     )
 
-    private fun tool(name: String, required: Set<String>) = object : KellvynAgentTool {
+    private fun tool(
+        name: String,
+        required: Set<String>,
+        risk: KellvynToolRisk = KellvynToolRisk.READ_ONLY,
+        capabilities: Set<KellvynStudioCapability> = emptySet(),
+        argumentSchemas: List<KellvynToolArgumentSchema> = emptyList()
+    ) = object : KellvynAgentTool {
         override val spec = KellvynToolSpec(
             name = name,
-            description = "Ferramenta local somente leitura: $name",
+            description = "Ferramenta local protocolada: $name",
             requiredArguments = required,
-            risk = KellvynToolRisk.READ_ONLY
+            risk = risk,
+            capabilities = capabilities,
+            argumentSchemas = argumentSchemas
         )
 
         override suspend fun execute(arguments: Map<String, String>) =
