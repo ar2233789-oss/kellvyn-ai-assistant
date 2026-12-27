@@ -1675,7 +1675,7 @@ internal class KellvynRuntime(context: Context) {
 
     private companion object {
         const val MAX_IMPORTED_IMAGE_BYTES = 64L * 1024L * 1024L
-        const val JOINT_CORPUS_ASSET = "kn004/kn_joint_seed_v9.jsonl"
+        const val JOINT_CORPUS_ASSET = "kn004/kn_joint_seed_v10.jsonl"
         const val JOINT_CORPUS_MAX_EXAMPLES = 3_000
         const val JOINT_CORPUS_MAX_RETAINED_BYTES = 6_000_000L
         const val JOINT_CORPUS_MIN_TRAIN = 1_800
