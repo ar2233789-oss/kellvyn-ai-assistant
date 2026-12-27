@@ -58,8 +58,11 @@ class KellvynLocalAndroidCompilerInstrumentedTest {
                 onProgress = {}
             )
         )
+        println("KN004_LOCAL_COMPILER_RESULT_BEGIN")
+        println(summary)
+        println("KN004_LOCAL_COMPILER_RESULT_END")
         assertTrue(
-            "Compiler did not report a verified APK: " + summary,
+            "Compiler did not report a verified APK. Full compiler diagnostics follow: " + summary,
             summary.contains("APK Android nativo compilado localmente, assinado e verificado.")
         )
         assertTrue(summary.contains("Pacote Android: com.example.app"))
