@@ -1421,7 +1421,8 @@ internal class KellvynToolRegistry(tools: List<KellvynAgentTool>) {
     fun descriptions(): List<KellvynToolSpec> = registered.values.map { it.spec }
     /**
      * Fixed protocol allowlist used by the trained KN-004 decision format.
-     * Every entry must exist and remain READ_ONLY in the active central registry.
+     * All entries are READ_ONLY except one append-only private vector-artifact creator.
+     * No workspace write, deletion, device-control or external-agent tool is admitted.
      */
     fun descriptionsForKn004Protocol(): List<KellvynToolSpec> {
         val names = listOf(
@@ -1438,13 +1439,29 @@ internal class KellvynToolRegistry(tools: List<KellvynAgentTool>) {
             "artifact_store_status",
             "artifact_list_task",
             "artifact_verify",
-            "studio_capability_inventory"
+            "studio_capability_inventory",
+            "vector_render_artwork"
         )
         return names.map { name ->
             val spec = registered[name]?.spec
                 ?: throw IllegalStateException("Ferramenta protocolada não registrada: $name")
-            require(spec.risk == KellvynToolRisk.READ_ONLY) {
-                "A ferramenta protocolada deixou de ser somente leitura: $name"
+            val expectedRisk = if (name == "vector_render_artwork") {
+                KellvynToolRisk.ARTIFACT_CREATE
+            } else {
+                KellvynToolRisk.READ_ONLY
+            }
+            require(spec.risk == expectedRisk) {
+                "Risco inesperado para a ferramenta protocolada $name: ${spec.risk}"
+            }
+            if (name == "vector_render_artwork") {
+                require(
+                    KellvynStudioCapability.VECTOR_GRAPHICS in spec.capabilities &&
+                        KellvynStudioCapability.ARTIFACT_STORAGE in spec.capabilities &&
+                        spec.requiredArguments == setOf("task_id", "design_json") &&
+                        spec.optionalArguments.isEmpty()
+                ) {
+                    "O renderizador vetorial precisa manter o contrato de criação privada de arte."
+                }
             }
             spec
         }
