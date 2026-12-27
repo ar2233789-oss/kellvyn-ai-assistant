@@ -418,7 +418,7 @@ jobs:
           (
             cd android
             gradle :app:connectedDebugAndroidTest \
-              -Pandroid.testInstrumentationRunnerArguments.class="com.kellvyn.assistant.KellvynVectorStudioInstrumentedTest,com.kellvyn.assistant.KellvynLocalAndroidCompilerInstrumentedTest" \
+              -Pandroid.testInstrumentationRunnerArguments.class="com.kellvyn.assistant.KellvynVectorStudioInstrumentedTest,com.kellvyn.assistant.KellvynLocalAndroidCompilerInstrumentedTest,com.kellvyn.assistant.KellvynAgentToolAvailabilityInstrumentedTest" \
               --no-daemon --stacktrace
           )
           VECTOR_PNG="$(adb shell "ls -t /sdcard/Download/Kellvyn/Kellvyn-Art-*.png 2>/dev/null | head -n1" | tr -d '\r')"
