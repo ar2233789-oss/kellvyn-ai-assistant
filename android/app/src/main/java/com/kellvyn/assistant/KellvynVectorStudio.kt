@@ -534,7 +534,8 @@ internal class KellvynVectorStudio private constructor(
             capabilities = setOf(
                 KellvynStudioCapability.VECTOR_GRAPHICS,
                 KellvynStudioCapability.VISUAL_ANALYSIS,
-                KellvynStudioCapability.ARTIFACT_STORAGE
+                KellvynStudioCapability.ARTIFACT_STORAGE,
+                KellvynStudioCapability.DOWNLOAD_EXPORT
             ),
             supportedExtensions = setOf("svg", "png", "json"),
             minSdk = 24,
