@@ -58,9 +58,10 @@ class KellvynLocalAndroidCompilerInstrumentedTest {
                 onProgress = {}
             )
         )
-        println("KN004_LOCAL_COMPILER_RESULT_BEGIN")
-        println(summary)
-        println("KN004_LOCAL_COMPILER_RESULT_END")
+        val diagnosticFile = File(context.filesDir, "kn004-compiler-smoke-diagnostic.txt")
+        diagnosticFile.writeText(summary, Charsets.UTF_8)
+        diagnosticFile.outputStream().use { it.fd.sync() }
+        println("KN004_LOCAL_COMPILER_DIAGNOSTIC_FILE=" + diagnosticFile.absolutePath)
         assertTrue(
             "Compiler did not report a verified APK. Full compiler diagnostics follow: " + summary,
             summary.contains("APK Android nativo compilado localmente, assinado e verificado.")
