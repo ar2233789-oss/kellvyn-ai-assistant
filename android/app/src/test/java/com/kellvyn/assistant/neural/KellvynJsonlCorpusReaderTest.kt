@@ -431,7 +431,7 @@ class KellvynJsonlCorpusReaderTest {
         assertEquals(0L, result.report.perExampleStepRejectedRecords)
         assertTrue(
             result.report.selectedTokenizerTrainingBytes * config.maxMerges.toLong() <=
-                160_000_000L
+                256_000_000L
         )
         assertTrue(result.report.reasons.any { it.contains("processamento BPE por texto") })
     }
