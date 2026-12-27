@@ -429,8 +429,10 @@ jobs:
               else
                 TEST_EXIT=$?
                 if [ "$TEST_CLASS" = "com.kellvyn.assistant.KellvynLocalAndroidCompilerInstrumentedTest" ]; then
+                  adb logcat -d -v brief -s KN004_COMPILER_DIAG:E \
+                    > ../out/kn004-local-compiler-diagnostic.txt || true
                   adb pull /sdcard/Android/data/com.kellvyn.assistant/files/diagnostics/kn004-compiler-smoke-diagnostic.txt \
-                    ../out/kn004-local-compiler-diagnostic.txt >/dev/null 2>&1 || true
+                    ../out/kn004-local-compiler-diagnostic-file.txt >/dev/null 2>&1 || true
                   echo "===== FULL ON-DEVICE ECJ COMPILER DIAGNOSTIC ====="
                   cat ../out/kn004-local-compiler-diagnostic.txt 2>/dev/null || true
                   echo "===== END ECJ COMPILER DIAGNOSTIC ====="
