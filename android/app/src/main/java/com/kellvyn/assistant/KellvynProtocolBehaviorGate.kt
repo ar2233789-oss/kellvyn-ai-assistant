@@ -141,7 +141,8 @@ internal object KellvynProtocolBehaviorGate {
                             val riskAllowed = if (decision.name == "vector_render_artwork") {
                                 tool.spec.risk == KellvynToolRisk.ARTIFACT_CREATE &&
                                     KellvynStudioCapability.VECTOR_GRAPHICS in tool.spec.capabilities &&
-                                    KellvynStudioCapability.ARTIFACT_STORAGE in tool.spec.capabilities
+                                    KellvynStudioCapability.ARTIFACT_STORAGE in tool.spec.capabilities &&
+                                    KellvynStudioCapability.DOWNLOAD_EXPORT in tool.spec.capabilities
                             } else {
                                 tool.spec.risk == KellvynToolRisk.READ_ONLY
                             }
