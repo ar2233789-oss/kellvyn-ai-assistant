@@ -386,10 +386,12 @@ internal object KellvynProjectWorkspaceTools {
                 KellvynToolRisk.REVERSIBLE_WRITE -> approvals.authorizesWrite(arguments)
                 KellvynToolRisk.DESTRUCTIVE -> approvals.authorizesDelete(arguments)
                 KellvynToolRisk.ARTIFACT_CREATE ->
-                    KellvynStudioCapability.ARTIFACT_STORAGE in spec.capabilities &&
-                        arguments["task_id"]?.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,95}")) == true &&
-                        (arguments["artifact_id"] == null ||
-                            arguments["artifact_id"]?.matches(Regex("[a-f0-9]{64}")) == true)
+                    spec.name == "vector_render_artwork" &&
+                        KellvynStudioCapability.VECTOR_GRAPHICS in spec.capabilities &&
+                        KellvynStudioCapability.ARTIFACT_STORAGE in spec.capabilities &&
+                        KellvynStudioCapability.DOWNLOAD_EXPORT in spec.capabilities &&
+                        arguments.keys == setOf("task_id", "design_json") &&
+                        arguments["task_id"]?.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,95}")) == true
                 KellvynToolRisk.APPEND_ONLY_TASK_CREATE ->
                     spec.name == "automation_schedule_resource_snapshot" &&
                         KellvynStudioCapability.WORKFLOW_AUTOMATION in spec.capabilities &&
