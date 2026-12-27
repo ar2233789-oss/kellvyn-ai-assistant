@@ -55,7 +55,7 @@ class KellvynAgentToolAvailabilityInstrumentedTest {
             assertEquals("vector_render_artwork", protocolSpecs.last().name)
             assertEquals(KellvynToolRisk.ARTIFACT_CREATE, protocolSpecs.last().risk)
             assertTrue(KellvynStudioCapability.DOWNLOAD_EXPORT in protocolSpecs.last().capabilities)
-            assertTrue(protocolSpecs.all { it.name != "image_generate" })
+            assertTrue(protocolSpecs.none { KellvynStudioCapability.IMAGE_GENERATION in it.capabilities })
 
             val artifactToolNames = registeredSpecs
                 .filter { KellvynStudioCapability.ARTIFACT_STORAGE in it.capabilities }
