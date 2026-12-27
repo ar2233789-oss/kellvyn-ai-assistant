@@ -48,7 +48,14 @@ class KellvynAgentToolAvailabilityInstrumentedTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val runtime = KellvynRuntime(context)
         try {
-            val registeredSpecs = runtime.createProjectWorkspaceToolRegistry().descriptions()
+            val registry = runtime.createProjectWorkspaceToolRegistry()
+            val registeredSpecs = registry.descriptions()
+            val protocolSpecs = registry.descriptionsForKn004Protocol()
+            assertEquals(15, protocolSpecs.size)
+            assertEquals("vector_render_artwork", protocolSpecs.last().name)
+            assertEquals(KellvynToolRisk.ARTIFACT_CREATE, protocolSpecs.last().risk)
+            assertTrue(KellvynStudioCapability.DOWNLOAD_EXPORT in protocolSpecs.last().capabilities)
+            assertTrue(protocolSpecs.all { it.name != "image_generate" })
 
             val artifactToolNames = registeredSpecs
                 .filter { KellvynStudioCapability.ARTIFACT_STORAGE in it.capabilities }
