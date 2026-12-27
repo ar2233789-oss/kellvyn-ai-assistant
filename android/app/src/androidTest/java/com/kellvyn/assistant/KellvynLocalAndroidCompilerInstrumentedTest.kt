@@ -23,7 +23,14 @@ class KellvynLocalAndroidCompilerInstrumentedTest {
     fun compilerGateThenBuildsSignsAndPublishesGeneratedJavaProject() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val platform = File(context.filesDir, "kellvyn_toolchain/android-35/android.jar")
-        assertTrue("The emulator test must preload the verified Android 35 platform jar.", platform.isFile)
+        val preloadedPlatform = File("/data/local/tmp/kn004-android-35.jar")
+        assertTrue("The workflow must push the verified Android 35 platform jar to the emulator.",
+            preloadedPlatform.isFile && preloadedPlatform.length() > 20_000_000L)
+        assertTrue("Could not prepare the app-private toolchain directory.",
+            platform.parentFile?.mkdirs() == true || platform.parentFile?.isDirectory == true)
+        preloadedPlatform.copyTo(platform, overwrite = true)
+        assertTrue("The Android 35 platform jar was not copied into context.filesDir.",
+            platform.isFile && platform.length() == preloadedPlatform.length())
 
         val preferences = context.getSharedPreferences("kellvyn_local_builder", Context.MODE_PRIVATE)
         preferences.edit().remove("android_sdk_license_accepted").commit()
