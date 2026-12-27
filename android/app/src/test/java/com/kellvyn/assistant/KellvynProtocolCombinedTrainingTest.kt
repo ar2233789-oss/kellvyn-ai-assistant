@@ -50,7 +50,7 @@ class KellvynProtocolCombinedTrainingTest {
                 input = input,
                 config = config,
                 maxExamples = 3_000,
-                maxRetainedUtf8Bytes = 6_000_000L,
+                maxRetainedUtf8Bytes = 8_000_000L,
                 minimumTrainExamples = 1_800,
                 minimumValidationExamples = 320,
                 minimumTestExamples = 640
