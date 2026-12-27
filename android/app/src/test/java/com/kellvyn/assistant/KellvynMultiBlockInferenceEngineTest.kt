@@ -101,6 +101,22 @@ class KellvynMultiBlockInferenceEngineTest {
     }
 
     @Test(expected = IllegalArgumentException::class)
+    fun planCannotSmuggleArtifactCreationAsReadOnlyWork() {
+        val stepId = "render"
+        val wire = listOf(
+            "KELLVYN/1",
+            "PLAN",
+            "ID\t${KellvynDecisionProtocol.encodeText("plan-render")}",
+            "GOAL\t${KellvynDecisionProtocol.encodeText("Criar arte vetorial")}",
+            "STEP\t${KellvynDecisionProtocol.encodeText(stepId)}\t${KellvynDecisionProtocol.encodeText("Renderizar")}\t${KellvynDecisionProtocol.encodeText("Criar PNG")}\tREAD_ONLY\tfalse\t-\tV1",
+            "TOOL\t${KellvynDecisionProtocol.encodeText(stepId)}\t${KellvynDecisionProtocol.encodeText("vector_render_artwork")}",
+            "CRITERION\t${KellvynDecisionProtocol.encodeText(stepId)}\t${KellvynDecisionProtocol.encodeText("PNG publicado")}",
+            "END"
+        ).joinToString("\n")
+        KellvynMultiBlockDecisionDecoder.decode(wire)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
     fun malformedStructuredOutputIsNotDowngradedToPlainText() {
         KellvynMultiBlockDecisionDecoder.decode("KELLVYN/1\nFINAL\nTEXT\tGG\nEND")
     }
