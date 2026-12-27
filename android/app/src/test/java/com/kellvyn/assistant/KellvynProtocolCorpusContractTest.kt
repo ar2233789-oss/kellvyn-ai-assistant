@@ -21,7 +21,7 @@ class KellvynProtocolCorpusContractTest {
         val selection = FileInputStream(file).use { input ->
             KellvynJsonlCorpusReader.read(
                 input = input,
-                config = KellvynMultiBlockTrainingConfig(),
+                config = KellvynMultiBlockTrainingConfig(epochsPerExample = 1),
                 maxExamples = 1_000,
                 minimumTrainExamples = 100,
                 minimumValidationExamples = 20,
