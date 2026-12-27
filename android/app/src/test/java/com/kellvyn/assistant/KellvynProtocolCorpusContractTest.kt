@@ -46,7 +46,7 @@ class KellvynProtocolCorpusContractTest {
     }
 }
         val planner = KellvynTaskPlanner()
-        // report.validRecords covers the complete JSONL (770 rows); selection.examples
+        // report.validRecords covers the complete JSONL (800 rows); selection.examples
         // is intentionally smaller because the reader applies the training/resource budget.
         val counts = mutableMapOf("FINAL" to 0, "CALL_TOOL" to 0, "PLAN" to 0)
         val selectedCallTools = mutableSetOf<String>()
