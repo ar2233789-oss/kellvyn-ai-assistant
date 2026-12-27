@@ -89,7 +89,14 @@ internal object KellvynProtocolBehaviorGate {
         val allowedTools = tools.descriptionsForKn004Protocol()
         val allowedNames = allowedTools.map { it.name }.toSet()
         val registeredRisks = allowedTools.associate { spec ->
-            spec.name to KellvynStepRisk.READ_ONLY
+            // The task-plan schema has no ARTIFACT_CREATE step risk yet. Map this one
+            // append-only artifact producer to the strictest risk so PLAN cannot execute it;
+            // the model may invoke it only as a directly validated CALL_TOOL decision.
+            spec.name to if (spec.risk == KellvynToolRisk.READ_ONLY) {
+                KellvynStepRisk.READ_ONLY
+            } else {
+                KellvynStepRisk.DESTRUCTIVE
+            }
         }
         val planner = KellvynTaskPlanner()
         var parsedCount = 0
@@ -131,7 +138,14 @@ internal object KellvynProtocolBehaviorGate {
                 is KellvynModelDecision.CallTool -> {
                     expectedKind == "call" && decision.name in allowedNames &&
                         tools.find(decision.name)?.let { tool ->
-                            tools.validate(tool, decision.arguments) == null
+                            val riskAllowed = if (decision.name == "vector_render_artwork") {
+                                tool.spec.risk == KellvynToolRisk.ARTIFACT_CREATE &&
+                                    KellvynStudioCapability.VECTOR_GRAPHICS in tool.spec.capabilities &&
+                                    KellvynStudioCapability.ARTIFACT_STORAGE in tool.spec.capabilities
+                            } else {
+                                tool.spec.risk == KellvynToolRisk.READ_ONLY
+                            }
+                            riskAllowed && tools.validate(tool, decision.arguments) == null
                         } == true
                 }
                 is KellvynModelDecision.Plan -> {
