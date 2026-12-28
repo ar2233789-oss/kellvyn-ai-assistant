@@ -47,6 +47,7 @@ class LocalAndroidCompiler(context: Context, private val workspace: ProjectWorks
     private val preferences = appContext.getSharedPreferences("kellvyn_local_builder", Context.MODE_PRIVATE)
     private val platformDir = File(appContext.filesDir, "kellvyn_toolchain/android-35")
     private val androidJar = File(platformDir, "android.jar")
+    private val coreSystemModulesJar = File(platformDir, "core-for-system-modules.jar")
     private val buildRoot = File(appContext.filesDir, "kellvyn_builds")
 
     fun hasAcceptedSdkLicense(): Boolean = preferences.getBoolean(PREF_SDK_LICENSE_ACCEPTED, false)
@@ -137,7 +138,8 @@ class LocalAndroidCompiler(context: Context, private val workspace: ProjectWorks
                     add("-g")
                     add("-Xemacs")
                     // The Android SDK stubs are the Java/Android boot API, not just an optional dependency.
-                    add("-bootclasspath"); add(platform.absolutePath)
+                    // Java lambda stubs are supplied separately by Android core-for-system-modules.jar.
+                    add("-bootclasspath"); add(coreSystemModulesJar.absolutePath)
                     add("-classpath"); add(platform.absolutePath)
                     add("-d"); add(classesDir.absolutePath)
                     addAll(sources.map { it.absolutePath })
@@ -229,7 +231,7 @@ class LocalAndroidCompiler(context: Context, private val workspace: ProjectWorks
         }
 
     private suspend fun ensureAndroidPlatform(onProgress: (String) -> Unit): File {
-        if (isUsableAndroidJar()) return androidJar
+        if (isUsableAndroidToolchain()) return androidJar
         if (!platformDir.exists() && !platformDir.mkdirs()) {
             throw IllegalStateException("Não foi possível preparar a pasta privada da plataforma Android.")
         }
@@ -237,10 +239,13 @@ class LocalAndroidCompiler(context: Context, private val workspace: ProjectWorks
         val archive = File(platformDir, "platform-35.zip")
         val partial = File(platformDir, "platform-35.zip.part")
         val candidateJar = File(platformDir, "android.jar.part")
+        val candidateCoreJar = File(platformDir, "core-for-system-modules.jar.part")
         val previousJar = File(platformDir, "android.jar.previous")
+        val previousCoreJar = File(platformDir, "core-for-system-modules.jar.previous")
         File(platformDir, "platform-36.zip.part").delete()
         partial.delete()
         candidateJar.delete()
+        candidateCoreJar.delete()
 
         // Reuse a complete checksum-verified archive after extraction failures instead of
         // throwing it away and downloading another 64 MB on every retry.
@@ -309,7 +314,7 @@ class LocalAndroidCompiler(context: Context, private val workspace: ProjectWorks
         check(isValidPlatformArchive(archive)) {
             "O arquivo local da plataforma Android não passou pela verificação de integridade."
         }
-        report(onProgress, "Extraindo e verificando android.jar…")
+        report(onProgress, "Extraindo android.jar e core-for-system-modules.jar…")
         try {
             ZipFile(archive).use { zip ->
                 val entry = zip.getEntry(PLATFORM_JAR_ENTRY)
@@ -336,33 +341,71 @@ class LocalAndroidCompiler(context: Context, private val workspace: ProjectWorks
                         require(total == entry.size) { "O tamanho extraído de android.jar não confere." }
                     }
                 }
+                val coreEntry = zip.getEntry(PLATFORM_CORE_SYSTEM_MODULES_ENTRY)
+                    ?: error("A plataforma baixada não contém core-for-system-modules.jar; suporte a lambdas Java 8 indisponível.")
+                require(coreEntry.size in (MIN_CORE_SYSTEM_MODULES_BYTES + 1)..MAX_CORE_SYSTEM_MODULES_BYTES) {
+                    "O tamanho de core-for-system-modules.jar é inválido."
+                }
+                zip.getInputStream(coreEntry).use { input ->
+                    FileOutputStream(candidateCoreJar).use { raw ->
+                        val output = BufferedOutputStream(raw)
+                        val buffer = ByteArray(64 * 1024)
+                        var total = 0L
+                        while (true) {
+                            coroutineContext.ensureActive()
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            if (count == 0) continue
+                            total += count
+                            require(total <= coreEntry.size) { "core-for-system-modules.jar ultrapassou o tamanho declarado." }
+                            output.write(buffer, 0, count)
+                        }
+                        output.flush()
+                        raw.fd.sync()
+                        require(total == coreEntry.size) { "O tamanho extraído de core-for-system-modules.jar não confere." }
+                    }
+                }
             }
             require(isUsableAndroidJarFile(candidateJar)) {
                 "android.jar foi extraído, mas não passou pela verificação estrutural."
             }
+            require(isUsableCoreSystemModulesJarFile(candidateCoreJar)) {
+                "core-for-system-modules.jar não contém os stubs esperados de LambdaMetafactory."
+            }
             previousJar.delete()
+            previousCoreJar.delete()
             if (androidJar.exists()) {
-                check(androidJar.renameTo(previousJar)) {
-                    "Não foi possível preservar a plataforma anterior antes da troca."
+                check(androidJar.renameTo(previousJar)) { "Não foi possível preservar android.jar anterior." }
+            }
+            if (coreSystemModulesJar.exists()) {
+                check(coreSystemModulesJar.renameTo(previousCoreJar)) {
+                    restorePreviousToolchain(previousJar, previousCoreJar)
+                    "Não foi possível preservar core-for-system-modules.jar anterior."
                 }
             }
             if (!candidateJar.renameTo(androidJar)) {
-                if (previousJar.exists()) previousJar.renameTo(androidJar)
+                restorePreviousToolchain(previousJar, previousCoreJar)
                 error("Não foi possível instalar android.jar no armazenamento privado.")
             }
-            if (!isUsableAndroidJar()) {
+            if (!candidateCoreJar.renameTo(coreSystemModulesJar)) {
                 androidJar.delete()
-                if (previousJar.exists()) previousJar.renameTo(androidJar)
-                error("A plataforma instalada falhou na verificação final.")
+                restorePreviousToolchain(previousJar, previousCoreJar)
+                error("Não foi possível instalar core-for-system-modules.jar no armazenamento privado.")
+            }
+            if (!isUsableAndroidToolchain()) {
+                androidJar.delete()
+                coreSystemModulesJar.delete()
+                restorePreviousToolchain(previousJar, previousCoreJar)
+                error("A toolchain Android instalada falhou na verificação final.")
             }
             previousJar.delete()
+            previousCoreJar.delete()
             archive.delete()
             return androidJar
         } catch (e: Exception) {
             candidateJar.delete()
-            if (!isUsableAndroidJar() && previousJar.exists() && !androidJar.exists()) {
-                previousJar.renameTo(androidJar)
-            }
+            candidateCoreJar.delete()
+            if (!isUsableAndroidToolchain()) restorePreviousToolchain(previousJar, previousCoreJar)
             throw e
         }
     }
@@ -386,6 +429,9 @@ class LocalAndroidCompiler(context: Context, private val workspace: ProjectWorks
         }
     }
 
+    private fun isUsableAndroidToolchain(): Boolean =
+        isUsableAndroidJarFile(androidJar) && isUsableCoreSystemModulesJarFile(coreSystemModulesJar)
+
     private fun isUsableAndroidJar(): Boolean = isUsableAndroidJarFile(androidJar)
 
     private fun isUsableAndroidJarFile(file: File): Boolean {
@@ -396,6 +442,21 @@ class LocalAndroidCompiler(context: Context, private val workspace: ProjectWorks
                     zip.getEntry("java/lang/Object.class") != null
             }
         }.getOrDefault(false)
+    }
+
+    private fun isUsableCoreSystemModulesJarFile(file: File): Boolean {
+        if (!file.isFile || file.length() <= MIN_CORE_SYSTEM_MODULES_BYTES || file.length() > MAX_CORE_SYSTEM_MODULES_BYTES) return false
+        return runCatching {
+            ZipFile(file).use { zip ->
+                zip.getEntry("java/lang/Object.class") != null &&
+                    zip.getEntry("java/lang/invoke/LambdaMetafactory.class") != null
+            }
+        }.getOrDefault(false)
+    }
+
+    private fun restorePreviousToolchain(previousJar: File, previousCoreJar: File) {
+        if (!androidJar.exists() && previousJar.exists()) previousJar.renameTo(androidJar)
+        if (!coreSystemModulesJar.exists() && previousCoreJar.exists()) previousCoreJar.renameTo(coreSystemModulesJar)
     }
 
     private suspend fun report(callback: (String) -> Unit, message: String) {
@@ -459,10 +520,13 @@ class LocalAndroidCompiler(context: Context, private val workspace: ProjectWorks
         const val MAX_LOG_CHARS = 16_000
         const val MIN_ANDROID_JAR_BYTES = 20_000_000L
         const val MAX_ANDROID_JAR_BYTES = 100L * 1024L * 1024L
+        const val MIN_CORE_SYSTEM_MODULES_BYTES = 500_000L
+        const val MAX_CORE_SYSTEM_MODULES_BYTES = 10L * 1024L * 1024L
         const val PLATFORM_URL = "https://dl.google.com/android/repository/platform-35_r02.zip"
         const val PLATFORM_ARCHIVE_SHA1 = "0bb560a90a7a2cbd0dd8348224d518b638fe7949"
         const val PLATFORM_ARCHIVE_BYTES = 64_273_788L
         const val PLATFORM_JAR_ENTRY = "android-35/android.jar"
+        const val PLATFORM_CORE_SYSTEM_MODULES_ENTRY = "android-35/core-for-system-modules.jar"
         const val CONNECT_TIMEOUT_MS = 20_000
         const val READ_TIMEOUT_MS = 60_000
     }

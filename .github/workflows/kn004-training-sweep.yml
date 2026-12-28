@@ -1,9 +1,6 @@
 name: KN-004 parallel validation-only training sweep
 
 on:
-  push:
-    branches:
-      - work/kn004-core-training-recovery-20261220
   workflow_dispatch:
 
 concurrency:

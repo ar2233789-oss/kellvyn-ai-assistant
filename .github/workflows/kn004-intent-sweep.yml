@@ -1,13 +1,6 @@
 name: KN-004 intent-head validation sweep
 
 on:
-  push:
-    branches:
-      - work/kn004-core-training-recovery-20261220
-    paths:
-      - 'android/app/src/**'
-      - 'tools/kn-lab/gen_corpus.py'
-      - '.github/workflows/kn004-intent-sweep.yml'
   workflow_dispatch:
 
 concurrency:

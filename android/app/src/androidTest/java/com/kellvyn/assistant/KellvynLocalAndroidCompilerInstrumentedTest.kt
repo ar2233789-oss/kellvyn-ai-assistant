@@ -17,21 +17,34 @@ import org.junit.Assert.assertNotNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.zip.ZipFile
 
 @RunWith(AndroidJUnit4::class)
 class KellvynLocalAndroidCompilerInstrumentedTest {
     @Test
     fun compilerGateThenBuildsSignsAndPublishesGeneratedJavaProject() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val platform = File(context.filesDir, "kellvyn_toolchain/android-35/android.jar")
+        val toolchainDirectory = File(context.filesDir, "kellvyn_toolchain/android-35")
+        val platform = File(toolchainDirectory, "android.jar")
+        val coreModules = File(toolchainDirectory, "core-for-system-modules.jar")
         val preloadedPlatform = File("/data/local/tmp/kn004-android-35.jar")
+        val preloadedCoreModules = File("/data/local/tmp/kn004-core-for-system-modules.jar")
         assertTrue("The workflow must push the verified Android 35 platform jar to the emulator.",
             preloadedPlatform.isFile && preloadedPlatform.length() > 20_000_000L)
+        assertTrue("The workflow must push Android core-for-system-modules.jar (Java lambda stubs).",
+            preloadedCoreModules.isFile && preloadedCoreModules.length() > 500_000L)
         assertTrue("Could not prepare the app-private toolchain directory.",
-            platform.parentFile?.mkdirs() == true || platform.parentFile?.isDirectory == true)
+            toolchainDirectory.mkdirs() || toolchainDirectory.isDirectory)
         preloadedPlatform.copyTo(platform, overwrite = true)
+        preloadedCoreModules.copyTo(coreModules, overwrite = true)
         assertTrue("The Android 35 platform jar was not copied into context.filesDir.",
             platform.isFile && platform.length() == preloadedPlatform.length())
+        assertTrue("The core system modules jar was not copied into context.filesDir.",
+            coreModules.isFile && coreModules.length() == preloadedCoreModules.length())
+        ZipFile(coreModules).use { zip ->
+            assertTrue("core-for-system-modules.jar must include LambdaMetafactory stubs.",
+                zip.getEntry("java/lang/invoke/LambdaMetafactory.class") != null)
+        }
 
         val preferences = context.getSharedPreferences("kellvyn_local_builder", Context.MODE_PRIVATE)
         preferences.edit().remove("android_sdk_license_accepted").commit()
