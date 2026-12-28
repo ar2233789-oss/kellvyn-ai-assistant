@@ -155,7 +155,10 @@ internal object KellvynDialogueCognition {
         val greeting = isGreeting(input)
         val question = input.endsWith("?") || startsWithAny(
             input,
-            listOf("o que ", "qual ", "como ", "por que ", "porque ", "quando ", "onde ", "quem ", "quanto ")
+            listOf(
+                "o que ", "qual ", "como ", "por que ", "porque ", "quando ", "onde ", "quem ", "quanto ",
+                "explique ", "explica ", "defina ", "descreva ", "resuma ", "me diga ", "me explique "
+            )
         )
 
         val mode = when {
