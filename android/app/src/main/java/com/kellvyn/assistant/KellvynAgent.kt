@@ -562,6 +562,17 @@ internal class KellvynCentralExecutionEngine(
             )
         )
 
+        val dialogueAssessment = KellvynDialogueCognition.assess(
+            currentInput = normalizedGoal,
+            conversationHistory = conversationHistory
+        )
+        messages += KellvynAgentMessage(
+            role = KellvynMessageRole.SYSTEM,
+            trust = KellvynTrustLevel.TRUSTED,
+            source = "dialogue-cognition",
+            content = dialogueAssessment.systemDirective
+        )
+
         // Previous turns are context only. The caller cannot inject SYSTEM or TOOL messages,
         // nor can it upgrade trust levels by labelling old content as trusted.
         if (conversationHistory.size > 12 ||

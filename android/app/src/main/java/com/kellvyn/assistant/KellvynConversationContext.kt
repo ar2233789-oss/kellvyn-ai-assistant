@@ -7,8 +7,8 @@ package com.kellvyn.assistant
  * transcript owner and can rehydrate a new runtime after process death.
  */
 internal class KellvynConversationContext(
-    private val maxTurns: Int = 4,
-    private val maxTotalChars: Int = 6_000,
+    private val maxTurns: Int = 6,
+    private val maxTotalChars: Int = 9_000,
     private val maxMessageChars: Int = 2_500
 ) {
     private data class Turn(
