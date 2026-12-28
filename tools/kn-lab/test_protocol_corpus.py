@@ -49,6 +49,8 @@ class ProtocolCorpusTest(unittest.TestCase):
             counts[parse_wire(row["completion"])] += 1
             self.assertTrue(row["prompt"].startswith("KELLVYN_PROTOCOL_CONTEXT/1\n"))
             self.assertIn("POLICY:", row["prompt"])
+            self.assertIn("DIALOGUE_MODE: ", row["prompt"])
+            self.assertIn("DIALOGUE_POLICY:", row["prompt"])
             self.assertIn("DECISION:", row["prompt"])
             self.assertEqual(
                 sum(line.startswith("TOOL name=") for line in row["prompt"].splitlines()),
@@ -64,6 +66,16 @@ class ProtocolCorpusTest(unittest.TestCase):
         self.assertEqual(set(call_counts), set(corpus.TOOLS))
         self.assertEqual(len(call_counts), 15)
         self.assertTrue(all(count >= 2 for count in call_counts.values()), call_counts)
+
+    def test_dialogue_mode_tags_match_the_kn004_cognitive_contract(self):
+        self.assertEqual(corpus.dialogue_mode("Não foi isso que eu pedi; corrija.", []), "CORRECTION")
+        self.assertEqual(corpus.dialogue_mode("Qual opção devo escolher?", []), "DECISION")
+        self.assertEqual(corpus.dialogue_mode("Compare A e B.", []), "COMPARISON")
+        self.assertEqual(corpus.dialogue_mode("Crie um app Android.", []), "ACTION")
+        self.assertEqual(corpus.dialogue_mode("E o próximo passo?", [("USER", "USER_PROVIDED", "chat", "Estamos planejando.")]), "CONTINUATION")
+        self.assertEqual(corpus.dialogue_mode("Bom dia!", []), "GREETING")
+        self.assertEqual(corpus.dialogue_mode("Explique o que é um Transformer.", []), "QUESTION")
+        self.assertEqual(corpus.dialogue_mode("Quero conversar sobre o projeto.", []), "CONVERSATION")
 
     def test_context_is_bounded_to_single_rows_and_half_the_families(self):
         rows = corpus.build()
