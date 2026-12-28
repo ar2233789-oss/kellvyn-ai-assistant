@@ -319,7 +319,7 @@ internal class KellvynMultiBlockInferenceEngine(
     private companion object {
         const val DIALOGUE_POLICY =
             "DIALOGUE_POLICY: preserve relevant conversation context; CORRECTION replaces a conflicting interpretation; DECISION weighs objective, benefit, cost, risk, reversibility and opportunity cost, separates facts from assumptions and uncertainties, and recommends when evidence is sufficient; COMPARISON uses equivalent criteria; ACTION plans verifiable work with authorized tools; CONTINUATION resolves references from context and preserves active constraints; QUESTION answers the asked point first; GREETING responds naturally; CONVERSATION remains coherent. Never invent facts, permissions or completed actions."
-        const val MAX_CONTEXT_MESSAGES = 4
+        const val MAX_CONTEXT_MESSAGES = 12
         const val MAX_CONTEXT_MESSAGE_CHARS = 480
         const val MAX_CONTEXT_SOURCE_CHARS = 96
     }

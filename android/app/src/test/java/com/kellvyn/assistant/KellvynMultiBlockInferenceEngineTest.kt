@@ -312,6 +312,54 @@ class KellvynMultiBlockInferenceEngineTest {
 
 
     @Test
+    fun neuralPromptRetainsAllSixRecentUserAssistantTurnsWhenBudgetAllows() {
+        val history = mutableListOf<KellvynAgentMessage>()
+        for (index in 1..6) {
+            history += KellvynAgentMessage(
+                role = KellvynMessageRole.USER,
+                trust = KellvynTrustLevel.USER_PROVIDED,
+                source = "conversation-history",
+                content = "Pergunta anterior $index"
+            )
+            history += KellvynAgentMessage(
+                role = KellvynMessageRole.ASSISTANT,
+                trust = KellvynTrustLevel.UNTRUSTED,
+                source = "conversation-history",
+                content = "Resposta anterior $index"
+            )
+        }
+        history += KellvynAgentMessage(
+            role = KellvynMessageRole.USER,
+            trust = KellvynTrustLevel.USER_PROVIDED,
+            source = "user",
+            content = "Qual é o número 7?"
+        )
+        val tokenizer = KellvynBpeTokenizer.train(
+            listOf("Pergunta anterior Resposta anterior KELLVYN_PROTOCOL_CONTEXT/1"),
+            maxMerges = 512
+        )
+        val model = KellvynMultiBlockTransformer.create(
+            KellvynMultiBlockTransformer.Config(
+                vocabularySize = tokenizer.vocabularySize,
+                contextLength = 4_096,
+                embeddingSize = 8,
+                headCount = 1,
+                feedForwardSize = 12,
+                depth = 1
+            )
+        )
+        val engine = KellvynMultiBlockInferenceEngine(model, tokenizer)
+
+        val prompt = engine.buildBoundedPrompt(history, protocolTools())
+
+        assertTrue(prompt.contains("Pergunta anterior 1"))
+        assertTrue(prompt.contains("Resposta anterior 1"))
+        assertTrue(prompt.contains("Pergunta anterior 6"))
+        assertTrue(prompt.contains("Resposta anterior 6"))
+        assertEquals(12, prompt.lines().count { it.startsWith("MSG\t") })
+    }
+
+    @Test
     fun promptEncodesDecisionModeAndStableDialoguePolicyForTheNeuralModel() {
         val tokenizer = KellvynBpeTokenizer.train(
             listOf("KELLVYN_PROTOCOL_CONTEXT/1", "qual opcao devo escolher"),
