@@ -188,6 +188,8 @@ class KellvynAgentToolAvailabilityInstrumentedTest {
                 KellvynStudioCapability.GAME_INTERACTION,
                 KellvynStudioCapability.APP_CONTROL,
                 KellvynStudioCapability.SCENE_3D,
+                KellvynStudioCapability.CAD_PARAMETRIC,
+                KellvynStudioCapability.UI_LAYOUT,
                 KellvynStudioCapability.CODE_EXECUTION
             )
             assertTrue(registeredSpecs.none { spec ->
@@ -210,44 +212,26 @@ class KellvynAgentToolAvailabilityInstrumentedTest {
                 "automation_task_status",
                 KellvynBotOperationsStudio.HEALTH_TOOL
             )
-            val agentDesign = setOf(
-                KellvynAgentCreationStudio.CATALOG_TOOL,
-                KellvynAgentCreationStudio.INSPECT_TOOL,
-                KellvynAgentCreationStudio.PROFILE_HISTORY_TOOL,
-                KellvynAgentCreationStudio.PROFILE_PENDING_DIFF_TOOL,
-                KellvynAgentCreationStudio.PROFILE_REVISION_PREVIEW_TOOL
-            )
-            val agentLabTools = setOf(
-                KellvynAgentLabStudio.ENVIRONMENT_STATUS_TOOL,
-                KellvynAgentLabStudio.TRACE_LIST_TOOL,
-                KellvynAgentLabStudio.TRACE_INSPECT_TOOL,
-                KellvynAgentLabStudio.TRACE_COMPARE_TOOL,
-                KellvynAgentLabStudio.SPECIALIST_MATRIX_TOOL,
-                KellvynAgentLabStudio.DELEGATION_METRICS_TOOL,
-                KellvynAgentLabStudio.BENCHMARK_READINESS_TOOL
-            )
-            val agentEvaluation = setOf(
-                KellvynAgentCreationStudio.VALIDATE_TOOL,
-                KellvynAgentCreationStudio.BENCHMARK_CATALOG_TOOL
-            ) + agentLabTools
 
             val expectedByRole = mapOf(
                 KellvynSpecialistRole.RESEARCHER to dataModeling,
                 KellvynSpecialistRole.CODE_EXPLORER to codeNavigation + dataModeling,
-                KellvynSpecialistRole.REVIEWER to codeNavigation + securityAudit + dataModeling + agentEvaluation,
+                KellvynSpecialistRole.REVIEWER to codeNavigation + securityAudit + dataModeling,
                 KellvynSpecialistRole.TEST_ANALYST to deviceDiagnostics +
-                    setOf("android_build_environment_status") + agentEvaluation,
-                KellvynSpecialistRole.REASONING_ANALYST to dataModeling + deviceDiagnostics +
-                    setOf(KellvynAgentLabStudio.ENVIRONMENT_STATUS_TOOL),
-                KellvynSpecialistRole.LEARNING_ANALYST to dataModeling + agentEvaluation,
-                KellvynSpecialistRole.PROGRAMMING_ARCHITECT to codeNavigation + dataModeling + agentDesign + agentEvaluation,
+                    setOf("android_build_environment_status"),
+                KellvynSpecialistRole.REASONING_ANALYST to dataModeling + deviceDiagnostics,
+                KellvynSpecialistRole.LEARNING_ANALYST to dataModeling,
+                KellvynSpecialistRole.PROGRAMMING_ARCHITECT to codeNavigation + dataModeling,
                 KellvynSpecialistRole.MEMORY_ANALYST to setOf("memory_search"),
-                KellvynSpecialistRole.SECURITY_ANALYST to codeNavigation + securityAudit + setOf("android_build_environment_status") + agentEvaluation,
-                KellvynSpecialistRole.PLANNING_ANALYST to workflowAutomation + deviceDiagnostics + dataModeling + agentDesign + agentEvaluation,
-                KellvynSpecialistRole.DEBUGGER to codeNavigation + deviceDiagnostics + setOf("android_build_environment_status") + agentEvaluation,
+                KellvynSpecialistRole.SECURITY_ANALYST to codeNavigation + securityAudit +
+                    setOf("android_build_environment_status"),
+                KellvynSpecialistRole.PLANNING_ANALYST to workflowAutomation +
+                    deviceDiagnostics + dataModeling,
+                KellvynSpecialistRole.DEBUGGER to codeNavigation + deviceDiagnostics +
+                    setOf("android_build_environment_status"),
                 KellvynSpecialistRole.AUDITOR to codeNavigation + securityAudit + dataModeling +
-                    setOf("android_build_environment_status", "image_inspect") + agentDesign + agentEvaluation,
-                KellvynSpecialistRole.OPERATIONS_ANALYST to deviceDiagnostics + workflowAutomation + agentEvaluation,
+                    setOf("android_build_environment_status", "image_inspect"),
+                KellvynSpecialistRole.OPERATIONS_ANALYST to deviceDiagnostics + workflowAutomation,
                 KellvynSpecialistRole.VISUAL_ANALYST to setOf("image_inspect")
             )
 

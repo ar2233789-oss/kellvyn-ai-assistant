@@ -7,6 +7,8 @@ package com.kellvyn.assistant
  * this policy. Risk filtering is still performed independently by KellvynToolRegistry.
  */
 internal object KellvynSpecialistToolPolicy {
+    // Compatibility-only subsets for the retired specialist API. None of these roles or
+    // legacy agent studios is registered in the central KN-004 runtime.
     private val roleCapabilities: Map<KellvynSpecialistRole, Set<KellvynStudioCapability>> = mapOf(
         KellvynSpecialistRole.RESEARCHER to setOf(
             KellvynStudioCapability.WEB_RESEARCH,
@@ -17,16 +19,12 @@ internal object KellvynSpecialistToolPolicy {
             KellvynStudioCapability.DATA_MODELING
         ),
         KellvynSpecialistRole.REVIEWER to setOf(
-            KellvynStudioCapability.AGENT_EVALUATION,
             KellvynStudioCapability.CODE_NAVIGATION,
             KellvynStudioCapability.SECURITY_AUDIT,
-            KellvynStudioCapability.DATA_MODELING,
-            KellvynStudioCapability.UI_LAYOUT
+            KellvynStudioCapability.DATA_MODELING
         ),
         KellvynSpecialistRole.TEST_ANALYST to setOf(
-            KellvynStudioCapability.AGENT_EVALUATION,
-            KellvynStudioCapability.ANDROID_BUILD,
-            KellvynStudioCapability.ANDROID_DEVICE_TEST,
+            KellvynStudioCapability.ANDROID_BUILD_DIAGNOSTICS,
             KellvynStudioCapability.DEVICE_DIAGNOSTICS
         ),
         KellvynSpecialistRole.REASONING_ANALYST to setOf(
@@ -34,30 +32,21 @@ internal object KellvynSpecialistToolPolicy {
             KellvynStudioCapability.DEVICE_DIAGNOSTICS
         ),
         KellvynSpecialistRole.LEARNING_ANALYST to setOf(
-            KellvynStudioCapability.AGENT_EVALUATION,
-            KellvynStudioCapability.NEURAL_TRAINING,
-            KellvynStudioCapability.NEURAL_INFERENCE,
             KellvynStudioCapability.DATA_MODELING
         ),
         KellvynSpecialistRole.PROGRAMMING_ARCHITECT to setOf(
-            KellvynStudioCapability.AGENT_DESIGN,
-            KellvynStudioCapability.AGENT_EVALUATION,
             KellvynStudioCapability.CODE_NAVIGATION,
-            KellvynStudioCapability.UI_LAYOUT,
             KellvynStudioCapability.DATA_MODELING
         ),
         KellvynSpecialistRole.MEMORY_ANALYST to setOf(
             KellvynStudioCapability.MEMORY_READ
         ),
         KellvynSpecialistRole.SECURITY_ANALYST to setOf(
-            KellvynStudioCapability.AGENT_EVALUATION,
             KellvynStudioCapability.SECURITY_AUDIT,
             KellvynStudioCapability.CODE_NAVIGATION,
-            KellvynStudioCapability.ANDROID_BUILD
+            KellvynStudioCapability.ANDROID_BUILD_DIAGNOSTICS
         ),
         KellvynSpecialistRole.PLANNING_ANALYST to setOf(
-            KellvynStudioCapability.AGENT_DESIGN,
-            KellvynStudioCapability.AGENT_EVALUATION,
             KellvynStudioCapability.WORKFLOW_AUTOMATION,
             KellvynStudioCapability.TASK_QUEUE_DIAGNOSTICS,
             KellvynStudioCapability.BOT_DIAGNOSTICS,
@@ -65,36 +54,25 @@ internal object KellvynSpecialistToolPolicy {
             KellvynStudioCapability.DATA_MODELING
         ),
         KellvynSpecialistRole.DEBUGGER to setOf(
-            KellvynStudioCapability.AGENT_EVALUATION,
             KellvynStudioCapability.CODE_NAVIGATION,
-            KellvynStudioCapability.ANDROID_BUILD,
-            KellvynStudioCapability.ANDROID_DEVICE_TEST,
+            KellvynStudioCapability.ANDROID_BUILD_DIAGNOSTICS,
             KellvynStudioCapability.DEVICE_DIAGNOSTICS
         ),
         KellvynSpecialistRole.AUDITOR to setOf(
-            KellvynStudioCapability.AGENT_DESIGN,
-            KellvynStudioCapability.AGENT_EVALUATION,
             KellvynStudioCapability.CODE_NAVIGATION,
-            KellvynStudioCapability.ANDROID_BUILD,
-            KellvynStudioCapability.ANDROID_DEVICE_TEST,
+            KellvynStudioCapability.ANDROID_BUILD_DIAGNOSTICS,
             KellvynStudioCapability.VISUAL_ANALYSIS,
             KellvynStudioCapability.SECURITY_AUDIT,
             KellvynStudioCapability.DATA_MODELING
         ),
         KellvynSpecialistRole.OPERATIONS_ANALYST to setOf(
-            KellvynStudioCapability.AGENT_EVALUATION,
             KellvynStudioCapability.DEVICE_DIAGNOSTICS,
             KellvynStudioCapability.WORKFLOW_AUTOMATION,
             KellvynStudioCapability.TASK_QUEUE_DIAGNOSTICS,
             KellvynStudioCapability.BOT_DIAGNOSTICS
         ),
         KellvynSpecialistRole.VISUAL_ANALYST to setOf(
-            KellvynStudioCapability.VISUAL_ANALYSIS,
-            KellvynStudioCapability.UI_LAYOUT,
-            KellvynStudioCapability.RASTER_IMAGE_EDIT,
-            KellvynStudioCapability.VECTOR_GRAPHICS,
-            KellvynStudioCapability.SCENE_3D,
-            KellvynStudioCapability.CAD_PARAMETRIC
+            KellvynStudioCapability.VISUAL_ANALYSIS
         )
     )
 
