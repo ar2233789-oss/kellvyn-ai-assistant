@@ -241,8 +241,7 @@ internal class KellvynSecurityAuditStudio(
                 workloadClass = KellvynWorkloadClass.STANDARD,
                 estimatedWorkingSetBytes = 40L * 1024L * 1024L,
                 capabilities = setOf(
-                    KellvynStudioCapability.SECURITY_AUDIT,
-                    KellvynStudioCapability.CODE_NAVIGATION
+                    KellvynStudioCapability.SECURITY_AUDIT
                 )
             )
         )
@@ -251,8 +250,7 @@ internal class KellvynSecurityAuditStudio(
             moduleId = "security-audit",
             version = 1,
             capabilities = setOf(
-                KellvynStudioCapability.SECURITY_AUDIT,
-                KellvynStudioCapability.CODE_NAVIGATION
+                KellvynStudioCapability.SECURITY_AUDIT
             ),
             supportedExtensions = setOf(
                 "txt", "md", "json", "csv", "xml", "html", "css", "java", "kt", "kts",
