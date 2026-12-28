@@ -40,6 +40,19 @@ class KellvynTokenSamplerTest {
     }
 
     @Test
+    fun defaultSamplerDoesNotSuppressRepeatedByteTokens() {
+        val config = KellvynSamplingConfig(topK = 1, topP = 1.0f)
+        assertEquals(0.0f, config.repetitionPenalty, 0.0f)
+        val selected = KellvynTokenSampler.sample(
+            probabilities = floatArrayOf(0.52f, 0.48f),
+            recentTokens = List(12) { 0 },
+            config = config,
+            random = Random(11L)
+        )
+        assertEquals(0, selected)
+    }
+
+    @Test
     fun repetitionPenaltyCanMoveARecentlyRepeatedTokenOutOfTopK() {
         val selected = KellvynTokenSampler.sample(
             probabilities = floatArrayOf(0.6f, 0.4f),

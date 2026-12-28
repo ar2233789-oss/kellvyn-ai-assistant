@@ -116,7 +116,7 @@ class KellvynToolRegistryPromptSelectionTest {
             tool(
                 "vector_render_artwork",
                 "Cria ilustração vetorial SVG e prévia PNG a partir de formas geométricas.",
-                setOf(KellvynStudioCapability.VECTOR_GRAPHICS, KellvynStudioCapability.ARTIFACT_STORAGE)
+                setOf(KellvynStudioCapability.VECTOR_GRAPHICS, KellvynStudioCapability.ARTIFACT_STORAGE, KellvynStudioCapability.DOWNLOAD_EXPORT)
             ),
             tool(
                 "automation_schedule_resource_snapshot",

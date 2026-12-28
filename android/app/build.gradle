@@ -13,6 +13,14 @@ android {
         targetSdk 34
         versionCode 2
         versionName '1.1'
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+    }
+
+    // Keep deterministic CI-generated offline assets in the APK as well as checked-in assets.
+    sourceSets {
+        main {
+            assets.srcDirs = ["src/main/assets"]
+        }
     }
 
     compileOptions {
@@ -22,6 +30,12 @@ android {
 
     kotlinOptions {
         jvmTarget = '17'
+    }
+}
+
+tasks.withType(Test).configureEach {
+    testLogging {
+        showStandardStreams = true
     }
 }
 
@@ -36,7 +50,7 @@ dependencies {
     implementation 'org.jsoup:jsoup:1.23.2'
     implementation 'org.java-websocket:Java-WebSocket:1.6.0'
     // On-device project compiler: Java source -> DEX -> signed native APK.
-    implementation 'org.eclipse.jdt:ecj:3.38.0'
+    implementation 'org.eclipse.jdt:ecj:3.18.0'
     implementation 'com.android.tools:r8:9.3.19'
     implementation 'com.android.tools.build:apksig:9.3.1'
 }

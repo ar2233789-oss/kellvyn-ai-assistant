@@ -134,6 +134,47 @@ class KellvynNeuralModelStoreTest {
     }
 
     @Test
+    fun unapprovedTrainingCandidateIsSeparateFromTheActiveKn004Bundle() {
+        val active = trainMultiBlockSample(seed = 8410L)
+        val candidate = trainMultiBlockSample(seed = 8411L)
+        store.saveMultiBlock(active)
+        store.saveMultiBlockTrainingCandidate(candidate)
+
+        val restoredActive = store.loadMultiBlock()
+        val restoredCandidate = store.loadMultiBlockTrainingCandidate()
+
+        assertNotNull(restoredActive)
+        assertNotNull(restoredCandidate)
+        assertEquals(active.model.parameterFingerprint(), restoredActive!!.model.parameterFingerprint())
+        assertEquals(candidate.model.parameterFingerprint(), restoredCandidate!!.model.parameterFingerprint())
+        assertTrue(restoredCandidate.model.hasTrainingState())
+    }
+
+    @Test
+    fun verifiedTrainingCandidateBackupRecoversAfterCurrentCandidateCorruption() {
+        val first = trainMultiBlockSample(seed = 8412L)
+        val second = trainMultiBlockSample(seed = 8413L)
+        store.saveMultiBlockTrainingCandidate(first)
+        store.saveMultiBlockTrainingCandidate(second)
+
+        val current = File(root, "kellvyn-kn-004-training-candidate.bundle")
+        val backup = File(root, "kellvyn-kn-004-training-candidate.bundle.bak")
+        assertTrue(current.isFile)
+        assertTrue(backup.isFile)
+        val corrupted = current.readBytes()
+        corrupted[20] = (corrupted[20].toInt() xor 0x20).toByte()
+        current.writeBytes(corrupted)
+
+        val restored = store.loadMultiBlockTrainingCandidate()
+
+        assertNotNull(restored)
+        assertEquals(first.model.parameterFingerprint(), restored!!.model.parameterFingerprint())
+        assertTrue(restored.model.hasTrainingState())
+        assertTrue(current.isFile)
+        assertFalse(backup.exists())
+    }
+
+    @Test
     fun loadMultiBlockForInferenceOmitsOptimizerStateAndKeepsModelOutput() {
         val trained = trainMultiBlockSample(seed = 8404L)
         store.saveMultiBlock(trained)

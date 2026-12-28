@@ -23,7 +23,22 @@ class LocalBrain(context: Context) : AutoCloseable {
 
     private val runtime = KellvynRuntime(context.applicationContext)
 
-    fun hasModel(): Boolean = runtime.isReady()
+    /**
+     * The locked chat screen uses this as its local-request gate. A bundled trainable
+     * corpus lets the explicit KELLVYN/1 training command reach the runtime even before
+     * the Transformer checkpoint exists; ordinary replies still fail closed until approval.
+     */
+    fun hasModel(): Boolean =
+        runtime.isReady() || runtime.hasBundledJointTrainingCorpus()
+
+    /** External bot services require an approved central kernel, never just a trainable corpus. */
+    fun hasApprovedRuntime(): Boolean = runtime.isReady()
+
+    /** Allows an explicit local JSONL training request before a checkpoint is installed. */
+    fun canStartLocalTraining(prompt: String, attachmentName: String?): Boolean =
+        !attachmentName.isNullOrBlank() &&
+            KellvynLocalTrainingRequest.isExplicit(prompt) &&
+            KellvynLocalTrainingRequest.isJsonlFile(attachmentName)
 
     fun hasActiveConversation(): Boolean = runtime.hasActiveConversation()
 
@@ -33,6 +48,32 @@ class LocalBrain(context: Context) : AutoCloseable {
 
     fun trainOwnMultiBlockModelFromUri(uri: Uri, listener: TrainingListener) {
         runtime.trainOwnMultiBlockModelFromUri(uri, object : KellvynRuntime.TrainingListener {
+            override fun onStatus(message: String) = listener.onStatus(message)
+            override fun onComplete(summary: String) = listener.onComplete(summary)
+            override fun onError(message: String) = listener.onError(message)
+        })
+    }
+
+    /** Explicit KELLVYN/1 training uses the same single local Transformer and strict gates. */
+    fun canStartJointProtocolTraining(prompt: String, attachmentName: String?): Boolean =
+        !attachmentName.isNullOrBlank() &&
+            KellvynLocalTrainingRequest.isJointProtocolExplicit(prompt) &&
+            KellvynLocalTrainingRequest.isJsonlFile(attachmentName)
+
+    fun trainOwnJointProtocolModelFromUri(uri: Uri, listener: TrainingListener) {
+        runtime.trainOwnJointProtocolModelFromUri(uri, object : KellvynRuntime.TrainingListener {
+            override fun onStatus(message: String) = listener.onStatus(message)
+            override fun onComplete(summary: String) = listener.onComplete(summary)
+            override fun onError(message: String) = listener.onError(message)
+        })
+    }
+
+    /** The bundled corpus is used only after an explicit owner training command. */
+    fun canStartBundledJointProtocolTraining(prompt: String): Boolean =
+        KellvynLocalTrainingRequest.isJointProtocolExplicit(prompt)
+
+    fun trainOwnBundledJointProtocolModel(listener: TrainingListener) {
+        runtime.trainOwnBundledJointProtocolModel(object : KellvynRuntime.TrainingListener {
             override fun onStatus(message: String) = listener.onStatus(message)
             override fun onComplete(summary: String) = listener.onComplete(summary)
             override fun onError(message: String) = listener.onError(message)

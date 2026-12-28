@@ -15,7 +15,7 @@ import org.junit.Test
  */
 class KellvynKNAgentIntegrationContractTest {
     @Test
-    fun protocolDelegationRunsSpecialistWithLeastPrivilegeAndUntrustedHandoff() = runBlocking {
+    fun protocolDelegationIsRejectedByTheSingleCentralBrain() = runBlocking {
         val engine = ProtocolScriptedEngine(
             delegate(
                 role = KellvynSpecialistRole.CODE_EXPLORER,
@@ -23,12 +23,7 @@ class KellvynKNAgentIntegrationContractTest {
                 context = "Somente o trecho autorizado.",
                 tools = setOf("read_source", "delete_source")
             ),
-            callTool(
-                name = "read_source",
-                arguments = mapOf("path" to "src/Validator.kt")
-            ),
-            final("A validação rejeita caminhos fora do workspace."),
-            final("O especialista confirmou a validação de caminhos.")
+            final("Resolvi a solicitação diretamente, sem delegar.")
         )
         val readTool = RecordingTool(
             KellvynToolSpec(
@@ -37,7 +32,7 @@ class KellvynKNAgentIntegrationContractTest {
                 requiredArguments = setOf("path"),
                 capabilities = setOf(KellvynStudioCapability.CODE_NAVIGATION)
             ),
-            KellvynToolResult(true, "class Validator { fun checkPath() = rejectTraversal() }")
+            KellvynToolResult(true, "conteúdo que não deve ser lido")
         )
         val deleteTool = RecordingTool(
             KellvynToolSpec(
@@ -49,44 +44,30 @@ class KellvynKNAgentIntegrationContractTest {
             KellvynToolResult(true, "deleted")
         )
         val recorder = RecordingTraceRecorder()
-        val agent = KellvynAgent(
+        val engineUnderTest = KellvynAgent(
             inference = engine,
             tools = KellvynToolRegistry(listOf(readTool, deleteTool)),
             config = KellvynAgentConfig(maxDelegations = 1, allowDelegation = true),
             skillRegistry = KellvynSkillRegistry.empty(),
-            traceSessionFactory = {
-                KellvynAgentLabTraceSession.create(recorder)
-            }
+            traceSessionFactory = { KellvynAgentLabTraceSession.create(recorder) }
         )
 
-        val result = agent.run(
-            "Revise o validador. Não revele o contexto privado do coordenador."
-        )
+        val result = engineUnderTest.run("Revise o validador sem delegar.")
 
         assertTrue(result is KellvynAgentResult.Completed)
-        assertTrue((result as KellvynAgentResult.Completed).answer.contains("especialista confirmou"))
-        assertEquals(4, engine.histories.size)
-        assertEquals(setOf("read_source", "delete_source"), engine.toolsSeen[0].map { it.name }.toSet())
-        assertEquals(listOf("read_source"), engine.toolsSeen[1].map { it.name })
-        assertEquals(listOf("read_source"), engine.toolsSeen[2].map { it.name })
-        assertEquals(1, readTool.executions)
-        assertEquals(0, deleteTool.executions)
-
-        assertTrue(engine.histories[1].first().content.contains("Explorador de código"))
-        assertTrue(engine.histories[1].joinToString("\n") { it.content }.contains("Somente o trecho autorizado"))
-        assertFalse(engine.histories[1].joinToString("\n") { it.content }
-            .contains("contexto privado do coordenador"))
-
-        assertTrue(engine.histories[2].any {
-            it.source == "tool:read_source" && it.trust == KellvynTrustLevel.UNTRUSTED
-        })
-        assertTrue(engine.histories[3].any {
-            it.source == "specialist:code_explorer" &&
+        assertTrue((result as KellvynAgentResult.Completed).answer.contains("diretamente"))
+        assertEquals(2, engine.histories.size)
+        assertTrue(engine.histories[1].any {
+            it.source == "central-policy" &&
                 it.trust == KellvynTrustLevel.UNTRUSTED &&
-                it.content.contains("A validação rejeita caminhos")
+                it.content.contains("Não há agentes ou especialistas disponíveis")
         })
-        assertTrue(recorder.events.any { it.kind == KellvynAgentLabEventKind.DELEGATION_STARTED })
-        assertTrue(recorder.events.any { it.kind == KellvynAgentLabEventKind.DELEGATION_FINISHED })
+        assertEquals(0, readTool.executions)
+        assertEquals(0, deleteTool.executions)
+        assertFalse(recorder.events.any {
+            it.kind == KellvynAgentLabEventKind.DELEGATION_STARTED ||
+                it.kind == KellvynAgentLabEventKind.DELEGATION_FINISHED
+        })
     }
 
     @Test
@@ -109,14 +90,9 @@ class KellvynKNAgentIntegrationContractTest {
             skillRegistry = KellvynSkillRegistry.empty()
         )
 
-        var rejected = false
-        try {
-            agent.run("Leia o arquivo.")
-        } catch (_: IllegalArgumentException) {
-            rejected = true
-        }
+        val result = agent.run("Leia o arquivo.")
 
-        assertTrue(rejected)
+        assertTrue(result is KellvynAgentResult.Failed)
         assertEquals(0, tool.executions)
     }
 

@@ -13,6 +13,7 @@ import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.max
+import kotlin.math.pow
 import kotlin.math.sqrt
 
 /**
@@ -40,7 +41,7 @@ internal class KellvynMultiBlockTransformer private constructor(
         val headCount: Int = 4,
         val feedForwardSize: Int = 64,
         val depth: Int = 2,
-        val seed: Long = 20261120L
+        val seed: Long = 7L
     ) {
         init {
             require(vocabularySize in 256..8192)
@@ -70,7 +71,7 @@ internal class KellvynMultiBlockTransformer private constructor(
             val attentionCacheBytes =
                 depth.toLong() * headCount.toLong() *
                     contextLength.toLong() * contextLength.toLong() * 4L
-            require(attentionCacheBytes <= 32L * 1024L * 1024L) {
+            require(attentionCacheBytes <= 128L * 1024L * 1024L) {
                 "A matriz de atenção KN-004 excede o orçamento de memória de sequência."
             }
         }
@@ -91,7 +92,7 @@ internal class KellvynMultiBlockTransformer private constructor(
                         4L * embedding * embedding + 4L * embedding +
                             3L * embedding * feedForward
                     )
-            val weightsMomentsAndGradients = parameterCount * 16L
+            val weightsMomentsAndGradients = parameterCount * 20L
             val attentionMaps = layers * headCount.toLong() *
                 contextLength.toLong() * contextLength.toLong() * 4L
             val activationBuffers = layers * contextLength.toLong() *
@@ -204,7 +205,8 @@ internal class KellvynMultiBlockTransformer private constructor(
     private data class ForwardPass(
         val embeddings: Array<FloatArray>,
         val blocks: List<BlockForward>,
-        val probabilities: FloatArray
+        val probabilities: FloatArray,
+        val probabilitiesByPosition: Array<FloatArray>? = null
     )
 
     init {
@@ -498,6 +500,28 @@ internal class KellvynMultiBlockTransformer private constructor(
     internal fun hasTrainingState(): Boolean =
         firstMoment != null && secondMoment != null
 
+    /**
+     * Produces an immutable training snapshot for periodic checkpoint callbacks.
+     * The live model continues training independently; weights and both AdamW moments
+     * are copied together with their counters so the manifest and checkpoint stay atomic.
+     */
+    internal fun deepCopyForTrainingCheckpoint(): KellvynMultiBlockTransformer {
+        val first = requireNotNull(firstMoment) {
+            "Não é possível criar snapshot sem o primeiro momento AdamW."
+        }
+        val second = requireNotNull(secondMoment) {
+            "Não é possível criar snapshot sem o segundo momento AdamW."
+        }
+        return KellvynMultiBlockTransformer(
+            config = config,
+            parameters = copyParameters(parameters),
+            firstMoment = copyParameters(first),
+            secondMoment = copyParameters(second),
+            trainingSteps = trainingSteps,
+            optimizerSteps = optimizerSteps
+        )
+    }
+
     fun evaluateNextTokenProbabilities(contextTokenIds: IntArray): FloatArray {
         validateContext(contextTokenIds)
         return forward(contextTokenIds, firstAbsolutePosition = 0).probabilities.copyOf()
@@ -554,6 +578,303 @@ internal class KellvynMultiBlockTransformer private constructor(
         cancellationCheck?.invoke()
         val initialLoss = evaluateCompletionLoss(promptTokenIds, completionTokenIds)
         repeat(epochs) {
+            trainCompletionPassValidated(
+                promptTokenIds, completionTokenIds, learningRate, weightDecay, cancellationCheck
+            )
+        }
+        cancellationCheck?.invoke()
+        val finalLoss = evaluateCompletionLoss(promptTokenIds, completionTokenIds)
+        return TrainingReport(
+            initialLoss, finalLoss, completionTokenIds.size, epochs, trainingSteps
+        )
+    }
+
+    /**
+     * Executes one TRAIN-example epoch without calculating per-example report losses.
+     * The corpus pipeline measures validation loss once before/after the full schedule.
+     */
+    internal fun trainCompletionEpoch(
+        promptTokenIds: IntArray,
+        completionTokenIds: IntArray,
+        learningRate: Float = 0.003f,
+        weightDecay: Float = DEFAULT_WEIGHT_DECAY,
+        cancellationCheck: (() -> Unit)? = null
+    ) {
+        validateCompletion(promptTokenIds, completionTokenIds)
+        check(hasTrainingState()) {
+            "Treinamento KN-004 indisponível: o modelo foi carregado em modo somente inferência."
+        }
+        require(completionTokenIds.size.toLong() <= MAX_TRAINING_STEPS_PER_CALL)
+        validateOptimizerArguments(learningRate, weightDecay)
+        cancellationCheck?.invoke()
+        trainCompletionPassValidated(
+            promptTokenIds, completionTokenIds, learningRate, weightDecay, cancellationCheck
+        )
+        cancellationCheck?.invoke()
+    }
+
+    /**
+     * Trains one completion with a single causal forward/backward pass when the full
+     * prompt and completion fit in the context window. Longer samples retain the exact
+     * rolling-context token path, so no target tokens are truncated.
+     */
+    internal fun trainCompletionSequenceEpoch(
+        promptTokenIds: IntArray,
+        completionTokenIds: IntArray,
+        learningRate: Float = 0.003f,
+        weightDecay: Float = DEFAULT_WEIGHT_DECAY,
+        scheduledSamplingProbability: Float = 0.0f,
+        samplingSeed: Long = 7L,
+        endOfSequenceTokenId: Int? = null,
+        cancellationCheck: (() -> Unit)? = null
+    ) {
+        validateCompletion(promptTokenIds, completionTokenIds)
+        check(hasTrainingState()) {
+            "Treinamento KN-004 indisponível: o modelo foi carregado em modo somente inferência."
+        }
+        require(completionTokenIds.size.toLong() <= MAX_TRAINING_STEPS_PER_CALL)
+        validateOptimizerArguments(learningRate, weightDecay)
+        require(scheduledSamplingProbability.isFinite() &&
+            scheduledSamplingProbability in 0.0f..0.5f) {
+            "A probabilidade de scheduled sampling KN-004 deve estar entre 0 e 0,5."
+        }
+        require(endOfSequenceTokenId == null || endOfSequenceTokenId in 0 until config.vocabularySize)
+        cancellationCheck?.invoke()
+
+        if (promptTokenIds.size.toLong() + completionTokenIds.size.toLong() - 1L <=
+            config.contextLength.toLong()
+        ) {
+            val context = buildScheduledSamplingContext(
+                promptTokenIds = promptTokenIds,
+                completionTokenIds = completionTokenIds,
+                replacementProbability = scheduledSamplingProbability,
+                random = Random(samplingSeed),
+                endOfSequenceTokenId = endOfSequenceTokenId,
+                cancellationCheck = cancellationCheck
+            )
+            val targetPositions = IntArray(completionTokenIds.size) { index ->
+                promptTokenIds.lastIndex + index
+            }
+            trainOneSequence(
+                context, targetPositions, completionTokenIds, learningRate, weightDecay
+            )
+        } else {
+            trainCompletionPassValidated(
+                promptTokenIds = promptTokenIds,
+                completionTokenIds = completionTokenIds,
+                learningRate = learningRate,
+                weightDecay = weightDecay,
+                cancellationCheck = cancellationCheck,
+                scheduledSamplingProbability = scheduledSamplingProbability,
+                samplingSeed = samplingSeed,
+                endOfSequenceTokenId = endOfSequenceTokenId
+            )
+        }
+        cancellationCheck?.invoke()
+    }
+
+    /**
+     * Mini-lote teacher-forcing: calcula a média dos gradientes de cada completion
+     * antes de um único update AdamW. Cada amostra mantém a loss média sobre seus
+     * próprios tokens, depois as amostras recebem peso igual no mini-lote.
+     */
+    internal fun trainCompletionSequenceBatch(
+        examples: List<Pair<IntArray, IntArray>>,
+        learningRate: Float = 0.003f,
+        weightDecay: Float = DEFAULT_WEIGHT_DECAY,
+        scheduledSamplingProbability: Float = 0.0f,
+        samplingSeed: Long = 7L,
+        endOfSequenceTokenId: Int? = null,
+        cancellationCheck: (() -> Unit)? = null
+    ) {
+        require(examples.size in 1..64)
+        check(hasTrainingState()) {
+            "Treinamento KN-004 indisponível: o modelo foi carregado em modo somente inferência."
+        }
+        validateOptimizerArguments(learningRate, weightDecay)
+        require(scheduledSamplingProbability.isFinite() &&
+            scheduledSamplingProbability in 0.0f..0.5f) {
+            "A probabilidade de scheduled sampling KN-004 deve estar entre 0 e 0,5."
+        }
+        require(endOfSequenceTokenId == null || endOfSequenceTokenId in 0 until config.vocabularySize)
+        val samplingRandom = Random(samplingSeed)
+        val accumulated = zeroParameters(config)
+        val accumulatedArrays = accumulated.arrays()
+        cancellationCheck?.invoke()
+
+        examples.forEachIndexed { exampleIndex, (promptTokenIds, completionTokenIds) ->
+            cancellationCheck?.invoke()
+            validateCompletion(promptTokenIds, completionTokenIds)
+            val fitsInWindow =
+                promptTokenIds.size.toLong() + completionTokenIds.size.toLong() - 1L <=
+                    config.contextLength.toLong()
+
+            if (fitsInWindow) {
+                val context = buildScheduledSamplingContext(
+                    promptTokenIds = promptTokenIds,
+                    completionTokenIds = completionTokenIds,
+                    replacementProbability = scheduledSamplingProbability,
+                    random = samplingRandom,
+                    endOfSequenceTokenId = endOfSequenceTokenId,
+                    cancellationCheck = cancellationCheck
+                )
+                val targetPositions = IntArray(completionTokenIds.size) { index ->
+                    promptTokenIds.lastIndex + index
+                }
+                val sampleGradients = computeSequenceGradients(
+                    context, targetPositions, completionTokenIds
+                ).arrays()
+                require(sampleGradients.size == accumulatedArrays.size)
+                for (groupIndex in accumulatedArrays.indices) {
+                    val target = accumulatedArrays[groupIndex]
+                    val source = sampleGradients[groupIndex]
+                    require(target.size == source.size)
+                    for (parameterIndex in target.indices) {
+                        target[parameterIndex] += source[parameterIndex]
+                    }
+                }
+            } else {
+                // Long targets keep the complete causal history through a bounded rolling
+                // window. Accumulate each target's mean-per-example gradient, then let the
+                // enclosing mini-batch apply AdamW once. This avoids one full optimizer update
+                // per target token while preserving every completion token and its context.
+                val longSampleRandom = Random(samplingSeed + exampleIndex.toLong())
+                val sampledPrefix = if (scheduledSamplingProbability > 0.0f) {
+                    ArrayList<Int>(promptTokenIds.size + completionTokenIds.size).apply {
+                        promptTokenIds.forEach { add(it) }
+                    }
+                } else {
+                    null
+                }
+                val targetScale = 1.0f / completionTokenIds.size.toFloat()
+                for (targetIndex in completionTokenIds.indices) {
+                    if (targetIndex and 7 == 0) cancellationCheck?.invoke()
+                    val context = sampledPrefix?.takeLast(config.contextLength)?.toIntArray()
+                        ?: contextFor(promptTokenIds, completionTokenIds, targetIndex)
+                    val targetToken = completionTokenIds[targetIndex]
+                    val selectedToken = if (sampledPrefix != null &&
+                        longSampleRandom.nextFloat() < scheduledSamplingProbability
+                    ) {
+                        val predictedToken = predictNext(context)
+                        if (endOfSequenceTokenId == null || predictedToken != endOfSequenceTokenId) {
+                            predictedToken
+                        } else {
+                            targetToken
+                        }
+                    } else {
+                        targetToken
+                    }
+                    val tokenGradients = computeGradients(context, targetToken).arrays()
+                    require(tokenGradients.size == accumulatedArrays.size)
+                    for (groupIndex in accumulatedArrays.indices) {
+                        val target = accumulatedArrays[groupIndex]
+                        val source = tokenGradients[groupIndex]
+                        require(target.size == source.size)
+                        for (parameterIndex in target.indices) {
+                            target[parameterIndex] += source[parameterIndex] * targetScale
+                        }
+                    }
+                    sampledPrefix?.add(selectedToken)
+                }
+            }
+        }
+
+        val scale = 1.0f / examples.size.toFloat()
+        for (array in accumulatedArrays) {
+            for (index in array.indices) array[index] *= scale
+        }
+        cancellationCheck?.invoke()
+        applyGradients(accumulated, learningRate, weightDecay)
+        cancellationCheck?.invoke()
+    }
+
+    /**
+     * Builds a causal prefix with a deterministic fraction of previous gold tokens replaced
+     * by greedy predictions from the current KN-004 weights. Gold targets remain unchanged,
+     * teaching the decoder to recover when its own generated output diverges.
+     */
+    private fun buildScheduledSamplingContext(
+        promptTokenIds: IntArray,
+        completionTokenIds: IntArray,
+        replacementProbability: Float,
+        random: Random,
+        endOfSequenceTokenId: Int?,
+        cancellationCheck: (() -> Unit)?
+    ): IntArray {
+        val previousTokenCount = completionTokenIds.lastIndex
+        if (replacementProbability <= 0.0f || previousTokenCount <= 0) {
+            return promptTokenIds + completionTokenIds.copyOfRange(0, previousTokenCount)
+        }
+        val session = newGenerationSession(promptTokenIds)
+        val sampledPreviousTokens = IntArray(previousTokenCount)
+        for (index in 0 until previousTokenCount) {
+            if (index and 7 == 0) cancellationCheck?.invoke()
+            val goldToken = completionTokenIds[index]
+            val selectedToken = if (random.nextFloat() < replacementProbability) {
+                val modelToken = session.predictNext()
+                if (endOfSequenceTokenId == null || modelToken != endOfSequenceTokenId) {
+                    modelToken
+                } else {
+                    goldToken
+                }
+            } else {
+                goldToken
+            }
+            sampledPreviousTokens[index] = selectedToken
+            session.appendToken(selectedToken)
+        }
+        return promptTokenIds + sampledPreviousTokens
+    }
+
+    internal fun evaluateSequenceLoss(
+        contextTokenIds: IntArray,
+        targetPositions: IntArray,
+        targetTokenIds: IntArray
+    ): Double {
+        validateContext(contextTokenIds)
+        validateSequenceTargets(contextTokenIds, targetPositions, targetTokenIds)
+        val retainAllPositions = targetPositions.size > 1 ||
+            targetPositions[0] != contextTokenIds.lastIndex
+        val pass = forward(contextTokenIds, retainPositionProbabilities = retainAllPositions)
+        var total = 0.0
+        for (index in targetPositions.indices) {
+            val probabilities = pass.probabilitiesByPosition?.get(targetPositions[index])
+                ?: pass.probabilities
+            total -= ln(max(probabilities[targetTokenIds[index]].toDouble(), 1.0e-12))
+        }
+        return total / targetPositions.size.toDouble()
+    }
+
+    internal fun checkSequenceGradients(
+        contextTokenIds: IntArray,
+        targetPositions: IntArray,
+        targetTokenIds: IntArray,
+        epsilon: Double = 0.005,
+        maxCoordinatesPerGroup: Int = 2
+    ): GradientCheckReport {
+        validateContext(contextTokenIds)
+        validateSequenceTargets(contextTokenIds, targetPositions, targetTokenIds)
+        require(epsilon in 0.00001..0.01)
+        require(maxCoordinatesPerGroup in 1..8)
+        val gradients = computeSequenceGradients(contextTokenIds, targetPositions, targetTokenIds)
+        return gradientCheckReport(gradients, epsilon, maxCoordinatesPerGroup) {
+            evaluateSequenceLoss(contextTokenIds, targetPositions, targetTokenIds)
+        }
+    }
+
+    private fun trainCompletionPassValidated(
+        promptTokenIds: IntArray,
+        completionTokenIds: IntArray,
+        learningRate: Float,
+        weightDecay: Float,
+        cancellationCheck: (() -> Unit)?,
+        scheduledSamplingProbability: Float = 0.0f,
+        samplingSeed: Long = 7L,
+        endOfSequenceTokenId: Int? = null
+    ) {
+        require(scheduledSamplingProbability.isFinite() &&
+            scheduledSamplingProbability in 0.0f..0.5f)
+        if (scheduledSamplingProbability <= 0.0f) {
             for (index in completionTokenIds.indices) {
                 if (index and 15 == 0) cancellationCheck?.invoke()
                 trainOne(
@@ -563,12 +884,30 @@ internal class KellvynMultiBlockTransformer private constructor(
                     weightDecay
                 )
             }
+            return
         }
-        cancellationCheck?.invoke()
-        val finalLoss = evaluateCompletionLoss(promptTokenIds, completionTokenIds)
-        return TrainingReport(
-            initialLoss, finalLoss, completionTokenIds.size, epochs, trainingSteps
-        )
+
+        require(endOfSequenceTokenId == null || endOfSequenceTokenId in 0 until config.vocabularySize)
+        val random = Random(samplingSeed)
+        val sampledPrefix = ArrayList<Int>(promptTokenIds.size + completionTokenIds.size)
+        promptTokenIds.forEach(sampledPrefix::add)
+        for (index in completionTokenIds.indices) {
+            if (index and 7 == 0) cancellationCheck?.invoke()
+            val context = sampledPrefix.takeLast(config.contextLength).toIntArray()
+            val goldToken = completionTokenIds[index]
+            val selectedToken = if (random.nextFloat() < scheduledSamplingProbability) {
+                val predictedToken = predictNext(context)
+                if (endOfSequenceTokenId == null || predictedToken != endOfSequenceTokenId) {
+                    predictedToken
+                } else {
+                    goldToken
+                }
+            } else {
+                goldToken
+            }
+            trainOne(context, goldToken, learningRate, weightDecay)
+            sampledPrefix += selectedToken
+        }
     }
 
     internal fun checkGradients(
@@ -581,8 +920,19 @@ internal class KellvynMultiBlockTransformer private constructor(
         require(targetTokenId in 0 until config.vocabularySize)
         require(epsilon in 0.00001..0.01)
         require(maxCoordinatesPerGroup in 1..8)
+        return gradientCheckReport(
+            computeGradients(contextTokenIds, targetTokenId),
+            epsilon,
+            maxCoordinatesPerGroup
+        ) { singleLoss(contextTokenIds, targetTokenId) }
+    }
 
-        val gradients = computeGradients(contextTokenIds, targetTokenId)
+    private fun gradientCheckReport(
+        gradients: ParameterSet,
+        epsilon: Double,
+        maxCoordinatesPerGroup: Int,
+        loss: () -> Double
+    ): GradientCheckReport {
         val parameterGroups = parameters.namedArrays()
         val gradientGroups = gradients.namedArrays()
         require(parameterGroups.map { it.first } == gradientGroups.map { it.first })
@@ -600,9 +950,9 @@ internal class KellvynMultiBlockTransformer private constructor(
                 val original = values[parameterIndex]
                 try {
                     values[parameterIndex] = (original.toDouble() + epsilon).toFloat()
-                    val plus = singleLoss(contextTokenIds, targetTokenId)
+                    val plus = loss()
                     values[parameterIndex] = (original.toDouble() - epsilon).toFloat()
-                    val minus = singleLoss(contextTokenIds, targetTokenId)
+                    val minus = loss()
                     val numeric = (plus - minus) / (2.0 * epsilon)
                     val analytic = gradient[parameterIndex].toDouble()
                     require(numeric.isFinite() && analytic.isFinite())
@@ -707,6 +1057,181 @@ internal class KellvynMultiBlockTransformer private constructor(
         return session.outputTokenIds()
     }
 
+    /**
+     * Diagnostic beam decoder. It is deliberately separate from generate(): a candidate
+     * decoder must demonstrate better VALIDATION behavior before becoming the runtime default.
+     * EOS hypotheses are retained separately so a short finished path cannot evict every
+     * still-growing path from the active beam.
+     */
+    internal fun generateBeamSearch(
+        prefixTokenIds: IntArray,
+        maxNewTokens: Int,
+        endTokenId: Int? = null,
+        beamWidth: Int = 4,
+        candidatesPerBeam: Int = 8,
+        lengthPenalty: Double = 0.6,
+        cancellationCheck: (() -> Unit)? = null
+    ): IntArray {
+        require(prefixTokenIds.isNotEmpty())
+        require(prefixTokenIds.all { it in 0 until config.vocabularySize })
+        require(prefixTokenIds.size <= config.contextLength)
+        require(maxNewTokens in 0..4096)
+        require(endTokenId == null || endTokenId in 0 until config.vocabularySize)
+        require(beamWidth in 1..16)
+        require(candidatesPerBeam in 1..64)
+        require(lengthPenalty.isFinite() && lengthPenalty in 0.0..2.0)
+        if (maxNewTokens == 0) return intArrayOf()
+
+        data class ActiveBeam(
+            val session: GenerationSession,
+            val generated: IntArray,
+            val pathKey: String,
+            val logProbability: Double
+        )
+        data class Expansion(
+            val parent: ActiveBeam,
+            val token: Int,
+            val logProbability: Double,
+            val score: Double,
+            val finished: Boolean
+        )
+        data class FinishedBeam(
+            val generated: IntArray,
+            val logProbability: Double,
+            val endedWithEos: Boolean,
+            val score: Double,
+            val pathKey: String
+        )
+
+        fun normalizedScore(generatedLength: Int, logProbability: Double): Double {
+            val length = generatedLength.coerceAtLeast(1)
+            val penalty = ((5.0 + length.toDouble()) / 6.0).pow(lengthPenalty)
+            return logProbability / penalty
+        }
+
+        // Retain only the best K token IDs. Sorting every vocabulary entry at every beam
+        // expansion allocated a full index list even though only a handful of tokens survived.
+        fun topTokenIds(probabilities: FloatArray, limit: Int): MutableList<Int> {
+            val selected = ArrayList<Int>(minOf(limit, probabilities.size))
+            for (token in probabilities.indices) {
+                var insertionIndex = selected.size
+                for (index in selected.indices) {
+                    val current = selected[index]
+                    val candidateProbability = probabilities[token]
+                    val currentProbability = probabilities[current]
+                    if (
+                        candidateProbability > currentProbability ||
+                        (candidateProbability == currentProbability && token < current)
+                    ) {
+                        insertionIndex = index
+                        break
+                    }
+                }
+                if (insertionIndex < limit) {
+                    selected.add(insertionIndex, token)
+                    if (selected.size > limit) selected.removeAt(selected.lastIndex)
+                } else if (selected.size < limit) {
+                    selected.add(token)
+                }
+            }
+            return selected
+        }
+
+        val expansionComparator = compareByDescending<Expansion> { it.score }
+            .thenBy { it.parent.pathKey }
+            .thenBy { it.token }
+        val finishedComparator = compareByDescending<FinishedBeam> { it.score }
+            .thenBy { it.pathKey }
+
+        var active = listOf(
+            ActiveBeam(
+                session = newGenerationSession(prefixTokenIds),
+                generated = intArrayOf(),
+                pathKey = "",
+                logProbability = 0.0
+            )
+        )
+        val completed = mutableListOf<FinishedBeam>()
+
+        for (step in 0 until maxNewTokens) {
+            cancellationCheck?.invoke()
+            val expansions = ArrayList<Expansion>(active.size * (candidatesPerBeam + 1))
+            active.forEach { beam ->
+                cancellationCheck?.invoke()
+                val probabilities = beam.session.nextTokenProbabilities()
+                val candidates = topTokenIds(probabilities, candidatesPerBeam)
+                if (endTokenId != null && endTokenId !in candidates) {
+                    candidates += endTokenId
+                }
+                for (token in candidates) {
+                    val finished = endTokenId != null && token == endTokenId
+                    val logProbability = beam.logProbability +
+                        ln(max(probabilities[token].toDouble(), 1.0e-30))
+                    expansions += Expansion(
+                        parent = beam,
+                        token = token,
+                        logProbability = logProbability,
+                        score = normalizedScore(beam.generated.size + 1, logProbability),
+                        finished = finished
+                    )
+                }
+            }
+
+            expansions.asSequence()
+                .filter { it.finished }
+                .map {
+                    // Parent token arrays are immutable: completed beams can share them safely.
+                    FinishedBeam(
+                        generated = it.parent.generated,
+                        logProbability = it.logProbability,
+                        endedWithEos = true,
+                        score = it.score,
+                        pathKey = it.parent.pathKey
+                    )
+                }
+                .forEach(completed::add)
+            completed.sortWith(finishedComparator)
+            while (completed.size > beamWidth) completed.removeAt(completed.lastIndex)
+
+            active = expansions.asSequence()
+                .filterNot { it.finished }
+                .sortedWith(expansionComparator)
+                .take(beamWidth)
+                .map { candidate ->
+                    val parent = candidate.parent
+                    val fork = parent.session.fork()
+                    fork.appendToken(candidate.token)
+                    ActiveBeam(
+                        session = fork,
+                        generated = parent.generated + candidate.token,
+                        pathKey = if (parent.pathKey.isEmpty()) {
+                            candidate.token.toString()
+                        } else {
+                            parent.pathKey + "," + candidate.token
+                        },
+                        logProbability = candidate.logProbability
+                    )
+                }
+                .toList()
+            if (active.isEmpty()) break
+        }
+
+        val unfinished = active.map { beam ->
+            FinishedBeam(
+                generated = beam.generated,
+                logProbability = beam.logProbability,
+                endedWithEos = false,
+                score = normalizedScore(beam.generated.size, beam.logProbability),
+                pathKey = beam.pathKey
+            )
+        }
+        return (completed + unfinished)
+            .maxWithOrNull(compareBy<FinishedBeam> { it.score }.thenBy { it.pathKey })
+            ?.generated
+            ?.copyOf()
+            ?: intArrayOf()
+    }
+
     fun newGenerationSession(prefixTokenIds: IntArray): GenerationSession =
         GenerationSession(prefixTokenIds.copyOf())
 
@@ -715,7 +1240,10 @@ internal class KellvynMultiBlockTransformer private constructor(
      * RoPE positions remain absolute as the oldest entry is evicted from the sliding window.
      * Caches are transient and are never serialized into model checkpoints.
      */
-    internal inner class GenerationSession internal constructor(prefixTokenIds: IntArray) {
+    internal inner class GenerationSession internal constructor(
+        prefixTokenIds: IntArray,
+        copyFrom: GenerationSession? = null
+    ) {
         private val outputTokens = ArrayList<Int>(prefixTokenIds.size + 64)
         private val contextTokens = ArrayList<Int>(config.contextLength)
         private val keyCaches = List(config.depth) {
@@ -728,15 +1256,42 @@ internal class KellvynMultiBlockTransformer private constructor(
         private var latestProbabilities: FloatArray? = null
 
         init {
-            require(prefixTokenIds.isNotEmpty()) { "O prefixo da sessão KV está vazio." }
-            require(prefixTokenIds.size <= config.contextLength) {
-                "O prefixo excede a janela de contexto KN-004."
+            val source = copyFrom
+            if (source == null) {
+                require(prefixTokenIds.isNotEmpty()) { "O prefixo da sessão KV está vazio." }
+                require(prefixTokenIds.size <= config.contextLength) {
+                    "O prefixo excede a janela de contexto KN-004."
+                }
+                require(prefixTokenIds.all { it in 0 until config.vocabularySize }) {
+                    "O prefixo contém um token fora do vocabulário."
+                }
+                prefixTokenIds.forEach(::appendInternal)
+            } else {
+                require(prefixTokenIds.isEmpty()) {
+                    "Uma cópia de sessão KV não pode receber um segundo prefixo."
+                }
+                outputTokens.addAll(source.outputTokens)
+                contextTokens.addAll(source.contextTokens)
+                // Cached KV vectors are immutable after insertion. Copy only each
+                // layer's bounded list so sibling beams share prefix vectors safely,
+                // while appending/eviction remains isolated per generation branch.
+                source.keyCaches.forEachIndexed { layer, entries ->
+                    entries.forEach { keyCaches[layer] += it }
+                }
+                source.valueCaches.forEachIndexed { layer, entries ->
+                    entries.forEach { valueCaches[layer] += it }
+                }
+                nextAbsolutePosition = source.nextAbsolutePosition
+                latestProbabilities = source.latestProbabilities?.copyOf()
+                require(keyCaches.all { it.size == contextTokens.size } &&
+                    valueCaches.all { it.size == contextTokens.size }) {
+                    "A sessão KV copiada não preservou os caches por bloco."
+                }
             }
-            require(prefixTokenIds.all { it in 0 until config.vocabularySize }) {
-                "O prefixo contém um token fora do vocabulário."
-            }
-            prefixTokenIds.forEach(::appendInternal)
         }
+
+        /** Independent continuation branch for bounded autoregressive candidate search. */
+        internal fun fork(): GenerationSession = GenerationSession(IntArray(0), this)
 
         fun appendToken(tokenId: Int) {
             require(tokenId in 0 until config.vocabularySize)
@@ -932,7 +1487,8 @@ internal class KellvynMultiBlockTransformer private constructor(
 
     private fun forward(
         contextTokenIds: IntArray,
-        firstAbsolutePosition: Int = 0
+        firstAbsolutePosition: Int = 0,
+        retainPositionProbabilities: Boolean = false
     ): ForwardPass {
         validateContext(contextTokenIds)
         require(firstAbsolutePosition >= 0)
@@ -1083,14 +1639,38 @@ internal class KellvynMultiBlockTransformer private constructor(
             current = output
         }
 
-        val finalHidden = current.last()
-        val logits = linear(finalHidden, parameters.outputWeights, d, v)
-        for (token in logits.indices) logits[token] += parameters.outputBias[token]
-        return ForwardPass(embeddings, blockPasses, softmax(logits))
+        fun outputProbabilities(position: Int): FloatArray {
+            val logits = linear(current[position], parameters.outputWeights, d, v)
+            for (token in logits.indices) logits[token] += parameters.outputBias[token]
+            return softmax(logits)
+        }
+        val probabilitiesByPosition = if (retainPositionProbabilities) {
+            Array(length, ::outputProbabilities)
+        } else {
+            null
+        }
+        val probabilities = probabilitiesByPosition?.last()
+            ?: outputProbabilities(length - 1)
+        return ForwardPass(embeddings, blockPasses, probabilities, probabilitiesByPosition)
     }
 
-    private fun computeGradients(contextTokenIds: IntArray, targetTokenId: Int): ParameterSet {
-        val pass = forward(contextTokenIds)
+    private fun computeGradients(contextTokenIds: IntArray, targetTokenId: Int): ParameterSet =
+        computeSequenceGradients(
+            contextTokenIds,
+            intArrayOf(contextTokenIds.lastIndex),
+            intArrayOf(targetTokenId)
+        )
+
+    private fun computeSequenceGradients(
+        contextTokenIds: IntArray,
+        targetPositions: IntArray,
+        targetTokenIds: IntArray
+    ): ParameterSet {
+        validateContext(contextTokenIds)
+        validateSequenceTargets(contextTokenIds, targetPositions, targetTokenIds)
+        val retainAllPositions = targetPositions.size > 1 ||
+            targetPositions[0] != contextTokenIds.lastIndex
+        val pass = forward(contextTokenIds, retainPositionProbabilities = retainAllPositions)
         val d = config.embeddingSize
         val v = config.vocabularySize
         val f = config.feedForwardSize
@@ -1098,26 +1678,32 @@ internal class KellvynMultiBlockTransformer private constructor(
         val headDim = d / h
         val length = contextTokenIds.size
         val gradients = zeroParameters(config)
+        var dLayerOutput = Array(length) { FloatArray(d) }
+        val probabilitiesByPosition = pass.probabilitiesByPosition
+        val targetScale = 1.0f / targetPositions.size.toFloat()
 
-        val dLogits = pass.probabilities.copyOf()
-        dLogits[targetTokenId] -= 1.0f
-        val finalHidden = pass.blocks.last().output.last()
-        val dFinalHidden = FloatArray(d)
-        for (dimension in 0 until d) {
-            val offset = dimension * v
-            for (token in 0 until v) {
-                val gradient = dLogits[token]
-                gradients.outputWeights[offset + token] =
-                    finalHidden[dimension] * gradient
-                dFinalHidden[dimension] += parameters.outputWeights[offset + token] * gradient
+        // Each output position predicts its own next token. Causal attention means
+        // all predictions can share one forward pass without seeing future tokens.
+        for (targetIndex in targetPositions.indices) {
+            val position = targetPositions[targetIndex]
+            val probabilities = probabilitiesByPosition?.get(position) ?: pass.probabilities
+            val dLogits = probabilities.copyOf()
+            dLogits[targetTokenIds[targetIndex]] -= 1.0f
+            for (token in dLogits.indices) dLogits[token] *= targetScale
+            val hidden = pass.blocks.last().output[position]
+            for (dimension in 0 until d) {
+                val offset = dimension * v
+                for (token in 0 until v) {
+                    val gradient = dLogits[token]
+                    gradients.outputWeights[offset + token] += hidden[dimension] * gradient
+                    dLayerOutput[position][dimension] +=
+                        parameters.outputWeights[offset + token] * gradient
+                }
+            }
+            for (token in dLogits.indices) {
+                gradients.outputBias[token] += dLogits[token]
             }
         }
-        gradients.outputBias.indices.forEach {
-            gradients.outputBias[it] = dLogits[it]
-        }
-
-        var dLayerOutput = Array(length) { FloatArray(d) }
-        dLayerOutput[length - 1] = dFinalHidden
 
         for (layerIndex in config.depth - 1 downTo 0) {
             val block = parameters.blocks[layerIndex]
@@ -1294,7 +1880,28 @@ internal class KellvynMultiBlockTransformer private constructor(
         learningRate: Float,
         weightDecay: Float
     ) {
-        val gradients = computeGradients(contextTokenIds, targetTokenId)
+        applyGradients(computeGradients(contextTokenIds, targetTokenId), learningRate, weightDecay)
+    }
+
+    private fun trainOneSequence(
+        contextTokenIds: IntArray,
+        targetPositions: IntArray,
+        targetTokenIds: IntArray,
+        learningRate: Float,
+        weightDecay: Float
+    ) {
+        applyGradients(
+            computeSequenceGradients(contextTokenIds, targetPositions, targetTokenIds),
+            learningRate,
+            weightDecay
+        )
+    }
+
+    private fun applyGradients(
+        gradients: ParameterSet,
+        learningRate: Float,
+        weightDecay: Float
+    ) {
         var squaredNorm = 0.0
         for (array in gradients.arrays()) {
             for (value in array) squaredNorm += value.toDouble() * value.toDouble()
@@ -1342,6 +1949,17 @@ internal class KellvynMultiBlockTransformer private constructor(
 
     private fun singleLoss(context: IntArray, target: Int): Double =
         -ln(max(forward(context).probabilities[target].toDouble(), 1.0e-12))
+
+    private fun validateSequenceTargets(
+        contextTokenIds: IntArray,
+        targetPositions: IntArray,
+        targetTokenIds: IntArray
+    ) {
+        require(targetPositions.isNotEmpty() && targetPositions.size == targetTokenIds.size)
+        require(targetPositions.all { it in contextTokenIds.indices })
+        require(targetPositions.distinct().size == targetPositions.size)
+        require(targetTokenIds.all { it in 0 until config.vocabularySize })
+    }
 
     private fun validateOptimizerArguments(learningRate: Float, weightDecay: Float) {
         require(learningRate.isFinite() && learningRate in 0.000001f..0.05f)

@@ -1,0 +1,123 @@
+name: KN-004 parallel validation-only training sweep
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: kn004-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  training-sweep:
+    name: "Transformer profile ${{ matrix.name }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - name: longer-training
+            d: 64
+            f: 128
+            layers: 4
+            epochs: 60
+            lr: 0.003
+            batch: 8
+          - name: deeper-network
+            d: 64
+            f: 128
+            layers: 6
+            epochs: 40
+            lr: 0.003
+            batch: 8
+          - name: wider-network
+            d: 96
+            f: 192
+            layers: 4
+            epochs: 40
+            lr: 0.002
+            batch: 8
+          - name: lower-learning-rate
+            d: 64
+            f: 128
+            layers: 4
+            epochs: 40
+            lr: 0.0015
+            batch: 8
+          - name: scheduled-sampling-30
+            d: 64
+            f: 128
+            layers: 4
+            epochs: 40
+            lr: 0.003
+            batch: 8
+            sampling_start: 0.10
+            sampling_max: 0.30
+          - name: scheduled-sampling-45
+            d: 64
+            f: 128
+            layers: 4
+            epochs: 40
+            lr: 0.003
+            batch: 8
+            sampling_start: 0.10
+            sampling_max: 0.45
+          - name: scheduled-sampling-35-early
+            d: 64
+            f: 128
+            layers: 4
+            epochs: 40
+            lr: 0.003
+            batch: 8
+            sampling_start: 0.0
+            sampling_max: 0.35
+          - name: scheduled-sampling-50
+            d: 64
+            f: 128
+            layers: 4
+            epochs: 40
+            lr: 0.003
+            batch: 8
+            sampling_start: 0.15
+            sampling_max: 0.50
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install NumPy
+        run: python3 -m pip install --quiet numpy
+
+      - name: Generate deterministic KN-004 seed corpus
+        run: |
+          set -euo pipefail
+          python3 tools/kn-lab/gen_corpus.py tools/kn-lab/kn_seed_pt_v1.jsonl
+          sha256sum tools/kn-lab/kn_seed_pt_v1.jsonl
+
+      - name: Train and rank profile using VALIDATION only
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/kn-lab/sim_tf.py \
+            --corpus tools/kn-lab/kn_seed_pt_v1.jsonl \
+            --d "${{ matrix.d }}" \
+            --f "${{ matrix.f }}" \
+            --layers "${{ matrix.layers }}" \
+            --epochs "${{ matrix.epochs }}" \
+            --lr "${{ matrix.lr }}" \
+            --batch "${{ matrix.batch }}" \
+            --merges 192 \
+            --sampling-start "${{ matrix.sampling_start || 0.25 }}" \
+            --sampling-max "${{ matrix.sampling_max || 0.15 }}" \
+            --selection-only | tee "kn004-${{ matrix.name }}.log"
+
+      - name: Publish exploratory metrics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: "kn004-validation-sweep-${{ matrix.name }}"
+          path: kn004-${{ matrix.name }}.log
+          if-no-files-found: warn
+          retention-days: 14

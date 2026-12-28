@@ -67,8 +67,12 @@ class KellvynAutomationDrainWorkerInstrumentedTest {
         ).get(10, TimeUnit.SECONDS)
 
         assertTrue(infos.isNotEmpty())
-        assertTrue(infos.any { it.constraints.requiresBatteryNotLow })
-        assertTrue(infos.any { it.constraints.requiresStorageNotLow })
+        val expectedConstraints = androidx.work.Constraints.Builder()
+            .setRequiresBatteryNotLow(true)
+            .setRequiresStorageNotLow(true)
+            .build()
+        assertTrue("A fila precisa exigir bateria e armazenamento em nível seguro.",
+            infos.any { it.constraints == expectedConstraints })
         assertTrue(infos.any { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED })
 
         manager.cancelUniqueWork(KellvynResourceRuntime.QUEUE_DRAIN_WORK_NAME)

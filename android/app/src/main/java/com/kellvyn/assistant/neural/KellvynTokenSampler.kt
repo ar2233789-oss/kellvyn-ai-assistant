@@ -8,7 +8,7 @@ internal data class KellvynSamplingConfig(
     val temperature: Float = 0.65f,
     val topK: Int = 40,
     val topP: Float = 0.9f,
-    val repetitionPenalty: Float = 0.12f
+    val repetitionPenalty: Float = 0.0f
 ) {
     init {
         require(temperature.isFinite() && temperature in 0.1f..2.0f)

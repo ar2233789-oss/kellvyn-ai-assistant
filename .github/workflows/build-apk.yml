@@ -1,5 +1,9 @@
 name: Build APK
 
+concurrency:
+  group: kn004-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   workflow_dispatch:
   pull_request:
@@ -8,6 +12,7 @@ on:
       - '.github/workflows/build-apk.yml'
       - '.github/interface-lock.sha'
       - 'scripts/check-interface-lock.sh'
+      - 'tools/kn-lab/**'
   push:
     branches: [main]
     paths:
@@ -15,6 +20,7 @@ on:
       - '.github/workflows/build-apk.yml'
       - '.github/interface-lock.sha'
       - 'scripts/check-interface-lock.sh'
+      - 'tools/kn-lab/**'
 
 permissions:
   contents: write
@@ -55,6 +61,41 @@ jobs:
         with:
           gradle-version: '8.13'
 
+      - name: Generate and package the offline KN-004 joint corpus
+        shell: bash
+        run: |
+          set -euo pipefail
+          CORPUS="$GITHUB_WORKSPACE/tools/kn-lab/kn_joint_seed_v10.jsonl"
+          JOINT_ASSET="$GITHUB_WORKSPACE/android/app/src/main/assets/kn004/kn_joint_seed_v10.jsonl"
+          python3 tools/kn-lab/gen_combined_corpus.py "$CORPUS"
+          python3 -m unittest discover -s tools/kn-lab -p 'test_*corpus.py' -v
+          mkdir -p "$(dirname "$JOINT_ASSET")"
+          cp "$CORPUS" "$JOINT_ASSET"
+          test -s "$JOINT_ASSET"
+          sha256sum "$CORPUS" "$JOINT_ASSET"
+          echo "KN004_JOINT_CORPUS_SHA256=$(sha256sum "$CORPUS" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          echo "Corpus sintético offline incluído na APK: $(stat -c '%s' "$JOINT_ASSET") bytes comprimidos"
+
+      - name: Generate and verify approved local intent-head asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          CORPUS="$GITHUB_WORKSPACE/tools/kn-lab/kn_seed_pt_v1.jsonl"
+          HEAD_ASSET="$GITHUB_WORKSPACE/android/app/src/main/assets/kn004/intent.head"
+          python3 tools/kn-lab/gen_corpus.py "$CORPUS"
+          mkdir -p "$(dirname "$HEAD_ASSET")"
+          export KN004_CORPUS_PATH="$CORPUS"
+          export KN004_INTENT_HEAD_OUTPUT_PATH="$HEAD_ASSET"
+          (
+            cd android
+            gradle -Pandroid.useAndroidX=true :app:testDebugUnitTest \
+              --tests "com.kellvyn.assistant.neural.KellvynCharacterIntentHeadTest.localHeadIsTrainedOnlyFromTrainAndClassifiesHeldOutIntentFamilies" \
+              --no-daemon --stacktrace
+          )
+          test -s "$HEAD_ASSET"
+          sha256sum "$HEAD_ASSET"
+          echo "Checkpoint de intenção aprovado incluído no APK: $(stat -c '%s' "$HEAD_ASSET") bytes"
+
       - name: Compile native Android APK
         working-directory: android
         run: gradle testDebugUnitTest assembleDebug --no-daemon --stacktrace
@@ -66,7 +107,16 @@ jobs:
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
           unzip -t "$APK" >/dev/null
+          echo "APK asset entries:"
+          unzip -l "$APK" | grep -E 'assets/|intent.head|kn_joint' || true
+          echo "Merged Android asset files:"
+          find android/app/build/intermediates/merged_assets -type f -print 2>/dev/null | sort | tail -80 || true
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.kellvyn.assistant'"
+          unzip -p "$APK" assets/kn004/kn_joint_seed_v10.jsonl > "$RUNNER_TEMP/kn_joint_seed_v10.jsonl"
+          test -s "$RUNNER_TEMP/kn_joint_seed_v10.jsonl"
+          EMBEDDED_SHA="$(sha256sum "$RUNNER_TEMP/kn_joint_seed_v10.jsonl" | cut -d' ' -f1)"
+          test "$EMBEDDED_SHA" = "$KN004_JOINT_CORPUS_SHA256"
+          echo "Corpus empacotado verificado: $EMBEDDED_SHA"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$APK"
           cp "$APK" Kellvyn-IA.apk
 

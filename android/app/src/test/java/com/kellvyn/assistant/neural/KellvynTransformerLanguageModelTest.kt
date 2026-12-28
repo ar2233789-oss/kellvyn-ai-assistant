@@ -69,13 +69,14 @@ class KellvynTransformerLanguageModelTest {
             val report = model.checkGradients(
                 contextTokenIds = context,
                 targetTokenId = target,
-                epsilon = 0.005,
+                // A wider central-difference step reduces float32 cancellation across seeds.
+                epsilon = 0.01,
                 maxCoordinatesPerGroup = 3
             )
             assertEquals(14, report.checkedParametersByGroup.size)
             assertTrue(report.checkedParametersByGroup.values.all { it in 1..3 })
             assertTrue("absolute gradient error was ${report.maxAbsoluteError}", report.maxAbsoluteError < 0.004)
-            assertTrue("relative gradient error was ${report.maxRelativeError}", report.maxRelativeError < 0.06)
+            assertTrue("headCount=$headCount relative gradient error was ${report.maxRelativeError}", report.maxRelativeError < 0.06)
         }
     }
 

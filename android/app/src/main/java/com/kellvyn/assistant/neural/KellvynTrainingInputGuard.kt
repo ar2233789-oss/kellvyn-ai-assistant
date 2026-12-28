@@ -31,15 +31,54 @@ internal object KellvynTrainingInputGuard {
         """(?<!\d)\d{3}\.?\d{3}\.?\d{3}-?\d{2}(?!\d)"""
     )
 
-    fun containsSensitiveMaterial(text: String): Boolean =
-        SECRET_ASSIGNMENT.containsMatchIn(text) ||
-            BEARER_TOKEN.containsMatchIn(text) ||
-            PRIVATE_KEY.containsMatchIn(text) ||
-            KNOWN_TOKEN.containsMatchIn(text) ||
-            EMAIL_ADDRESS.containsMatchIn(text) ||
-            BRAZILIAN_PHONE.containsMatchIn(text) ||
-            BRAZILIAN_PHONE_UNFORMATTED.containsMatchIn(text) ||
-            containsValidCpf(text)
+    fun containsSensitiveMaterial(text: String): Boolean {
+        // KELLVYN/1 stores user-facing TEXT/ARG/PLAN fields as UTF-8 hex. Inspect their
+        // decoded semantic values, not the hexadecimal byte stream, or arbitrary byte pairs
+        // can accidentally resemble Brazilian phone numbers.
+        val inspectionText = decodeProtocolTextFields(text)
+        return SECRET_ASSIGNMENT.containsMatchIn(inspectionText) ||
+            BEARER_TOKEN.containsMatchIn(inspectionText) ||
+            PRIVATE_KEY.containsMatchIn(inspectionText) ||
+            KNOWN_TOKEN.containsMatchIn(inspectionText) ||
+            EMAIL_ADDRESS.containsMatchIn(inspectionText) ||
+            BRAZILIAN_PHONE.containsMatchIn(inspectionText) ||
+            BRAZILIAN_PHONE_UNFORMATTED.containsMatchIn(inspectionText) ||
+            containsValidCpf(inspectionText)
+    }
+
+    private fun decodeProtocolTextFields(text: String): String {
+        if (!text.startsWith("KELLVYN/1\n")) return text
+        return text.lineSequence().map { line ->
+            line.split('\t').mapIndexed { index, field ->
+                if (index == 0) {
+                    field
+                } else {
+                    decodeHexUtf8(field) ?: field
+                }
+            }.joinToString(" ")
+        }.joinToString("\n")
+    }
+
+    private fun decodeHexUtf8(value: String): String? {
+        if (value.isEmpty() || value.length % 2 != 0 ||
+            value.any { it !in '0'..'9' && it.lowercaseChar() !in 'a'..'f' }
+        ) {
+            return null
+        }
+        val bytes = ByteArray(value.length / 2) { index ->
+            value.substring(index * 2, index * 2 + 2).toInt(16).toByte()
+        }
+        val decoded = runCatching {
+            java.nio.charset.StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                .decode(java.nio.ByteBuffer.wrap(bytes))
+                .toString()
+        }.getOrNull() ?: return null
+        return decoded.takeIf { value ->
+            value.none { it.isISOControl() && it != '\n' && it != '\r' && it != '\t' }
+        }
+    }
 
     private fun containsValidCpf(text: String): Boolean =
         CPF_CANDIDATE.findAll(text).any { match -> isValidCpf(match.value) }

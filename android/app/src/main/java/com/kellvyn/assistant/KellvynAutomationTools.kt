@@ -133,7 +133,7 @@ internal object KellvynAutomationTools {
                 val taskId = scheduleResourceSnapshot(delay)
                 KellvynToolResult(
                     true,
-                    "Tarefa agendada.\ntask_id=$taskId\nhandler=resource_snapshot_probe\n" +
+                    "Tarefa agendada.\ntask_id=$taskId\nhandler=${KellvynResourceSnapshotTaskHandler.HANDLER_ID}\n" +
                         "delay_ms=$delay\npayload=FIXED_READ_ONLY_PROBE"
                 )
             } catch (cancelled: CancellationException) {

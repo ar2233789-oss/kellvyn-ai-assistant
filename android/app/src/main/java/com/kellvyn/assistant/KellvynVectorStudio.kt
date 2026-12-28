@@ -1,6 +1,10 @@
 package com.kellvyn.assistant
 
 import android.content.Context
+import android.content.ContentValues
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -17,6 +21,7 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
 import java.util.Locale
 
 /**
@@ -113,6 +118,16 @@ internal class KellvynVectorStudio private constructor(
                         createdAtMillis = timestamp + 1L
                     )
                 }
+                val svgDownload = publishVerifiedArtifactToDownloads(
+                    artifactId = svgRef.id,
+                    displayName = "Kellvyn-Art-$timestamp.svg",
+                    mediaType = "image/svg+xml"
+                )
+                val pngDownload = publishVerifiedArtifactToDownloads(
+                    artifactId = pngRef.id,
+                    displayName = "Kellvyn-Art-$timestamp.png",
+                    mediaType = "image/png"
+                )
 
                 return KellvynToolResult(
                     true,
@@ -126,7 +141,9 @@ internal class KellvynVectorStudio private constructor(
                         appendLine("height=${design.height}")
                         appendLine("shapes=${design.shapes.size}")
                         appendLine("integrity=VERIFIED_ON_WRITE")
-                        append("Entrega: SVG editável + prévia PNG. Nenhum arquivo remoto foi usado.")
+                        appendLine("svg_download=$svgDownload")
+                        appendLine("png_download=$pngDownload")
+                        append("Entrega: SVG editável + PNG de alta resolução, ambos verificados e publicados em Downloads/Kellvyn. Nenhum arquivo remoto foi usado.")
                     }
                 )
             } finally {
@@ -135,6 +152,38 @@ internal class KellvynVectorStudio private constructor(
             }
         } finally {
             bitmap.recycle()
+        }
+    }
+
+    private fun publishVerifiedArtifactToDownloads(
+        artifactId: String,
+        displayName: String,
+        mediaType: String
+    ): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            throw IOException("A publicação gerenciada em Downloads exige Android 10 ou superior.")
+        }
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+            put(MediaStore.MediaColumns.MIME_TYPE, mediaType)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Kellvyn")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val resolver = appContext.contentResolver
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: throw IOException("O Android não permitiu criar o arquivo de arte em Downloads.")
+        try {
+            val output = resolver.openOutputStream(uri, "w")
+                ?: throw IOException("Não foi possível abrir o destino do artefato em Downloads.")
+            output.use { artifacts.copyVerifiedTo(artifactId, it) }
+            val ready = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+            if (resolver.update(uri, ready, null, null) != 1) {
+                throw IOException("O Android não confirmou a publicação do artefato em Downloads.")
+            }
+            return "Downloads/Kellvyn/$displayName"
+        } catch (error: Exception) {
+            resolver.delete(uri, null, null)
+            throw error
         }
     }
 
@@ -452,7 +501,7 @@ internal class KellvynVectorStudio private constructor(
 
         private val RENDER_SPEC = KellvynToolSpec(
             name = RENDER_TOOL,
-            description = "Cria arte vetorial estruturada com formas, texto, cores e polígonos e exporta SVG editável + prévia PNG offline.",
+            description = "Gera arte vetorial offline a partir de JSON (width, height, background, shapes); aceita rect, circle, line, polygon e text. Exporta SVG editável + PNG raster até 2048x2048 e publica ambos em Downloads/Kellvyn.",
             requiredArguments = setOf("task_id", "design_json"),
             risk = KellvynToolRisk.ARTIFACT_CREATE,
             timeoutMs = 90_000L,
@@ -461,7 +510,8 @@ internal class KellvynVectorStudio private constructor(
             capabilities = setOf(
                 KellvynStudioCapability.VECTOR_GRAPHICS,
                 KellvynStudioCapability.VISUAL_ANALYSIS,
-                KellvynStudioCapability.ARTIFACT_STORAGE
+                KellvynStudioCapability.ARTIFACT_STORAGE,
+                KellvynStudioCapability.DOWNLOAD_EXPORT
             ),
             argumentSchemas = listOf(
                 KellvynToolArgumentSchema(
@@ -484,7 +534,8 @@ internal class KellvynVectorStudio private constructor(
             capabilities = setOf(
                 KellvynStudioCapability.VECTOR_GRAPHICS,
                 KellvynStudioCapability.VISUAL_ANALYSIS,
-                KellvynStudioCapability.ARTIFACT_STORAGE
+                KellvynStudioCapability.ARTIFACT_STORAGE,
+                KellvynStudioCapability.DOWNLOAD_EXPORT
             ),
             supportedExtensions = setOf("svg", "png", "json"),
             minSdk = 24,
@@ -492,7 +543,10 @@ internal class KellvynVectorStudio private constructor(
             workloadClass = KellvynWorkloadClass.STANDARD,
             estimatedLoadWorkingSetBytes = 4L * MEBIBYTE,
             estimatedResidentBytes = 2L * MEBIBYTE,
-            permissions = setOf(KellvynStudioPermission.PRIVATE_ARTIFACT_WRITE),
+            permissions = setOf(
+                KellvynStudioPermission.PRIVATE_ARTIFACT_WRITE,
+                KellvynStudioPermission.PUBLIC_DOWNLOAD_EXPORT
+            ),
             toolSpecs = listOf(RENDER_SPEC)
         )
 
